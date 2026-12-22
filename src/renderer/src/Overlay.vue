@@ -48,6 +48,8 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
       />
     </div>
   </div>
+
+  <div v-else-if="scene && scene.mode === 'toast'" class="toast" role="status">{{ scene.message }}</div>
 </template>
 
 <style>
@@ -131,6 +133,18 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
 .sample.centered {
   transform: translateX(-50%);
   align-items: center;
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  padding: var(--space-2) var(--space-4);
+  background: rgb(23 32 36 / 0.94);
+  border: 1px solid var(--stone-line);
+  border-left: 3px solid var(--brass);
+  font-size: var(--t-md);
+  animation: appear 120ms ease-out;
 }
 .sample-name {
   padding: 0 4px;

@@ -15,6 +15,14 @@ Phase 0 (foundation) is done:
 - Exchange prices for 14 poe.ninja categories, cached on disk and refreshed hourly
 - Price lookup page and the price tag used by every overlay
 
+Phase 1A (price check) is in progress:
+
+- `Ctrl+D` over an item in game sends one Ctrl+C, reads the item text and opens the price check panel
+- Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
+- Searches the official trade site (no login), stays under its rate limits, skips bait listings
+- Stackable items show the poe.ninja exchange price straight away
+- Tray / Overview: price check item text already on the clipboard
+
 ## Develop
 
 ```powershell
@@ -30,6 +38,9 @@ game, point POEasy at another window:
 ```powershell
 $env:POEASY_TARGET_CLASS = 'Notepad'; npm run dev
 ```
+
+For screenshots of the price check panel while developing, set `POEASY_CAPTURE_DIR` to a folder;
+each step of a check is saved there as a PNG.
 
 ## Updates and releases
 
@@ -57,6 +68,7 @@ The installer is not code-signed yet, so Windows SmartScreen warns on first inst
 | `src/main/hotkeys.ts` | Global hotkeys, registered only while the game is active |
 | `src/main/updater.ts` | Background updates from GitHub Releases (electron-updater) |
 | `src/main/prices/` | poe.ninja exchange prices: parsing, cache, refresh schedule |
+| `src/main/pricecheck/` | Copy item, parse item text, match trade stats, search the trade site |
 | `src/renderer/src/` | Vue UI: main window views, overlay, `PriceTag` component |
 | `src/shared/` | Types, config defaults and price formatting shared by both sides |
 

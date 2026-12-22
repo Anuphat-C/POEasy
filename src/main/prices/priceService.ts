@@ -21,12 +21,14 @@ export class PriceService extends EventEmitter {
   private league = ''
   private entries: PriceEntry[] = []
   private byName = new Map<string, PriceEntry>()
+  private byId = new Map<string, PriceEntry>()
   private summary: PriceSummary = {
     league: '',
     status: 'idle',
     itemCount: 0,
     fetchedAt: null,
     exaltedPerDivine: null,
+    chaosPerDivine: null,
     currencyIcons: { divine: null, exalted: null, chaos: null },
     error: null
   }
@@ -93,6 +95,18 @@ export class PriceService extends EventEmitter {
     return this.byName.get(name.toLowerCase())
   }
 
+  /** Looks up by poe.ninja id, which matches the trade site's currency ids ("divine", "chaos"). */
+  getById(id: string): PriceEntry | undefined {
+    return this.byId.get(id)
+  }
+
+  /** Converts a listing price to divine orbs. */
+  toDivine(amount: number, currency: string): number | null {
+    if (currency === 'divine') return amount
+    const rate = this.byId.get(currency)?.divine
+    return rate == null ? null : amount * rate
+  }
+
   dispose(): void {
     this.clearTimer()
   }
@@ -147,11 +161,17 @@ export class PriceService extends EventEmitter {
   private apply(entries: PriceEntry[], fetchedAt: number | null, rate: number | null): void {
     this.entries = entries
     this.byName = new Map(entries.map((e) => [e.name.toLowerCase(), e]))
+    this.byId = new Map()
+    for (const e of entries) if (!this.byId.has(e.id)) this.byId.set(e.id, e)
     const icon = (name: string): string | null => this.byName.get(name)?.image ?? null
     this.patch({
       itemCount: entries.length,
       fetchedAt,
       exaltedPerDivine: rate,
+      chaosPerDivine: (() => {
+        const d = this.byName.get('chaos orb')?.divine
+        return d ? 1 / d : null
+      })(),
       currencyIcons: {
         divine: icon('divine orb'),
         exalted: icon('exalted orb'),

@@ -1,0 +1,230 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { parseItemText } from '../src/main/pricecheck/parser'
+import { StatIndex, hasLocalMods, template } from '../src/main/pricecheck/stats'
+import { tradeCategory } from '../src/main/pricecheck/categories'
+
+const stats = new StatIndex(JSON.parse(readFileSync(join(__dirname, 'fixtures/stats-sample.json'), 'utf8')))
+
+const RING = `Item Class: Rings
+Rarity: Rare
+Gale Coil
+Sapphire Ring
+--------
+Requires: Level 33
+--------
+Item Level: 45
+--------
++22% to Cold Resistance (implicit)
+--------
++69 to maximum Life
+9% increased Cast Speed
++13 to Intelligence
+2.7 Life Regeneration per second
+`
+
+const ARMOUR = `Item Class: Body Armours
+Rarity: Rare
+Doom Shell
+Advanced Chain Mail
+--------
+Quality: +20% (augmented)
+Armour: 612 (augmented)
+Energy Shield: 120 (augmented)
+--------
+Requires: Level 65, 86 Str, 86 Int
+--------
+Sockets: S S
+--------
+Item Level: 79
+--------
+40% increased Armour and Energy Shield (rune)
+--------
+{ Prefix Modifier "Fortified" (Tier: 2) — Defences, Armour }
++120(101-130) to Armour
+{ Suffix Modifier "of the Prodigy" (Tier: 6) }
++13(13-16) to Intelligence
+20% reduced Mana Regeneration Rate
+--------
+Corrupted
+`
+
+const UNIQUE = `Item Class: Rings
+Rarity: Unique
+Andvarius
+Gold Ring
+--------
+Requires: Level 8
+--------
+Item Level: 81
+--------
+10% increased Rarity of Items found (implicit)
+--------
+90% increased Rarity of Items found
+-20% to Fire Resistance
+--------
+"Wealth beyond measure"
+`
+
+const CURRENCY = `Item Class: Stackable Currency
+Rarity: Currency
+Divine Orb
+--------
+Stack Size: 7/20
+--------
+Randomises the numeric values of the random modifiers on an item
+--------
+Right click this item then left click an item to apply it.
+`
+
+describe('parseItemText', () => {
+  it('reads a rare ring', () => {
+    const item = parseItemText(RING)!
+    expect(item.rarity).toBe('Rare')
+    expect(item.name).toBe('Gale Coil')
+    expect(item.typeLine).toBe('Sapphire Ring')
+    expect(item.itemLevel).toBe(45)
+    expect(item.mods).toHaveLength(5)
+    expect(item.mods[0]).toMatchObject({ kind: 'implicit', text: '+22% to Cold Resistance', values: [22] })
+    expect(item.mods[4].values).toEqual([2.7])
+  })
+
+  it('reads properties, rune mods, advanced descriptions and flags', () => {
+    const item = parseItemText(ARMOUR)!
+    expect(item.quality).toBe(20)
+    expect(item.properties['Armour']).toBe('612')
+    expect(item.runeSockets).toBe(2)
+    expect(item.corrupted).toBe(true)
+    const [rune, armour, int] = item.mods
+    expect(rune.kind).toBe('rune')
+    expect(armour).toMatchObject({ text: '+120 to Armour', values: [120], affix: 'prefix', tier: 2 })
+    expect(int).toMatchObject({ affix: 'suffix', tier: 6 })
+  })
+
+  it('keeps unique flavour text out of the mods', () => {
+    const item = parseItemText(UNIQUE)!
+    expect(item.name).toBe('Andvarius')
+    expect(item.mods.map((m) => m.text)).toEqual([
+      '10% increased Rarity of Items found',
+      '90% increased Rarity of Items found',
+      '-20% to Fire Resistance'
+    ])
+  })
+
+  it('reads stack size and ignores usage hints', () => {
+    const item = parseItemText(CURRENCY)!
+    expect(item.rarity).toBe('Currency')
+    expect(item.typeLine).toBe('Divine Orb')
+    expect(item.stackSize).toBe(7)
+  })
+
+  it('rejects text that is not an item', () => {
+    expect(parseItemText('hello world')).toBeNull()
+  })
+})
+
+describe('StatIndex', () => {
+  it('normalises numbers and plus signs', () => {
+    expect(template('+69 to maximum Life')).toBe('# to maximum life')
+    expect(template('Adds 5 to 10.5 Physical Damage')).toBe('adds # to # physical damage')
+  })
+
+  it('matches explicit and implicit mods', () => {
+    const item = parseItemText(RING)!
+    const [implicit, life] = item.mods.map((m) => stats.match(m, false))
+    expect(implicit?.stat.id).toMatch(/^implicit\./)
+    expect(life).toMatchObject({ stat: { id: 'explicit.stat_3299347043' }, value: 69 })
+  })
+
+  it('prefers local stats on armour and weapons', () => {
+    const item = parseItemText(ARMOUR)!
+    expect(hasLocalMods(item.itemClass)).toBe(true)
+    const armour = stats.match(item.mods[1], true)
+    expect(armour?.stat.text).toBe('# to Armour (Local)')
+  })
+
+  it('maps "reduced" onto the "increased" stat with a negative value', () => {
+    const item = parseItemText(ARMOUR)!
+    const regen = stats.match(item.mods[3], true)
+    expect(regen?.stat.text).toBe('#% increased Mana Regeneration Rate')
+    expect(regen?.value).toBe(-20)
+  })
+
+  it('averages two-number mods', () => {
+    const m = stats.match({ text: 'Adds 5 to 11 Physical Damage', kind: 'explicit', values: [5, 11] }, true)
+    expect(m?.value).toBe(8)
+  })
+})
+
+describe('tradeCategory', () => {
+  it('maps item classes', () => {
+    expect(tradeCategory('Rings')).toBe('accessory.ring')
+    expect(tradeCategory('Body Armours')).toBe('armour.chest')
+    expect(tradeCategory('Quarterstaves')).toBe('weapon.warstaff')
+    expect(tradeCategory('Stackable Currency')).toBeNull()
+  })
+})
+
+import { buildQuery, typicalPrice } from '../src/main/pricecheck/tradeApi'
+import { RateLimiter, RateLimitedError, parseRules } from '../src/main/pricecheck/rateLimiter'
+import type { CheckFilters } from '../src/shared/pricecheck'
+
+describe('typicalPrice', () => {
+  const l = (...d: number[]) => d.map((divine) => ({ divine }))
+  it('skips bait listings far below the rest', () => {
+    expect(typicalPrice(l(0.1, 2, 2.1, 2.2, 2.5, 3))).toEqual({ typicalDivine: 2.2, ignoredCheap: 1 })
+  })
+  it('keeps honest cheap listings', () => {
+    expect(typicalPrice(l(1.8, 2, 2.1, 2.2)).ignoredCheap).toBe(0)
+  })
+  it('handles no prices', () => {
+    expect(typicalPrice([{ divine: null }])).toEqual({ typicalDivine: null, ignoredCheap: 0 })
+  })
+})
+
+describe('buildQuery', () => {
+  const filters: CheckFilters = {
+    status: 'securable',
+    useBaseType: false,
+    itemLevelMin: null,
+    corrupted: null,
+    stats: [
+      { key: 'a', statId: 'explicit.stat_1', text: '+69 to maximum Life', kind: 'explicit', value: 69, enabled: true, min: 62, max: null },
+      { key: 'b', statId: 'explicit.stat_2', text: 'x', kind: 'explicit', value: 1, enabled: false, min: 1, max: null },
+      { key: 'c', statId: null, text: 'lore', kind: 'explicit', value: null, enabled: true, min: null, max: null }
+    ]
+  }
+  it('searches rares by category with enabled stats only', () => {
+    const item = parseItemText(RING)!
+    const q = buildQuery({ item, baseType: 'Sapphire Ring', category: 'accessory.ring', filters }) as any
+    expect(q.query.type).toBeUndefined()
+    expect(q.query.filters.type_filters.filters.category.option).toBe('accessory.ring')
+    expect(q.query.stats[0].filters).toEqual([{ id: 'explicit.stat_1', value: { min: 62 } }])
+    expect(q.query.status.option).toBe('securable')
+  })
+  it('searches uniques by name and base', () => {
+    const item = parseItemText(UNIQUE)!
+    const q = buildQuery({ item, baseType: 'Gold Ring', category: 'accessory.ring', filters: { ...filters, stats: [] } }) as any
+    expect(q.query.name).toBe('Andvarius')
+    expect(q.query.type).toBe('Gold Ring')
+  })
+})
+
+describe('RateLimiter', () => {
+  it('reads rules from headers', () => {
+    expect(parseRules('5:10:60,15:60:300')).toEqual([
+      { max: 5, periodMs: 10_000 },
+      { max: 15, periodMs: 60_000 }
+    ])
+  })
+  it('refuses when the wait is long, keeping one request of headroom', async () => {
+    let t = 0
+    const limiter = new RateLimiter([{ max: 3, periodMs: 10_000 }], () => t)
+    await limiter.acquire()
+    await limiter.acquire()
+    await expect(limiter.acquire(1000)).rejects.toBeInstanceOf(RateLimitedError)
+    t = 10_001
+    await expect(limiter.acquire(1000)).resolves.toBeUndefined()
+  })
+})

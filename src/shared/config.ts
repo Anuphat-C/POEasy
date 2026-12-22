@@ -1,4 +1,6 @@
 export interface HotkeyConfig {
+  /** Copies the hovered item and opens the price check. */
+  priceCheck: string
   /** Opens the POEasy window. */
   openApp: string
   /** Shows sample price tags over the game for a few seconds to check overlay alignment. */
@@ -19,6 +21,7 @@ export interface AppConfig {
 export const DEFAULT_CONFIG: AppConfig = {
   league: 'Standard',
   hotkeys: {
+    priceCheck: 'Ctrl+D',
     openApp: 'Alt+Shift+P',
     overlayCheck: 'Alt+Shift+O'
   },
@@ -36,6 +39,7 @@ export function mergeConfig(stored: unknown): AppConfig {
   return {
     league: str(s.league, DEFAULT_CONFIG.league),
     hotkeys: {
+      priceCheck: str(hk.priceCheck, DEFAULT_CONFIG.hotkeys.priceCheck),
       openApp: str(hk.openApp, DEFAULT_CONFIG.hotkeys.openApp),
       overlayCheck: str(hk.overlayCheck, DEFAULT_CONFIG.hotkeys.overlayCheck)
     },

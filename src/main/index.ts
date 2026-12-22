@@ -1,14 +1,19 @@
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen } from 'electron'
+import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, shell } from 'electron'
 import type { AppConfig } from '@shared/config'
+import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayScene, PriceEntry } from '@shared/types'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
 import { Hotkeys } from './hotkeys'
 import { listLeagues } from './leagues'
+import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
+import { PriceCheckService } from './pricecheck/service'
+import { TradeData } from './pricecheck/tradeData'
 import { PriceService } from './prices/priceService'
 import { Updater } from './updater'
-import { createMainWindow, createOverlayWindow, placeOverlay } from './windows'
+import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay, placePriceCheck } from './windows'
 
 const OVERLAY_CHECK_MS = 6000
 
@@ -30,9 +35,13 @@ function start(): void {
   const config = new ConfigStore(dataDir)
   const prices = new PriceService(join(dataDir, 'price-cache'))
   const game = new GameWatcher()
+  const tradeData = new TradeData(join(dataDir, 'trade-cache'))
+  const priceCheck = new PriceCheckService(tradeData, prices, () => config.config.league)
 
   let mainWindow: BrowserWindow | null = null
   const overlay = createOverlayWindow()
+  const checkWindow = createPriceCheckWindow()
+  let toastTimer: NodeJS.Timeout | null = null
   let scene: OverlayScene = {
     mode: 'hidden',
     samples: [],
@@ -48,6 +57,7 @@ function start(): void {
   const hotkeys = new Hotkeys(
     config.config.hotkeys,
     {
+      priceCheck: () => void priceCheckFromGame(),
       openApp: () => showMainWindow(),
       overlayCheck: () => runOverlayCheck()
     },
@@ -128,6 +138,64 @@ function start(): void {
     }, OVERLAY_CHECK_MS)
   }
 
+  // ----- price check -----
+
+  function toast(message: string): void {
+    if (toastTimer) clearTimeout(toastTimer)
+    setScene({ ...scene, mode: 'toast', message })
+    toastTimer = setTimeout(() => {
+      toastTimer = null
+      if (scene.mode === 'toast') setScene({ ...scene, mode: 'hidden' })
+    }, 2200)
+  }
+
+  function showPriceCheck(): void {
+    const g = game.state
+    const area = g.bounds ?? screen.getPrimaryDisplay().workArea
+    placePriceCheck(checkWindow, area, screen.getCursorScreenPoint().x)
+    checkWindow.show()
+    checkWindow.focus()
+  }
+
+  function closePriceCheck(): void {
+    if (!checkWindow.isVisible()) return
+    checkWindow.hide()
+    game.focusGame()
+  }
+
+  async function priceCheckFromGame(): Promise<void> {
+    if (!game.state.foreground) return
+    const text = await copyHoveredItem()
+    if (!text) {
+      toast('Hover an item, then press the price check key.')
+      return
+    }
+    if (await priceCheck.open(text)) showPriceCheck()
+  }
+
+  async function priceCheckFromClipboard(): Promise<boolean> {
+    const text = await itemTextFromClipboard()
+    if (!text || !(await priceCheck.open(text))) return false
+    showPriceCheck()
+    return true
+  }
+
+  priceCheck.on('change', (view) => {
+    checkWindow.webContents.send('poeasy:pc-view', view)
+    // Developer aid: POEASY_CAPTURE_DIR saves a picture of the panel after each step.
+    const dir = process.env.POEASY_CAPTURE_DIR
+    if (dir && !app.isPackaged) {
+      setTimeout(async () => {
+        const img = await checkWindow.webContents.capturePage()
+        await writeFile(join(dir, `pricecheck-${view.phase}.png`), img.toPNG())
+      }, 600)
+    }
+  })
+  // Clicking back into the game closes the panel, like a tooltip.
+  checkWindow.on('blur', () => {
+    if (checkWindow.isVisible()) checkWindow.hide()
+  })
+
   // ----- tray -----
 
   const tray = new Tray(nativeImage.createFromPath(resourcePath('tray.png')))
@@ -137,6 +205,7 @@ function start(): void {
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: 'Open POEasy', click: () => showMainWindow() },
+        { label: 'Price check item on clipboard', click: () => void priceCheckFromClipboard() },
         { label: 'Check overlay position', click: () => runOverlayCheck() },
         { label: 'Refresh prices', click: () => void prices.refresh() },
         ...(u.status === 'ready'
@@ -180,6 +249,16 @@ function start(): void {
     prices.search(String(query ?? ''), Math.min(Number(limit) || 50, 200))
   )
   ipcMain.handle('poeasy:overlay-check', () => runOverlayCheck())
+  ipcMain.handle('poeasy:pc-clipboard', () => priceCheckFromClipboard())
+  ipcMain.handle('poeasy:pc-get', () => priceCheck.view)
+  ipcMain.handle('poeasy:pc-search', (_e, filters: CheckFilters) => priceCheck.search(filters))
+  ipcMain.handle('poeasy:pc-close', () => closePriceCheck())
+  ipcMain.handle('poeasy:pc-open-trade', (_e, url: string) => {
+    // Only ever open the official trade site from here.
+    if (typeof url === 'string' && url.startsWith('https://www.pathofexile.com/trade2/')) {
+      void shell.openExternal(url)
+    }
+  })
   ipcMain.handle('poeasy:update-check', () => updater.check())
   ipcMain.handle('poeasy:update-install', () => updater.install())
   overlay.webContents.on('did-finish-load', () => overlay.webContents.send('poeasy:overlay-scene', scene))

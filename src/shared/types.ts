@@ -1,4 +1,5 @@
 import type { AppConfig } from './config'
+import type { CheckFilters, PriceCheckView } from './pricecheck'
 
 export interface Rect {
   x: number
@@ -41,6 +42,7 @@ export interface PriceSummary {
   fetchedAt: number | null
   /** Exalted orbs per divine orb at fetch time. */
   exaltedPerDivine: number | null
+  chaosPerDivine: number | null
   /** Icon URLs for the currencies prices are quoted in. */
   currencyIcons: Record<'divine' | 'exalted' | 'chaos', string | null>
   error: string | null
@@ -88,7 +90,9 @@ export interface League {
 
 /** What the overlay window is asked to draw. */
 export interface OverlayScene {
-  mode: 'hidden' | 'check'
+  mode: 'hidden' | 'check' | 'toast'
+  /** Short message for 'toast' mode. */
+  message?: string
   samples: PriceEntry[]
   smallCurrency: AppConfig['smallCurrency']
   currencyIcons: PriceSummary['currencyIcons']
@@ -103,6 +107,15 @@ export interface PoeasyApi {
   runOverlayCheck(): Promise<void>
   checkForUpdates(): Promise<void>
   installUpdate(): Promise<void>
+  /** Price checks the item text currently on the clipboard. */
+  checkClipboardItem(): Promise<boolean>
+  priceCheck: {
+    get(): Promise<PriceCheckView>
+    search(filters: CheckFilters): Promise<void>
+    close(): Promise<void>
+    openTrade(url: string): Promise<void>
+    onView(cb: (view: PriceCheckView) => void): () => void
+  }
   onState(cb: (state: AppState) => void): () => void
   onOverlayScene(cb: (scene: OverlayScene) => void): () => void
 }

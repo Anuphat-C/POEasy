@@ -32,6 +32,7 @@ const rate = computed(() =>
   p.value.exaltedPerDivine ? Math.round(p.value.exaltedPerDivine * 10) / 10 : null
 )
 const hotkeys = computed(() => [
+  { key: 'priceCheck' as const, label: 'Price check the item under the mouse', combo: props.state.config.hotkeys.priceCheck },
   { key: 'openApp' as const, label: 'Open POEasy', combo: props.state.config.hotkeys.openApp },
   { key: 'overlayCheck' as const, label: 'Check overlay position', combo: props.state.config.hotkeys.overlayCheck }
 ])
@@ -39,6 +40,11 @@ const hotkeys = computed(() => [
 const refreshing = computed(() => p.value.status === 'loading')
 const checkOverlay = (): Promise<void> => window.poeasy.runOverlayCheck()
 const refreshPrices = (): Promise<void> => window.poeasy.refreshPrices()
+const clipboardNote = ref('')
+async function checkClipboard(): Promise<void> {
+  const ok = await window.poeasy.checkClipboardItem()
+  clipboardNote.value = ok ? '' : 'The clipboard has no item. Copy one with Ctrl+C in game or from a trade site first.'
+}
 </script>
 
 <template>
@@ -91,7 +97,11 @@ const refreshPrices = (): Promise<void> => window.poeasy.refreshPrices()
           <span v-if="state.hotkeys.failed[h.key]" class="error-text">{{ state.hotkeys.failed[h.key] }}</span>
         </li>
       </ul>
-      <a href="#" class="link" @click.prevent="$emit('go', 'settings')">Change hotkeys</a>
+      <div class="key-actions">
+        <a href="#" class="link" @click.prevent="$emit('go', 'settings')">Change hotkeys</a>
+        <button class="btn" @click="checkClipboard">Price check copied item</button>
+      </div>
+      <p v-if="clipboardNote" class="muted">{{ clipboardNote }}</p>
     </section>
   </div>
 </template>
@@ -221,7 +231,9 @@ const refreshPrices = (): Promise<void> => window.poeasy.refreshPrices()
   color: var(--brass-hi);
   text-underline-offset: 3px;
 }
-.keys .link {
-  justify-self: start;
+.key-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 </style>

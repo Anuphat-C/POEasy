@@ -1,0 +1,154 @@
+import type { ModKind, ParsedItem, ParsedMod, Rarity } from '@shared/item'
+
+const SEPARATOR = /^-{8}$/
+const TAGS: Record<string, ModKind> = {
+  implicit: 'implicit',
+  rune: 'rune',
+  augment: 'rune',
+  enchant: 'enchant',
+  desecrated: 'desecrated',
+  fractured: 'fractured',
+  crafted: 'crafted'
+}
+const FLAG_LINES = new Set([
+  'Corrupted',
+  'Unidentified',
+  'Mirrored',
+  'Sanctified',
+  'Split',
+  'Unmodifiable',
+  'Fractured Item',
+  'Twice Corrupted'
+])
+/** Lines that start a property section ("Armour: 612", "Requires: Level 33"). */
+const PROPERTY = /^([A-Z][A-Za-z' ]{1,40}?): (.+)$/
+const NUMBER = /[+-]?\d+(?:\.\d+)?/g
+
+function parseRarity(value: string): Rarity {
+  const known: Rarity[] = ['Normal', 'Magic', 'Rare', 'Unique', 'Currency', 'Gem']
+  return known.find((r) => r === value) ?? 'Other'
+}
+
+function firstNumber(text: string | undefined): number | null {
+  const m = text?.match(/-?\d+(?:\.\d+)?/)
+  return m ? Number(m[0]) : null
+}
+
+/**
+ * Removes the roll ranges advanced descriptions add after each number, e.g.
+ * "+69(60-79) to maximum Life" becomes "+69 to maximum Life".
+ */
+function stripRanges(line: string): string {
+  return line.replace(/(\d)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '$1')
+}
+
+export function modValues(text: string): number[] {
+  return (text.match(NUMBER) ?? []).map(Number)
+}
+
+/** Parses one mod line; returns null for lines that are clearly not mods. */
+function parseModLine(raw: string, pending: Pick<ParsedMod, 'affix' | 'tier'> | null): ParsedMod | null {
+  let line = stripRanges(raw.trim())
+  let kind: ModKind = 'explicit'
+  const tag = line.match(/\s\((implicit|rune|augment|enchant|desecrated|fractured|crafted)\)$/)
+  if (tag) {
+    kind = TAGS[tag[1]]
+    line = line.slice(0, tag.index).trim()
+  }
+  if (!line) return null
+  return { text: line, kind, values: modValues(line), ...(pending ?? {}) }
+}
+
+/** Header lines of advanced descriptions: { Prefix Modifier "Stout" (Tier: 4) — Life } */
+function parseAdvancedHeader(line: string): Pick<ParsedMod, 'affix' | 'tier'> | null {
+  if (!line.startsWith('{')) return null
+  const affix = /Prefix/.test(line) ? 'prefix' : /Suffix/.test(line) ? 'suffix' : undefined
+  const tier = line.match(/Tier: (\d+)/)
+  return { affix, tier: tier ? Number(tier[1]) : undefined }
+}
+
+export function parseItemText(text: string): ParsedItem | null {
+  const lines = text.replace(/\r/g, '').split('\n')
+  const sections: string[][] = [[]]
+  for (const line of lines) {
+    if (SEPARATOR.test(line.trim())) sections.push([])
+    else if (line.trim()) sections[sections.length - 1].push(line.trim())
+  }
+  const header = sections.shift() ?? []
+  const classLine = header.find((l) => l.startsWith('Item Class: '))
+  const rarityLine = header.find((l) => l.startsWith('Rarity: '))
+  if (!classLine || !rarityLine) return null
+
+  const rarity = parseRarity(rarityLine.slice('Rarity: '.length))
+  const names = header.filter((l) => l !== classLine && l !== rarityLine)
+  const item: ParsedItem = {
+    itemClass: classLine.slice('Item Class: '.length),
+    rarity,
+    name: names.length > 1 ? names[0] : '',
+    typeLine: names.length > 1 ? names[names.length - 1] : (names[0] ?? ''),
+    itemLevel: null,
+    quality: null,
+    stackSize: null,
+    gemLevel: null,
+    runeSockets: 0,
+    corrupted: false,
+    identified: true,
+    properties: {},
+    mods: [],
+    other: []
+  }
+
+  const isPropertySection = (s: string[]): boolean =>
+    s.every((l) => PROPERTY.test(l) || /^(Requires|Requirements)/.test(l) || l.endsWith('(augmented)')) &&
+    s.some((l) => PROPERTY.test(l))
+
+  for (const section of sections) {
+    if (section.every((l) => FLAG_LINES.has(l))) {
+      for (const l of section) {
+        if (l === 'Corrupted' || l === 'Twice Corrupted') item.corrupted = true
+        if (l === 'Unidentified') item.identified = false
+      }
+      continue
+    }
+
+    if (isPropertySection(section)) {
+      for (const l of section) {
+        const m = l.match(PROPERTY)
+        if (m) item.properties[m[1]] = m[2].replace(/\s*\((augmented|unmet)\)$/, '')
+      }
+      continue
+    }
+
+    // Unique flavour text and usage hints have no numbers and are not tagged; keep them aside.
+    let pending: Pick<ParsedMod, 'affix' | 'tier'> | null = null
+    const parsed: ParsedMod[] = []
+    for (const l of section) {
+      const head = parseAdvancedHeader(l)
+      if (head) {
+        pending = head
+        continue
+      }
+      const mod = parseModLine(l, pending)
+      pending = null
+      if (mod) parsed.push(mod)
+    }
+    const hasNumbersOrTags = parsed.some((m) => m.values.length > 0 || m.kind !== 'explicit')
+    // A unique's lore section has no numbers; its real mods sit in a section that has some.
+    const looksLikeMods = hasNumbersOrTags || (rarity !== 'Unique' && isModSection(section))
+    if (looksLikeMods) item.mods.push(...parsed)
+    else item.other.push(...section)
+  }
+
+  const p = item.properties
+  item.itemLevel = firstNumber(p['Item Level'])
+  item.quality = firstNumber(p['Quality'])
+  item.stackSize = firstNumber(p['Stack Size'])
+  item.gemLevel = rarity === 'Gem' ? firstNumber(p['Level']) : null
+  item.runeSockets = p['Sockets'] ? (p['Sockets'].match(/S/g) ?? []).length : 0
+  return item
+}
+
+/** Mod sections without numbers still exist ("Dazes on Hit"); usage hints start with a verb phrase. */
+function isModSection(section: string[]): boolean {
+  return !section.some((l) => /^(Right click|Place into|Travel to|Can be used|Shift click)/i.test(l))
+}

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { PriceCheckView } from '@shared/pricecheck'
 import type { AppState, OverlayScene, PoeasyApi } from '@shared/types'
 
 function listen<T>(channel: string, cb: (value: T) => void): () => void {
@@ -16,6 +17,14 @@ const api: PoeasyApi = {
   runOverlayCheck: () => ipcRenderer.invoke('poeasy:overlay-check'),
   checkForUpdates: () => ipcRenderer.invoke('poeasy:update-check'),
   installUpdate: () => ipcRenderer.invoke('poeasy:update-install'),
+  checkClipboardItem: () => ipcRenderer.invoke('poeasy:pc-clipboard'),
+  priceCheck: {
+    get: () => ipcRenderer.invoke('poeasy:pc-get'),
+    search: (filters) => ipcRenderer.invoke('poeasy:pc-search', filters),
+    close: () => ipcRenderer.invoke('poeasy:pc-close'),
+    openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),
+    onView: (cb) => listen<PriceCheckView>('poeasy:pc-view', cb)
+  },
   onState: (cb) => listen<AppState>('poeasy:state', cb),
   onOverlayScene: (cb) => listen<OverlayScene>('poeasy:overlay-scene', cb)
 }

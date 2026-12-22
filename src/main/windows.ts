@@ -4,7 +4,7 @@ import type { Rect } from '@shared/types'
 
 const preload = join(__dirname, '../preload/index.js')
 
-function load(win: BrowserWindow, page: 'index' | 'overlay'): void {
+function load(win: BrowserWindow, page: 'index' | 'overlay' | 'pricecheck'): void {
   const devUrl = process.env.ELECTRON_RENDERER_URL
   if (devUrl) void win.loadURL(`${devUrl}/${page}.html`)
   else void win.loadFile(join(__dirname, `../renderer/${page}.html`))
@@ -56,6 +56,35 @@ export function createOverlayWindow(): BrowserWindow {
   win.setVisibleOnAllWorkspaces(true)
   load(win, 'overlay')
   return win
+}
+
+export const PRICE_CHECK_WIDTH = 460
+
+/** The price check panel: a focused, frameless window beside the item the player checked. */
+export function createPriceCheckWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: PRICE_CHECK_WIDTH,
+    height: 700,
+    show: false,
+    frame: false,
+    resizable: false,
+    skipTaskbar: true,
+    backgroundColor: '#172024',
+    webPreferences: { preload, sandbox: true, contextIsolation: true }
+  })
+  win.setAlwaysOnTop(true, 'pop-up-menu')
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  load(win, 'pricecheck')
+  return win
+}
+
+/** Puts the panel on the side of the game away from the mouse, so it never covers the item. */
+export function placePriceCheck(win: BrowserWindow, area: Rect, cursorX: number): void {
+  const margin = 16
+  const height = Math.round(Math.min(area.height - margin * 4, 820))
+  const leftSide = cursorX > area.x + area.width / 2
+  const x = leftSide ? area.x + margin : area.x + area.width - PRICE_CHECK_WIDTH - margin
+  win.setBounds({ x: Math.round(x), y: Math.round(area.y + margin * 2), width: PRICE_CHECK_WIDTH, height })
 }
 
 export function placeOverlay(win: BrowserWindow, bounds: Rect): void {

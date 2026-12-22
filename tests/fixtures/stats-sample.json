@@ -1,0 +1,673 @@
+{
+ "result": [
+  {
+   "id": "pseudo",
+   "label": "Pseudo",
+   "entries": [
+    {
+     "id": "pseudo.pseudo_increased_movement_speed",
+     "text": "#% increased Movement Speed",
+     "type": "pseudo"
+    }
+   ]
+  },
+  {
+   "id": "explicit",
+   "label": "Explicit",
+   "entries": [
+    {
+     "id": "explicit.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3325883026",
+     "text": "# Life Regeneration per second",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3484657501",
+     "text": "# to Armour (Local)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1940865751",
+     "text": "Adds # to # Physical Damage",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1062208444",
+     "text": "#% increased Armour (Local)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_2866361420",
+     "text": "#% increased Armour",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_3321629045",
+     "text": "#% increased Armour and Energy Shield",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_809229260",
+     "text": "# to Armour",
+     "type": "explicit"
+    }
+   ]
+  },
+  {
+   "id": "implicit",
+   "label": "Implicit",
+   "entries": [
+    {
+     "id": "implicit.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_3325883026",
+     "text": "# Life Regeneration per second",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_809229260",
+     "text": "# to Armour",
+     "type": "implicit"
+    },
+    {
+     "id": "implicit.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "implicit"
+    }
+   ]
+  },
+  {
+   "id": "fractured",
+   "label": "Fractured",
+   "entries": [
+    {
+     "id": "fractured.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3325883026",
+     "text": "# Life Regeneration per second",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_1940865751",
+     "text": "Adds # to # Physical Damage",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_1062208444",
+     "text": "#% increased Armour (Local)",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3484657501",
+     "text": "# to Armour (Local)",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_2866361420",
+     "text": "#% increased Armour",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_3321629045",
+     "text": "#% increased Armour and Energy Shield",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "type": "fractured"
+    },
+    {
+     "id": "fractured.stat_809229260",
+     "text": "# to Armour",
+     "type": "fractured"
+    }
+   ]
+  },
+  {
+   "id": "crafted",
+   "label": "Crafted",
+   "entries": [
+    {
+     "id": "crafted.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_1940865751",
+     "text": "Adds # to # Physical Damage",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_1062208444",
+     "text": "#% increased Armour (Local)",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_3321629045",
+     "text": "#% increased Armour and Energy Shield",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_2866361420",
+     "text": "#% increased Armour",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "crafted"
+    },
+    {
+     "id": "crafted.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "crafted"
+    }
+   ]
+  },
+  {
+   "id": "enchant",
+   "label": "Enchant",
+   "entries": [
+    {
+     "id": "enchant.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_1062208444",
+     "text": "#% increased Armour (Local)",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_3321629045",
+     "text": "#% increased Armour and Energy Shield",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_2866361420",
+     "text": "#% increased Armour",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "enchant"
+    },
+    {
+     "id": "enchant.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "enchant"
+    }
+   ]
+  },
+  {
+   "id": "rune",
+   "label": "Augment",
+   "entries": [
+    {
+     "id": "rune.stat_2280525771",
+     "text": "Bonded: # to maximum Life",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_3484657501",
+     "text": "# to Armour (Local)",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_3325883026",
+     "text": "# Life Regeneration per second",
+     "type": "augment"
+    },
+    {
+     "id": "rune.stat_1940865751",
+     "text": "Adds # to # Physical Damage",
+     "type": "augment"
+    }
+   ]
+  },
+  {
+   "id": "desecrated",
+   "label": "Desecrated",
+   "entries": [
+    {
+     "id": "desecrated.stat_3299347043",
+     "text": "# to maximum Life",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_3372524247",
+     "text": "#% to Fire Resistance",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_1050105434",
+     "text": "# to maximum Mana",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_3917489142",
+     "text": "#% increased Rarity of Items found",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_4220027924",
+     "text": "#% to Cold Resistance",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_1509134228",
+     "text": "#% increased Physical Damage",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_3032590688",
+     "text": "Adds # to # Physical Damage to Attacks",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_328541901",
+     "text": "# to Intelligence",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_1062208444",
+     "text": "#% increased Armour (Local)",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_210067635",
+     "text": "#% increased Attack Speed (Local)",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_3484657501",
+     "text": "# to Armour (Local)",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_2891184298",
+     "text": "#% increased Cast Speed",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_1940865751",
+     "text": "Adds # to # Physical Damage",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_681332047",
+     "text": "#% increased Attack Speed",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_789117908",
+     "text": "#% increased Mana Regeneration Rate",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_3321629045",
+     "text": "#% increased Armour and Energy Shield",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_3325883026",
+     "text": "# Life Regeneration per second",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_2866361420",
+     "text": "#% increased Armour",
+     "type": "desecrated"
+    },
+    {
+     "id": "desecrated.stat_809229260",
+     "text": "# to Armour",
+     "type": "desecrated"
+    }
+   ]
+  },
+  {
+   "id": "sanctum",
+   "label": "Sanctum",
+   "entries": [
+    {
+     "id": "sanctum.stat_1737465970",
+     "text": "#% increased Armour",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1416455556",
+     "text": "#% increased Movement Speed",
+     "type": "sanctum"
+    }
+   ]
+  }
+ ]
+}

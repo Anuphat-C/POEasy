@@ -16,6 +16,7 @@ const GetClientRect = user32.func('GetClientRect', 'int', [HWND, koffi.out(koffi
 const ClientToScreen = user32.func('ClientToScreen', 'int', [HWND, koffi.inout(koffi.pointer(POINT))])
 const IsIconic = user32.func('IsIconic', 'int', [HWND])
 const IsWindowVisible = user32.func('IsWindowVisible', 'int', [HWND])
+const SetForegroundWindow = user32.func('SetForegroundWindow', 'int', [HWND])
 
 export type WindowHandle = unknown
 
@@ -48,6 +49,11 @@ export function handleId(hwnd: WindowHandle | null): bigint {
 
 export function foregroundWindowId(): bigint {
   return handleId(GetForegroundWindow())
+}
+
+/** Gives focus back to a window, e.g. the game after the price check panel closes. */
+export function focusWindow(hwnd: WindowHandle): void {
+  SetForegroundWindow(hwnd)
 }
 
 export function isUsable(hwnd: WindowHandle): boolean {

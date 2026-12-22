@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { screen } from 'electron'
 import type { GameState, Rect } from '@shared/types'
-import { clientRect, findWindow, foregroundWindowId, handleId, isUsable } from './win32'
+import { type WindowHandle, clientRect, findWindow, focusWindow, foregroundWindowId, handleId, isUsable } from './win32'
 
 const POLL_MS = 250
 
@@ -21,6 +21,7 @@ function sameRect(a: Rect | null, b: Rect | null): boolean {
 export class GameWatcher extends EventEmitter {
   private timer: NodeJS.Timeout | null = null
   private current: GameState = { running: false, foreground: false, bounds: null }
+  private hwnd: WindowHandle | null = null
 
   get state(): GameState {
     return this.current
@@ -30,6 +31,11 @@ export class GameWatcher extends EventEmitter {
     if (this.timer) return
     this.tick()
     this.timer = setInterval(() => this.tick(), POLL_MS)
+  }
+
+  /** Brings the game back to the front, if it is running. */
+  focusGame(): void {
+    if (this.hwnd) focusWindow(this.hwnd)
   }
 
   stop(): void {
@@ -42,6 +48,7 @@ export class GameWatcher extends EventEmitter {
     try {
       const hwnd =
         findWindow(TARGET_CLASS, null) ?? (TARGET_TITLE ? findWindow(null, TARGET_TITLE) : null)
+      this.hwnd = hwnd
       if (hwnd) {
         const id = handleId(hwnd)
         const fg = foregroundWindowId()
