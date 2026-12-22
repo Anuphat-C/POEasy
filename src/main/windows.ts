@@ -16,8 +16,8 @@ export function createMainWindow(iconPath: string): BrowserWindow {
   const win = new BrowserWindow({
     width: Math.min(1180, area.width - 40),
     height: Math.min(780, area.height - 40),
-    minWidth: 760,
-    minHeight: 520,
+    minWidth: 520,
+    minHeight: 480,
     show: false,
     title: 'POEasy',
     icon: iconPath,

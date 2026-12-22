@@ -709,7 +709,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
 .build {
   display: grid;
   gap: var(--space-5);
-  max-width: 1180px;
+  max-width: 1480px;
 }
 .current {
   display: grid;
@@ -1377,16 +1377,103 @@ h3 {
   max-width: 760px;
 }
 
-@media (max-width: 1060px) {
+/* Responsive: by the width the page gets, not the window. */
+@container content (min-width: 1240px) {
+  .gear-view,
+  .try-result {
+    grid-template-columns: minmax(380px, 440px) minmax(0, 1fr);
+  }
+  .doll {
+    grid-auto-rows: 50px;
+  }
+  /* Wide pages: the item card and what it gives sit side by side. */
+  .gear-view .inspect {
+    grid-template-columns: minmax(320px, 440px) minmax(0, 1fr);
+    align-items: start;
+  }
+  .sheet {
+    columns: 3 260px;
+  }
+}
+@container content (max-width: 860px) {
   .gear-view,
   .try-result {
     grid-template-columns: minmax(0, 1fr);
   }
   .figure {
-    max-width: 420px;
+    width: 100%;
+    max-width: 460px;
   }
   .stats-view {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container content (max-width: 620px) {
+  .build {
+    gap: var(--space-4);
+  }
+  .who {
+    flex-wrap: wrap;
+  }
+  .ledger {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'dps' 'vitals' 'resists';
+  }
+  .dps {
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--stone-line);
+  }
+  .dps .value {
+    font-size: 32px;
+  }
+  .vitals,
+  .resists {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  }
+  .vitals > div,
+  .resists > div {
+    min-width: 0;
+    padding: var(--space-2) var(--space-3);
+  }
+  .tabs {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs button {
+    flex: none;
+  }
+  .doll {
+    grid-auto-rows: 38px;
+    gap: 4px;
+    padding: var(--space-2);
+  }
+  .skill {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .sheet {
+    columns: 1;
+  }
+  .pick-head {
+    flex-wrap: wrap;
+  }
+  .pick-head .field {
+    width: 100%;
+  }
+  .local-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .local-row > :nth-child(2),
+  .local-row > :nth-child(3) {
+    display: none;
+  }
+  .row {
+    flex-wrap: wrap;
   }
 }
 </style>

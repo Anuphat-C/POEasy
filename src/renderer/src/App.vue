@@ -141,8 +141,56 @@ body {
   font-size: var(--t-xs);
   color: var(--bone-dim);
 }
+/*
+  Pages lay themselves out by the space they get (container queries on "content"), not by
+  the window, so the rail and the page always agree.
+*/
 .content {
+  container: content / inline-size;
+  min-width: 0;
   overflow-y: auto;
-  padding: var(--space-6) var(--space-6) var(--space-6);
+  padding: clamp(var(--space-4), 3vw, var(--space-6));
+}
+
+/* Narrow windows: the rail becomes a tab bar under the title bar. */
+@media (max-width: 860px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 40px auto minmax(0, 1fr);
+  }
+  .rail {
+    flex-direction: row;
+    align-items: stretch;
+    gap: 0;
+    padding: 0 var(--space-2);
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--stone-line);
+  }
+  .rail-item {
+    flex: none;
+    padding: var(--space-2) var(--space-3);
+    border-left: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+  }
+  .rail-item.active {
+    border-bottom-color: var(--brass);
+    background: none;
+  }
+  .version {
+    margin: auto 0 auto auto;
+  }
+}
+@media (max-width: 560px) {
+  .league {
+    display: none;
+  }
+  .update-ready {
+    margin-right: 132px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 </style>

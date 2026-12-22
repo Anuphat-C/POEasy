@@ -124,6 +124,17 @@ tbody tr:hover {
 .right {
   text-align: right;
 }
+@container content (max-width: 560px) {
+  th,
+  td {
+    padding-inline: var(--space-2);
+  }
+  /* The group is the least needed column on a narrow page. */
+  th:nth-child(2),
+  td:nth-child(2) {
+    display: none;
+  }
+}
 .item {
   display: flex;
   align-items: center;

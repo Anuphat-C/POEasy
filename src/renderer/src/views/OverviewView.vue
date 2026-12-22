@@ -272,4 +272,17 @@ async function checkClipboard(): Promise<void> {
   align-items: center;
   justify-content: space-between;
 }
+@container content (max-width: 560px) {
+  .game {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .frame {
+    max-width: 240px;
+  }
+  .keys li,
+  .key-actions,
+  .market-head {
+    flex-wrap: wrap;
+  }
+}
 </style>

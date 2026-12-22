@@ -199,7 +199,16 @@ section p {
   gap: var(--space-3);
 }
 select.field {
-  min-width: 260px;
+  min-width: min(260px, 100%);
+}
+@container content (max-width: 560px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
+  }
+  .choice {
+    flex-wrap: wrap;
+  }
 }
 .choice {
   display: flex;

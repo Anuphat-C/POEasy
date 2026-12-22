@@ -562,12 +562,33 @@ const tipStyle = computed(() => {
   overflow: hidden;
   clip: rect(0 0 0 0);
 }
-@media (max-width: 1060px) {
+@container content (max-width: 860px) {
   .tree-wrap {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .side {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
     max-height: none;
+    overflow: visible;
+  }
+  .counts,
+  .pinned {
+    grid-column: 1 / -1;
+  }
+}
+@container content (max-width: 560px) {
+  .tools {
+    flex-wrap: wrap;
+  }
+  .tools .field {
+    width: 100%;
+  }
+  .tree {
+    height: 60vh;
+    min-height: 300px;
+  }
+  .tip {
+    max-width: min(300px, 80vw);
   }
 }
 </style>

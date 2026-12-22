@@ -155,6 +155,17 @@ tr.down th::before {
 .neutral tr th::before {
   background: var(--stone-line);
 }
+/* Narrow pages: the first value column goes; Change still shows the difference. */
+@container content (max-width: 480px) {
+  th:nth-child(2),
+  td:nth-child(2) {
+    display: none;
+  }
+  tbody th,
+  td {
+    padding-inline: var(--space-1);
+  }
+}
 .compact table {
   font-size: var(--t-xs);
 }
