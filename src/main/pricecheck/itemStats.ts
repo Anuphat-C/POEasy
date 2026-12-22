@@ -1,0 +1,71 @@
+import type { ParsedItem } from '@shared/item'
+import type { EquipmentFilter, EquipmentStatId } from '@shared/pricecheck'
+
+/** Average of every "a-b" range in a property ("Elemental Damage: 5-10, 3-50" sums both). */
+function rangeAverages(text: string | undefined): number {
+  if (!text) return 0
+  let sum = 0
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)/g)) sum += (Number(m[1]) + Number(m[2])) / 2
+  return sum
+}
+const num = (text: string | undefined): number | null => {
+  const m = text?.match(/-?\d+(?:\.\d+)?/)
+  return m ? Number(m[0]) : null
+}
+const round = (v: number, places = 1): number => Math.round(v * 10 ** places) / 10 ** places
+
+/** A lower bound about 10% under the item's number, as a player would search. */
+function lower(id: EquipmentStatId, value: number): number {
+  if (id === 'aps' || id === 'crit') return round(value * 0.95, 2)
+  if (id === 'rune_sockets') return value
+  return Math.floor(value * 0.9)
+}
+
+const ELEMENTS = ['Fire Damage', 'Cold Damage', 'Lightning Damage']
+
+/**
+ * The numbers the trade site can filter gear by, as Exiled Exchange shows them: total, physical and
+ * elemental DPS, attack speed and crit for weapons; armour, evasion, energy shield, block and spirit
+ * for armour. Values are the item's own, at its current quality.
+ */
+export function equipmentStats(item: ParsedItem): EquipmentFilter[] {
+  const p = item.properties
+  const out: EquipmentFilter[] = []
+  const add = (id: EquipmentStatId, label: string, value: number | null, enabled = false): void => {
+    if (value === null || !(value > 0)) return
+    out.push({ id, label, value, enabled, min: lower(id, value), max: null })
+  }
+
+  const aps = num(p['Attacks per Second'])
+  const phys = rangeAverages(p['Physical Damage'])
+  const ele = rangeAverages(p['Elemental Damage']) + ELEMENTS.reduce((s, k) => s + rangeAverages(p[k]), 0)
+  const chaos = rangeAverages(p['Chaos Damage'])
+  if (aps && phys + ele + chaos > 0) {
+    // Total DPS decides most weapon prices, so it is on by default.
+    add('dps', 'Total DPS', round((phys + ele + chaos) * aps), true)
+    add('pdps', 'Physical DPS', round(phys * aps))
+    add('edps', 'Elemental DPS', round(ele * aps))
+    add('aps', 'Attacks per second', aps)
+    add('crit', 'Critical hit chance (%)', num(p['Critical Hit Chance']))
+  }
+  add('ar', 'Armour', num(p['Armour']))
+  add('ev', 'Evasion rating', num(p['Evasion Rating']))
+  add('es', 'Energy shield', num(p['Energy Shield']))
+  add('block', 'Block chance (%)', num(p['Block chance'] ?? p['Chance to Block']))
+  add('spirit', 'Spirit', num(p['Spirit']))
+  add('rune_sockets', 'Rune sockets', item.runeSockets || null)
+  return out
+}
+
+/**
+ * Weapon mods that only change the weapon's own damage. With Total DPS searched they would only
+ * narrow the search twice over, so they start unticked.
+ */
+export function isLocalDamageMod(text: string): boolean {
+  if (/to Attacks|with Attacks|Spell|Minion|Projectile/.test(text)) return false
+  return (
+    /^Adds \d+ to \d+ (Physical|Fire|Cold|Lightning|Chaos) Damage$/.test(text) ||
+    /^\d+(\.\d+)?% increased (Physical Damage|Attack Speed|Critical Hit Chance)$/.test(text) ||
+    /^\+\d+(\.\d+)?% to Critical Hit Chance$/.test(text)
+  )
+}

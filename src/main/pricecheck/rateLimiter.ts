@@ -60,11 +60,30 @@ export class RateLimiter {
     this.history = this.history.filter((h) => this.now() - h < longest)
   }
 
-  /** Reads the limit headers of a response; handles 429 lockouts. */
+  /**
+   * Reads the limit headers of a response. Besides the rules, the trade site says how many
+   * requests it has counted in each window ("X-Rate-Limit-Ip-State: 3:10:0,9:60:0"): searches made
+   * in the browser, by another trade tool or before POEasy started all count against the same IP.
+   * POEasy takes the server's count when it is higher than its own, so it stops before the limit
+   * instead of walking into a lockout. The third number is an active lockout in seconds.
+   */
   update(headers: Headers, status: number): void {
+    const t = this.now()
     const policyRules = headers.get('x-rate-limit-rules')?.split(',') ?? []
     const rules = policyRules.flatMap((name) => parseRules(headers.get(`x-rate-limit-${name.trim().toLowerCase()}`)))
     if (rules.length) this.rules = rules
+    for (const name of policyRules) {
+      const state = headers.get(`x-rate-limit-${name.trim().toLowerCase()}-state`)
+      for (const part of state?.split(',') ?? []) {
+        const [hits, period, restricted] = part.split(':').map(Number)
+        if (![hits, period].every(Number.isFinite)) continue
+        const periodMs = period * 1000
+        const mine = this.history.filter((h) => t - h < periodMs).length
+        // Unknown requests are counted as made just now: the safe side of the window.
+        for (let i = mine; i < hits; i++) this.history.push(t)
+        if (restricted > 0) this.blockedUntil = Math.max(this.blockedUntil, t + restricted * 1000)
+      }
+    }
     if (status === 429) {
       const retry = Number(headers.get('retry-after'))
       this.blockedUntil = this.now() + (Number.isFinite(retry) && retry > 0 ? retry : 60) * 1000

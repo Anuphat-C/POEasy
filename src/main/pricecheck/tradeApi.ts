@@ -4,18 +4,25 @@ import { userAgent } from '../http'
 import { RateLimiter, RateLimitedError } from './rateLimiter'
 
 const SITE = 'https://www.pathofexile.com'
-const FETCH_COUNT = 20
+// One fetch request (ten listings) is enough for the typical price and halves the fetch traffic.
+const FETCH_COUNT = 10
 
-// Defaults seen from the trade site; replaced by the live headers after the first request.
+// The trade site's limits per IP (December 2026); replaced by the live headers after each request.
+// Breaking one locks the IP out: 60 s for the 10 s rule, 300 s for a minute, 1800 s for 5 minutes.
 const searchLimiter = new RateLimiter([
   { max: 5, periodMs: 10_000 },
   { max: 15, periodMs: 60_000 },
-  { max: 30, periodMs: 300_000 }
+  { max: 30, periodMs: 300_000 },
+  { max: 600, periodMs: 21_600_000 }
 ])
 const fetchLimiter = new RateLimiter([
   { max: 12, periodMs: 4_000 },
-  { max: 16, periodMs: 12_000 }
+  { max: 16, periodMs: 12_000 },
+  { max: 50, periodMs: 300_000 },
+  { max: 1000, periodMs: 21_600_000 }
 ])
+/** A search waits this long in line for a free slot (like Exiled Exchange) before giving up. */
+export const SEARCH_QUEUE_MS = 60_000
 
 export interface QueryInput {
   item: ParsedItem
@@ -28,6 +35,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   const query: Record<string, unknown> = { status: { option: filters.status } }
   const typeFilters: Record<string, unknown> = {}
   const miscFilters: Record<string, unknown> = {}
+  const equipmentFilters: Record<string, unknown> = {}
 
   if (item.rarity === 'Unique' && item.name) {
     query.name = item.name
@@ -45,6 +53,14 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   if (item.gemLevel !== null) miscFilters.gem_level = { min: item.gemLevel }
   if (filters.corrupted !== null) miscFilters.corrupted = { option: String(filters.corrupted) }
 
+  for (const e of filters.equipment ?? []) {
+    if (!e.enabled) continue
+    const range: Record<string, number> = {}
+    if (e.min !== null) range.min = e.min
+    if (e.max !== null) range.max = e.max
+    if (Object.keys(range).length) equipmentFilters[e.id] = range
+  }
+
   const stats = filters.stats
     .filter((s) => s.enabled && s.statId)
     .map((s) => {
@@ -57,6 +73,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
 
   const groups: Record<string, unknown> = {}
   if (Object.keys(typeFilters).length) groups.type_filters = { filters: typeFilters }
+  if (Object.keys(equipmentFilters).length) groups.equipment_filters = { filters: equipmentFilters }
   if (Object.keys(miscFilters).length) groups.misc_filters = { filters: miscFilters }
   if (Object.keys(groups).length) query.filters = groups
 
@@ -72,8 +89,8 @@ export function tradeSearchLink(league: string, input: QueryInput): string {
   return `${SITE}/trade2/search/poe2/${encodeURIComponent(league)}?q=${q}`
 }
 
-async function request(url: string, limiter: RateLimiter, init?: RequestInit): Promise<unknown> {
-  await limiter.acquire()
+async function request(url: string, limiter: RateLimiter, init?: RequestInit, maxWaitMs?: number): Promise<unknown> {
+  await limiter.acquire(maxWaitMs)
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -103,6 +120,9 @@ interface RawListing {
   item?: { stackSize?: number }
 }
 
+/** Seconds until the trade site would take another search without waiting (0 when free). */
+export const searchWaitSeconds = (): number => Math.ceil(searchLimiter.waitMs() / 1000)
+
 export async function searchTrade(
   league: string,
   input: QueryInput,
@@ -110,17 +130,19 @@ export async function searchTrade(
 ): Promise<SearchResult> {
   const leaguePath = encodeURIComponent(league)
   const body = buildQuery(input)
-  const search = (await request(`${SITE}/api/trade2/search/poe2/${leaguePath}`, searchLimiter, {
-    method: 'POST',
-    body: JSON.stringify(body)
-  })) as { id: string; result: string[]; total: number }
+  const search = (await request(
+    `${SITE}/api/trade2/search/poe2/${leaguePath}`,
+    searchLimiter,
+    { method: 'POST', body: JSON.stringify(body) },
+    SEARCH_QUEUE_MS
+  )) as { id: string; result: string[]; total: number }
 
   const url = `${SITE}/trade2/search/poe2/${leaguePath}/${search.id}`
   const ids = search.result.slice(0, FETCH_COUNT)
   const raw: RawListing[] = []
   for (let i = 0; i < ids.length; i += 10) {
     const chunk = ids.slice(i, i + 10).join(',')
-    const data = (await request(`${SITE}/api/trade2/fetch/${chunk}?query=${search.id}`, fetchLimiter)) as {
+    const data = (await request(`${SITE}/api/trade2/fetch/${chunk}?query=${search.id}`, fetchLimiter, undefined, 15_000)) as {
       result: (RawListing | null)[]
     }
     raw.push(...data.result.filter((r): r is RawListing => !!r))
@@ -141,7 +163,7 @@ export async function searchTrade(
       }
     })
 
-  return { total: search.total, listings, url, ...typicalPrice(listings) }
+  return { total: search.total, listings, url, searchedAt: Date.now(), ...typicalPrice(listings) }
 }
 
 /**

@@ -15,6 +15,19 @@ export interface StatFilter {
   max: number | null
 }
 
+/** Trade site equipment filters POEasy works out from the item's own numbers. */
+export type EquipmentStatId = 'dps' | 'pdps' | 'edps' | 'aps' | 'crit' | 'ar' | 'ev' | 'es' | 'block' | 'spirit' | 'rune_sockets'
+
+/** One weapon or armour number (Total DPS, Armour, ...) that can be searched with a range. */
+export interface EquipmentFilter {
+  id: EquipmentStatId
+  label: string
+  value: number
+  enabled: boolean
+  min: number | null
+  max: number | null
+}
+
 export type ListingStatus = 'securable' | 'available'
 
 export interface CheckFilters {
@@ -23,7 +36,10 @@ export interface CheckFilters {
   /** Search the exact base type instead of the whole category. */
   useBaseType: boolean
   itemLevelMin: number | null
+  /** true: only corrupted, false: only not corrupted, null: either. */
   corrupted: boolean | null
+  /** Weapon damage and armour defences, worked out from the item's properties. */
+  equipment: EquipmentFilter[]
   stats: StatFilter[]
 }
 
@@ -47,6 +63,8 @@ export interface SearchResult {
   typicalDivine: number | null
   /** Listings left out of the typical price because they look like bait. */
   ignoredCheap: number
+  /** When the search ran (results are reused for a few minutes for the same search). */
+  searchedAt: number
 }
 
 export type CheckPhase = 'copying' | 'ready' | 'searching' | 'done' | 'error'

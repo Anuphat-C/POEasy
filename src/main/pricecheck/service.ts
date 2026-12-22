@@ -1,14 +1,18 @@
 import { EventEmitter } from 'node:events'
 import type { BuildCompareResult, BuildCompareView } from '@shared/build'
 import type { ParsedItem } from '@shared/item'
-import type { CheckFilters, PriceCheckView, StatFilter } from '@shared/pricecheck'
+import type { CheckFilters, PriceCheckView, SearchResult, StatFilter } from '@shared/pricecheck'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { hasLocalMods } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
-import { searchTrade, tradeSearchLink } from './tradeApi'
+import { equipmentStats, isLocalDamageMod } from './itemStats'
+import { SEARCH_QUEUE_MS, buildQuery, searchTrade, searchWaitSeconds, tradeSearchLink } from './tradeApi'
+
+/** The same search within this time shows the earlier result instead of asking the trade site again. */
+const REUSE_MS = 3 * 60_000
 
 const EMPTY: PriceCheckView = {
   phase: 'ready',
@@ -103,11 +107,18 @@ export class PriceCheckService extends EventEmitter {
       // Lines with no numbers and no trade stat are lore or hints, not worth a row.
       .filter((f) => f.statId || f.value !== null)
 
+    const equipment = item.rarity === 'Unique' ? equipmentStats(item).map((e) => ({ ...e, enabled: false })) : equipmentStats(item)
+    // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
+    if (equipment.some((e) => e.id === 'dps' && e.enabled))
+      for (const s of statFilters) if (isLocalDamageMod(s.text)) s.enabled = false
+
     const filters: CheckFilters = {
       status: 'securable',
       useBaseType: item.rarity !== 'Rare' || !isEquipment(category),
       itemLevelMin: item.rarity === 'Normal' || item.rarity === 'Magic' ? item.itemLevel : null,
-      corrupted: item.rarity === 'Unique' && item.corrupted ? true : null,
+      // Corrupted items are priced against corrupted ones; an uncorrupted unique against uncorrupted.
+      corrupted: item.corrupted ? true : item.rarity === 'Unique' ? false : null,
+      equipment,
       stats: statFilters
     }
 
@@ -146,13 +157,23 @@ export class PriceCheckService extends EventEmitter {
     const view = this.current
     if (!view.item) return
     const run = ++this.run
-    this.set({ ...view, filters, phase: 'searching', error: null, retryInSeconds: null })
+    const input = { item: view.item, baseType: view.baseType, category: view.category, filters }
+    const key = `${this.league()}|${JSON.stringify(buildQuery(input))}`
+    const known = this.recent.get(key)
+    if (known && Date.now() - known.searchedAt < REUSE_MS) {
+      this.set({ ...view, filters, phase: 'done', result: known, error: null, retryInSeconds: null })
+      return
+    }
+    // A short wait for a free slot is shown as a countdown; a long lockout is reported instead.
+    const wait = searchWaitSeconds()
+    this.set({ ...view, filters, phase: 'searching', error: null, retryInSeconds: wait > 0 && wait * 1000 <= SEARCH_QUEUE_MS ? wait : null })
     try {
       const result = await searchTrade(
         this.league(),
         { item: view.item, baseType: view.baseType, category: view.category, filters },
         (amount, currency) => this.prices.toDivine(amount, currency)
       )
+      this.remember(key, result)
       if (run !== this.run) return
       this.set({ ...this.current, phase: 'done', result })
     } catch (err) {
@@ -191,6 +212,12 @@ export class PriceCheckService extends EventEmitter {
         this.set({ ...this.current, compare: { ...compare, dpsStat: now?.dpsStat ?? compare.dpsStat } })
       })
     return base
+  }
+
+  private readonly recent = new Map<string, SearchResult>()
+  private remember(key: string, result: SearchResult): void {
+    this.recent.set(key, result)
+    for (const [k, r] of this.recent) if (Date.now() - r.searchedAt > REUSE_MS) this.recent.delete(k)
   }
 
   private set(view: PriceCheckView): void {

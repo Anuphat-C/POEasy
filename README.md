@@ -22,6 +22,12 @@ Phase 1A (price check) is in progress:
 - "Open on trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
+- Weapon and armour numbers to search by, worked out from the item: total, physical and elemental
+  DPS, attack speed, crit, armour, evasion, energy shield, block, spirit; a corrupted / not corrupted
+  / any switch
+- Rate limits: follows the trade site's own count of searches from your IP (the browser and other
+  trade tools share it), waits up to a minute in line instead of failing, and reuses a result for
+  the same search for three minutes
 - Stackable items show the poe.ninja exchange price straight away
 - Tray / Overview: price check item text already on the clipboard
 
@@ -60,7 +66,7 @@ Phase 2 (build compare) is in progress:
 
 Phase 3 (crafting) is in progress:
 
-- Craft page: start from any base and item level, or paste an item copied in game (Ctrl+C or
+- Craft page: start from a base picked from pictures of every base, or paste an item copied in game (Ctrl+C or
   Ctrl+Alt+C) and keep crafting it
 - Works like the game: click a currency in the stash to pick it up, then click the item. Shift keeps
   it in hand; right click or Esc puts it back. Undo and redo (Ctrl+Z, Ctrl+Y) with a history of what

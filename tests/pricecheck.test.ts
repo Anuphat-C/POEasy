@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { parseItemText } from '../src/main/pricecheck/parser'
 import { StatIndex, hasLocalMods, template } from '../src/main/pricecheck/stats'
 import { tradeCategory } from '../src/main/pricecheck/categories'
+import { equipmentStats, isLocalDamageMod } from '../src/main/pricecheck/itemStats'
 
 const stats = new StatIndex(JSON.parse(readFileSync(join(__dirname, 'fixtures/stats-sample.json'), 'utf8')))
 
@@ -189,6 +190,7 @@ describe('buildQuery', () => {
     useBaseType: false,
     itemLevelMin: null,
     corrupted: null,
+    equipment: [],
     stats: [
       { key: 'a', statId: 'explicit.stat_1', text: '+69 to maximum Life', kind: 'explicit', value: 69, enabled: true, min: 62, max: null },
       { key: 'b', statId: 'explicit.stat_2', text: 'x', kind: 'explicit', value: 1, enabled: false, min: 1, max: null },
@@ -209,6 +211,16 @@ describe('buildQuery', () => {
     expect(q.query.name).toBe('Andvarius')
     expect(q.query.type).toBe('Gold Ring')
   })
+  it('adds weapon and armour numbers as equipment filters', () => {
+    const item = parseItemText(RING)!
+    const equipment = [
+      { id: 'dps' as const, label: 'Total DPS', value: 300, enabled: true, min: 270, max: null },
+      { id: 'aps' as const, label: 'Attacks per second', value: 1.5, enabled: false, min: 1.42, max: null }
+    ]
+    const q = buildQuery({ item, baseType: 'x', category: 'weapon.bow', filters: { ...filters, corrupted: false, equipment } }) as any
+    expect(q.query.filters.equipment_filters.filters).toEqual({ dps: { min: 270 } })
+    expect(q.query.filters.misc_filters.filters.corrupted).toEqual({ option: 'false' })
+  })
   it('builds a trade site link with the same search filled in', () => {
     const item = parseItemText(RING)!
     const input = { item, baseType: 'Sapphire Ring', category: 'accessory.ring', filters }
@@ -218,7 +230,69 @@ describe('buildQuery', () => {
   })
 })
 
+describe('equipmentStats', () => {
+  const BOW = `Item Class: Bows
+Rarity: Rare
+Doom Bane
+Gemini Bow
+--------
+Quality: +20% (augmented)
+Physical Damage: 100-200 (augmented)
+Elemental Damage: 10-20 (augmented), 30-50 (augmented)
+Critical Hit Chance: 5.00%
+Attacks per Second: 1.20
+--------
+Item Level: 80
+--------
+Adds 10 to 20 Physical Damage
+120% increased Physical Damage
++1 to Level of all Projectile Skills`
+  it('works out weapon DPS, attack speed and crit like the trade site', () => {
+    const got = equipmentStats(parseItemText(BOW)!)
+    const by = Object.fromEntries(got.map((e) => [e.id, e]))
+    expect(by.pdps.value).toBe(180)
+    expect(by.edps.value).toBe(66)
+    expect(by.dps).toMatchObject({ value: 246, enabled: true, min: 221 })
+    expect(by.aps.value).toBe(1.2)
+    expect(by.crit.value).toBe(5)
+  })
+  it('reads armour defences and leaves them off by default', () => {
+    const got = equipmentStats(parseItemText(`Item Class: Body Armours
+Rarity: Rare
+X
+Grand Regalia
+--------
+Armour: 812 (augmented)
+Energy Shield: 260
+--------
+Item Level: 82`)!)
+    expect(got.map((e) => [e.id, e.value, e.enabled])).toEqual([['ar', 812, false], ['es', 260, false]])
+  })
+  it('knows which weapon mods only change its own damage', () => {
+    expect(isLocalDamageMod('Adds 10 to 20 Physical Damage')).toBe(true)
+    expect(isLocalDamageMod('120% increased Physical Damage')).toBe(true)
+    expect(isLocalDamageMod('Adds 10 to 20 Physical Damage to Attacks')).toBe(false)
+    expect(isLocalDamageMod('+1 to Level of all Projectile Skills')).toBe(false)
+  })
+})
+
 describe('RateLimiter', () => {
+  it("counts the trade site's own tally, so searches elsewhere are not forgotten", async () => {
+    const t = 0
+    const limiter = new RateLimiter([{ max: 5, periodMs: 10_000 }], () => t)
+    const headers = new Headers({
+      'x-rate-limit-rules': 'Ip',
+      'x-rate-limit-ip': '5:10:60,15:60:300',
+      'x-rate-limit-ip-state': '4:10:0,4:60:0'
+    })
+    limiter.update(headers, 200)
+    await expect(limiter.acquire(1000)).rejects.toBeInstanceOf(RateLimitedError)
+  })
+  it('respects a lockout the trade site reports', () => {
+    const limiter = new RateLimiter([{ max: 5, periodMs: 10_000 }], () => 0)
+    limiter.update(new Headers({ 'x-rate-limit-rules': 'Ip', 'x-rate-limit-ip': '5:10:60', 'x-rate-limit-ip-state': '6:10:60' }), 200)
+    expect(limiter.waitMs()).toBe(60_000)
+  })
   it('reads rules from headers', () => {
     expect(parseRules('5:10:60,15:60:300')).toEqual([
       { max: 5, periodMs: 10_000 },

@@ -76,6 +76,18 @@ function search(): void {
   void window.poeasy.priceCheck.search(JSON.parse(JSON.stringify(filters.value)))
 }
 
+const corruptOptions: { value: boolean | null; label: string }[] = [
+  { value: null, label: 'Any' },
+  { value: true, label: 'Corrupted' },
+  { value: false, label: 'Not corrupted' }
+]
+/** "1 min ago" when the result on screen is an earlier search reused (not a fresh one). */
+const reusedAgo = computed(() => {
+  const at = view.value?.result?.searchedAt
+  if (!at || Date.now() - at < 10_000) return ''
+  return timeAgo(at)
+})
+
 function numberOrNull(v: string): number | null {
   const n = Number(v.replace(',', '.'))
   return v.trim() === '' || !Number.isFinite(n) ? null : n
@@ -183,7 +195,7 @@ const kindLabel: Record<string, string> = {
         <p class="note">From poe.ninja, updated hourly. Search below for live listings.</p>
       </template>
       <template v-else-if="view.phase === 'searching' && !view.result">
-        <p class="label">Searching the trade site…</p>
+        <p class="label">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : 'Searching the trade site…' }}</p>
         <div class="skeleton" />
       </template>
       <template v-else-if="view.result">
@@ -204,6 +216,7 @@ const kindLabel: Record<string, string> = {
               {{ view.result.ignoredCheap === 1 ? 'listing' : 'listings' }}.
             </template>
             <template v-if="view.result.total < 4">Few listings, so treat this as a rough guide.</template>
+            <template v-if="reusedAgo"> From your search {{ reusedAgo }}, to save trade site searches.</template>
           </template>
           <template v-else>Untick a few mods or lower the minimums, then search again.</template>
         </p>
@@ -282,6 +295,48 @@ const kindLabel: Record<string, string> = {
           Only {{ view.baseType }}
         </label>
       </div>
+
+      <div class="row-controls">
+        <div class="seg" role="radiogroup" aria-label="Corrupted">
+          <button
+            v-for="o in corruptOptions"
+            :key="String(o.value)"
+            role="radio"
+            :aria-checked="filters.corrupted === o.value"
+            :class="{ on: filters.corrupted === o.value }"
+            @click="filters.corrupted = o.value"
+          >
+            {{ o.label }}
+          </button>
+        </div>
+      </div>
+
+      <ul v-if="filters.equipment?.length" class="mods equip" aria-label="Item numbers">
+        <li v-for="e in filters.equipment" :key="e.id" :class="{ off: !e.enabled }">
+          <label class="mod-check">
+            <input v-model="e.enabled" type="checkbox" />
+            <span class="mod-text">
+              {{ e.label }} <strong class="num stat-value">{{ e.value.toLocaleString('en-US') }}</strong>
+            </span>
+          </label>
+          <input
+            class="field num small"
+            inputmode="decimal"
+            :aria-label="`${e.label} minimum`"
+            placeholder="min"
+            :value="e.min ?? ''"
+            @input="e.min = numberOrNull(($event.target as HTMLInputElement).value); e.enabled = true"
+          />
+          <input
+            class="field num small"
+            inputmode="decimal"
+            :aria-label="`${e.label} maximum`"
+            placeholder="max"
+            :value="e.max ?? ''"
+            @input="e.max = numberOrNull(($event.target as HTMLInputElement).value); e.enabled = true"
+          />
+        </li>
+      </ul>
 
       <label v-if="item.itemLevel" class="ilvl">
         <span>Item level at least</span>
@@ -597,6 +652,14 @@ input[type='checkbox'] {
   gap: var(--space-2);
   padding: 4px 0;
   border-bottom: 1px solid rgb(51 68 75 / 0.5);
+}
+.equip {
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--stone-line);
+}
+.stat-value {
+  margin-left: 4px;
+  color: var(--bone);
 }
 .mods li.off .mod-text {
   color: var(--bone-dim);
