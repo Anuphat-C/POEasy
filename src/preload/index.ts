@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { PriceCheckView } from '@shared/pricecheck'
-import type { AppState, OverlayScene, PoeasyApi } from '@shared/types'
+import type { AppState, ArtDownloadState, OverlayScene, PoeasyApi } from '@shared/types'
 
 function listen<T>(channel: string, cb: (value: T) => void): () => void {
   const handler = (_e: unknown, value: T): void => cb(value)
@@ -29,6 +29,11 @@ const api: PoeasyApi = {
     openTradeSearch: (filters) => ipcRenderer.invoke('poeasy:pc-open-trade-search', filters),
     onView: (cb) => listen<PriceCheckView>('poeasy:pc-view', cb)
   },
+  art: {
+    download: () => ipcRenderer.invoke('poeasy:art-download'),
+    state: () => ipcRenderer.invoke('poeasy:art-state'),
+    onState: (cb) => listen<ArtDownloadState>('poeasy:art-state', cb)
+  },
   build: {
     listLocal: () => ipcRenderer.invoke('poeasy:build-list'),
     useFile: (path) => ipcRenderer.invoke('poeasy:build-use-file', path),
@@ -38,7 +43,7 @@ const api: PoeasyApi = {
     details: () => ipcRenderer.invoke('poeasy:build-details'),
     remove: (slot) => ipcRenderer.invoke('poeasy:build-remove', slot),
     tryItem: (text) => ipcRenderer.invoke('poeasy:build-try-item', text),
-    art: (names) => ipcRenderer.invoke('poeasy:item-art', names),
+    art: (names, cachedOnly) => ipcRenderer.invoke('poeasy:item-art', names, !!cachedOnly),
     tree: () => ipcRenderer.invoke('poeasy:build-tree'),
     pasteItem: () => ipcRenderer.invoke('poeasy:build-paste')
   },

@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { ItemArt, cleanArtName } from '../src/main/build/itemArt'
+import { ItemArt, artUrl, cleanArtName, decodeEntities, wikiName } from '../src/main/build/itemArt'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
 
@@ -51,7 +51,11 @@ describe('ItemArt', () => {
     const art = new ItemArt(dir, () => 'test', fetcher)
     const first = await art.pictures(['Sapphire Ring', 'Grand Regalia', "Kalandra's Touch", 'Opal Ring', 'Sapphire Ring'])
     expect(Object.keys(first)).toEqual(['Sapphire Ring', 'Opal Ring'])
-    expect(first['Sapphire Ring']).toBe(`data:image/png;base64,${PNG.toString('base64')}`)
+    expect(first['Sapphire Ring']).toMatch(/^poeasy-art:\/\/img\/[0-9a-f]{16}\.png$/)
+    expect(first['Opal Ring']).toBe(first['Sapphire Ring'])
+    const file = first['Sapphire Ring'].split('/').pop()!
+    expect(await art.file(file)).toEqual(PNG)
+    expect(await art.file('../index-v2.json')).toBeNull()
     // The item table, one lookup, one picture shared by both rings; the off-site picture is never fetched.
     expect(calls.filter((c) => c !== '/api.php')).toEqual(['cargo', '/images/3/30/Sapphire_Ring_inventory_icon.png'])
 
@@ -73,5 +77,85 @@ describe('ItemArt', () => {
     expect(cleanArtName("  Kalandra's   Touch ")).toBe("Kalandra's Touch")
     expect(cleanArtName('a|b[c]')).toBe('abc')
     expect(cleanArtName('x'.repeat(101))).toBeNull()
+  })
+})
+
+describe('ItemArt background download', () => {
+  it('finds Runeforged bases under the plain base and decodes wiki names', () => {
+    expect(wikiName('Runeforged Chain Mail')).toBe('Chain Mail')
+    expect(wikiName('Runemastered Iron Crown')).toBe('Iron Crown')
+    expect(wikiName('Runic Gauntlets')).toBe('Runic Gauntlets')
+    expect(decodeEntities('Kalandra&#039;s Touch')).toBe("Kalandra's Touch")
+  })
+
+  it('saves every name a batch at a time, shrunk, and reports progress', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const { fetcher } = fakeWiki()
+    const small = Buffer.from([0x89, 0x50])
+    const art = new ItemArt(dir, () => 'test', fetcher, () => small, 0)
+    const seen: string[] = []
+    art.on('state', (s) => seen.push(s.status))
+    await art.download(['Sapphire Ring', 'Runeforged Sapphire Ring', 'Grand Regalia'])
+    expect(art.state).toMatchObject({ status: 'done', total: 2, done: 2, found: 1 })
+    expect(seen[0]).toBe('running')
+    const cached = await art.pictures(['Runeforged Sapphire Ring'], { cachedOnly: true })
+    expect(await art.file(cached['Runeforged Sapphire Ring'].split('/').pop()!)).toEqual(small)
+  })
+
+  it('waits as long as the wiki asks when it is busy, then carries on', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const { fetcher } = fakeWiki()
+    let busy = 1
+    const slow = (async (input: string | URL, init?: RequestInit) => {
+      if (busy-- > 0) return new Response('', { status: 429, headers: { 'retry-after': '1' } })
+      return fetcher(input, init)
+    }) as unknown as typeof fetch
+    const art = new ItemArt(dir, () => 'test', slow, null, 0)
+    const waits: number[] = []
+    const start = Date.now()
+    art.on('state', (s) => s.status === 'waiting' && waits.push(Math.round(((s.resumeAt ?? 0) - start) / 1000)))
+    await art.download(['Sapphire Ring'])
+    expect(waits.length).toBeGreaterThan(0)
+    expect(new Set(waits)).toEqual(new Set([1]))
+    expect(art.state.found).toBe(1)
+  })
+
+  it('shares one index between a page and the download started together', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const { fetcher } = fakeWiki()
+    const art = new ItemArt(dir, () => 'test', fetcher, null, 0)
+    await Promise.all([art.pictures(['Grand Regalia'], { cachedOnly: true }), art.download(['Sapphire Ring'])])
+    expect(art.state).toMatchObject({ done: 1, found: 1 })
+    expect(Object.keys(await new ItemArt(dir, () => 'test', fetcher).pictures(['Sapphire Ring'], { cachedOnly: true }))).toEqual([
+      'Sapphire Ring'
+    ])
+  })
+
+  it('stops asking the wiki after a "too many requests", and waits longer each time', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    let calls = 0
+    const busy = (async () => {
+      calls++
+      return new Response('', { status: 429 })
+    }) as unknown as typeof fetch
+    const art = new ItemArt(dir, () => 'test', busy)
+    expect(await art.pictures(['Sapphire Ring'])).toEqual({})
+    expect(await art.pictures(['Opal Ring'])).toEqual({})
+    expect(calls).toBe(1)
+    const strikes = art as unknown as { busyUntil: number; strikes: number }
+    expect(strikes.strikes).toBe(1)
+    expect(strikes.busyUntil - Date.now()).toBeGreaterThan(55_000)
+    strikes.busyUntil = 0
+    await art.pictures(['Opal Ring'])
+    expect(strikes.busyUntil - Date.now()).toBeGreaterThan(115_000)
+  })
+
+  it('serves only cached pictures when asked not to reach the wiki', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const { calls, fetcher } = fakeWiki()
+    const art = new ItemArt(dir, () => 'test', fetcher)
+    expect(await art.pictures(['Sapphire Ring'], { cachedOnly: true })).toEqual({})
+    expect(calls).toHaveLength(0)
+    expect(artUrl('abc.png')).toBe('poeasy-art://img/abc.png')
   })
 })

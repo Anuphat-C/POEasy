@@ -54,6 +54,8 @@ onMounted(async () => {
     return
   }
   data.value = answer.result
+  // Save every base picture in the background (once; later visits only check for new bases).
+  void window.poeasy.art.download()
   const names = [
     ...CURRENCIES.map((c) => c.ninja),
     ...(answer.result?.essences ?? []).map((e) => e.name),

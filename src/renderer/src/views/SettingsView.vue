@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { timeAgo } from '@shared/format'
 import type { AppConfig, HotkeyConfig } from '@shared/config'
-import type { AppState, League } from '@shared/types'
+import type { AppState, ArtDownloadState, League } from '@shared/types'
 import HotkeyInput from '../components/HotkeyInput.vue'
 
 const props = defineProps<{
@@ -51,6 +51,44 @@ const updateLine = computed(() => {
 const busy = computed(() => u.value.status === 'checking' || u.value.status === 'downloading')
 const checkNow = (): Promise<void> => window.poeasy.checkForUpdates()
 const installNow = (): Promise<void> => window.poeasy.installUpdate()
+
+// Base pictures for the Craft page, saved on this computer.
+const art = ref<ArtDownloadState | null>(null)
+onMounted(async () => {
+  art.value = await window.poeasy.art.state()
+})
+const offArt = window.poeasy.art.onState((s) => (art.value = s))
+// Ticks the "carrying on in" countdown.
+const now = ref(Date.now())
+const tick = window.setInterval(() => (now.value = Date.now()), 1000)
+onBeforeUnmount(() => {
+  offArt()
+  clearInterval(tick)
+})
+function waitText(at: number | null): string {
+  const s = Math.max(1, Math.ceil(((at ?? now.value) - now.value) / 1000))
+  return s >= 90 ? `about ${Math.round(s / 60)} min` : `${s} s`
+}
+const megabytes = (bytes: number): string => (bytes / 1_000_000).toFixed(1)
+const artLine = computed(() => {
+  const s = art.value
+  if (!s) return ''
+  switch (s.status) {
+    case 'running':
+      return `Saving base pictures… ${s.done} of ${s.total} bases checked.`
+    case 'waiting':
+      return `poe2wiki.net asked POEasy to slow down. Carrying on in ${waitText(s.resumeAt)}. Pictures saved so far still show.`
+    case 'done':
+      return `All ${s.total} bases checked. ${s.found} have a picture, ${megabytes(s.bytes)} MB on this computer.`
+    case 'failed':
+      return s.message ?? 'Could not save the pictures. Try again later.'
+    default:
+      return 'Pictures of every base are saved the first time you open Craft, so the base picker shows them at once.'
+  }
+})
+const artBusy = computed(() => art.value?.status === 'running' || art.value?.status === 'waiting')
+const artPercent = computed(() => (art.value?.total ? Math.round((art.value.done / art.value.total) * 100) : 0))
+const downloadArt = (): Promise<void> => window.poeasy.art.download()
 
 function setHotkey(key: keyof HotkeyConfig, combo: string): void {
   void props.update({ hotkeys: { ...props.state.config.hotkeys, [key]: combo } })
@@ -160,6 +198,25 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
       </div>
       <p class="muted small">
         Updates never restart POEasy while you play. A downloaded update waits until you restart or quit.
+      </p>
+    </section>
+
+    <section>
+      <h2>Item pictures</h2>
+      <p class="update-line" :class="art?.status === 'failed' ? 'error-text' : 'muted'" role="status">
+        {{ artLine }}
+      </p>
+      <div v-if="artBusy" class="bar" aria-hidden="true">
+        <span :style="{ width: `${artPercent}%` }" />
+      </div>
+      <div class="actions">
+        <button class="btn" :disabled="artBusy" @click="downloadArt">
+          {{ artBusy ? 'Saving…' : art?.status === 'done' ? 'Check for new bases' : 'Save all base pictures now' }}
+        </button>
+      </div>
+      <p class="muted small">
+        Pictures come from the community wiki, poe2wiki.net, and are kept small (about 10 MB for every base).
+        They still show when you are offline.
       </p>
     </section>
 

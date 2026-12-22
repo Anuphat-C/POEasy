@@ -1,14 +1,14 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, shell } from 'electron'
+import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
 import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
-import type { CraftData } from '@shared/craft'
+import { type CraftData, craftableBases } from '@shared/craft'
 import { Poe2dbWeights } from './craft/poe2db'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
-import { ItemArt } from './build/itemArt'
+import { ART_SCHEME, ItemArt, type Shrink } from './build/itemArt'
 import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
@@ -26,6 +26,23 @@ import { Updater } from './updater'
 import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay, placePriceCheck } from './windows'
 
 const OVERLAY_CHECK_MS = 6000
+
+// Saved item pictures are shown straight from disk (poeasy-art://img/<file>), not sent as text.
+protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+
+/** Item pictures are kept at most this many pixels on their long side (cards show them smaller). */
+const ART_MAX_PX = 160
+const shrinkArt: Shrink = (png) => {
+  const img = nativeImage.createFromBuffer(png)
+  if (img.isEmpty()) return null
+  const { width, height } = img.getSize()
+  const scale = ART_MAX_PX / Math.max(width, height)
+  if (scale >= 1) return null
+  return img.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' }).toPNG()
+}
+
+/** Classes players craft most come first in the background picture download. */
+const ART_FIRST = ['Ring', 'Amulet', 'Belt', 'Quiver', 'Focus', 'Gloves', 'Boots', 'Helmet']
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()
@@ -46,7 +63,13 @@ function start(): void {
   const prices = new PriceService(join(dataDir, 'price-cache'))
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
-  const itemArt = new ItemArt(join(dataDir, 'item-art'), userAgent)
+  const itemArt = new ItemArt(join(dataDir, 'item-art'), userAgent, fetch, shrinkArt)
+  protocol.handle(ART_SCHEME, async (req) => {
+    const bytes = await itemArt.file(new URL(req.url).pathname.slice(1))
+    return bytes
+      ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=604800' } })
+      : new Response(null, { status: 404 })
+  })
   const pob = new PobClient()
   const build = new BuildService(pob, join(dataDir, 'build'), app.getPath('documents'), (source) =>
     config.update({ buildSource: source })
@@ -352,9 +375,8 @@ function start(): void {
   ipcMain.handle('poeasy:build-details', () => build.details())
   // Crafting: PoB's bases and mods, read once from the engine (about 7 ms once it runs).
   let craftData: Promise<CraftData> | null = null
-  ipcMain.handle('poeasy:craft-data', async () => {
-    try {
-      craftData ??= pob.request<CraftData>('craftdata', {}, 60_000).then((raw) => ({
+  const loadCraftData = (): Promise<CraftData> =>
+    (craftData ??= pob.request<CraftData>('craftdata', {}, 60_000).then((raw) => ({
         pobVersion: raw.pobVersion ?? null,
         bases: (raw.bases ?? []).map((b) => ({ ...b, tags: [...(b.tags ?? [])], implicits: [...(b.implicits ?? [])] })),
         mods: (raw.mods ?? []).map((m) => ({
@@ -366,8 +388,10 @@ function start(): void {
           weightVal: [...(m.weightVal ?? [])]
         })),
         essences: (raw.essences ?? []).map((e) => ({ ...e, mods: Array.isArray(e.mods) ? {} : { ...e.mods } }))
-      }))
-      return { ok: true, result: await craftData }
+      })))
+  ipcMain.handle('poeasy:craft-data', async () => {
+    try {
+      return { ok: true, result: await loadCraftData() }
     } catch (err) {
       craftData = null
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -401,9 +425,25 @@ function start(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
-  ipcMain.handle('poeasy:item-art', (_e, names: unknown) =>
-    itemArt.pictures(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [])
+  ipcMain.handle('poeasy:item-art', (_e, names: unknown, cachedOnly: unknown) =>
+    itemArt.pictures(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string').slice(0, 2000) : [], {
+      cachedOnly: cachedOnly === true
+    })
   )
+  // Every craftable base's picture, saved once in the background; the Craft page and Settings start it.
+  ipcMain.handle('poeasy:art-download', async () => {
+    const data = await loadCraftData().catch(() => null)
+    if (!data) return
+    const rank = (type: string): number => (ART_FIRST.includes(type) ? ART_FIRST.indexOf(type) : ART_FIRST.length)
+    const names = craftableBases(data)
+      .sort((a, b) => rank(a.type) - rank(b.type) || b.level - a.level)
+      .map((b) => b.name)
+    void itemArt.download(names)
+  })
+  ipcMain.handle('poeasy:art-state', () => itemArt.state)
+  itemArt.on('state', (s) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:art-state', s)
+  })
   ipcMain.handle('poeasy:build-remove', async (_e, slot: string) => {
     try {
       return { ok: true, result: await build.remove(String(slot ?? '').slice(0, 100)) }

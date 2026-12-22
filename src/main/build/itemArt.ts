@@ -1,11 +1,18 @@
 import { createHash } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { EventEmitter } from 'node:events'
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import type { ArtDownloadState } from '@shared/types'
 
 /**
  * Item pictures from the community Path of Exile 2 wiki (poe2wiki.net), which keeps each item's
- * inventory art as "File:<item name> inventory icon.png". One API call looks up a whole build;
- * each picture is downloaded once and kept on disk, so a build costs the wiki a few requests ever.
+ * inventory art as "File:<item name> inventory icon.png".
+ *
+ * Pictures are fetched by each player's own copy of POEasy (the art is GGG's, so the app does not
+ * ship it), kept on disk as small thumbnails, and shown straight from disk through the
+ * poeasy-art:// scheme. A background download fills the cache with every craftable base once;
+ * pages asking for pictures go ahead of it. When the wiki says it is busy (429 / 503), every
+ * request waits for as long as it asks.
  */
 
 const WIKI = 'https://www.poe2wiki.net'
@@ -14,6 +21,27 @@ const API = `${WIKI}/api.php`
 const RETRY_MISSING_MS = 7 * 24 * 3600_000
 const BATCH = 40
 const MAX_BYTES = 1_000_000
+/** Pause between batches of the background download, to be gentle on a community wiki. */
+const PAUSE_MS = 3000
+/**
+ * And between the pictures it downloads (pages asking for pictures do not wait). A full download
+ * takes about ten minutes; poe2wiki.net turned POEasy away after a faster one.
+ */
+const PICTURE_GAP_MS = 500
+/** Waits after a "too many requests" with no Retry-After: 1, 2, 4… minutes, at most 30. */
+const BUSY_FIRST_S = 60
+const BUSY_MAX_S = 1800
+/** Most names one page request may look up on the wiki (the rest wait for the next ask). */
+const MAX_LOOKUP = 120
+/** Pictures larger than this are shrunk when the cache is checked. */
+const SHRINK_OVER_BYTES = 40_000
+
+const INDEX = 'index-v2.json'
+
+export const ART_SCHEME = 'poeasy-art'
+export const artUrl = (file: string): string => `${ART_SCHEME}://img/${file}`
+/** Cache file names: a hash and .png, nothing else is ever served. */
+export const ART_FILE = /^[0-9a-f]{16}\.png$/
 
 interface IndexEntry {
   /** File in the cache folder, or null when the wiki has no picture. */
@@ -22,6 +50,14 @@ interface IndexEntry {
 }
 
 type Fetch = typeof fetch
+/** Makes a picture smaller for the cache; null keeps it as it is. */
+export type Shrink = (png: Buffer) => Buffer | null
+
+export class WikiBusyError extends Error {
+  constructor(readonly retryInSeconds: number) {
+    super(`poe2wiki.net asked to wait ${retryInSeconds} s`)
+  }
+}
 
 /** Keeps item names to what a wiki page title can hold. */
 export function cleanArtName(name: string): string | null {
@@ -29,64 +65,204 @@ export function cleanArtName(name: string): string | null {
   return n && n.length <= 100 ? n : null
 }
 
-const fileTitle = (name: string): string => `File:${name} inventory icon.png`
+/**
+ * The name the wiki knows the item by. Runeforged bases ("Runeforged Chain Mail", "Runemastered
+ * ...") are the plain base reworked at the Verisium Anvil and have no page of their own; they look
+ * the same, so they use the plain base's picture.
+ */
+export function wikiName(name: string): string {
+  return name.replace(/^Rune(forged|mastered|[a-z]+ed)\s+(?=\S)/, '')
+}
 
-export class ItemArt {
+/** The wiki's cargo answers escape some characters ("Kalandra&#039;s Touch"). */
+export function decodeEntities(text: string): string {
+  return text
+    .replace(/&#0*39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&')
+}
+
+const fileTitle = (name: string): string => `File:${name} inventory icon.png`
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+export class ItemArt extends EventEmitter {
   private index: Record<string, IndexEntry> | null = null
   private running: Promise<unknown> = Promise.resolve()
+  /** No wiki request before this time (the wiki asked to wait). */
+  private busyUntil = 0
+  /** "Too many requests" answers in a row, for the growing wait. */
+  private strikes = 0
+  private downloading = false
+  private current: ArtDownloadState = { status: 'idle', done: 0, total: 0, found: 0, bytes: 0, resumeAt: null, message: null }
 
   constructor(
     private readonly dir: string,
     private readonly userAgent: () => string,
-    private readonly fetcher: Fetch = fetch
-  ) {}
-
-  /** Pictures for the given item names as data: URLs. Names without a picture are left out. */
-  async pictures(names: string[]): Promise<Record<string, string>> {
-    const wanted = [...new Set(names.map(cleanArtName).filter((n): n is string => !!n))].slice(0, 80)
-    // One lookup at a time, so two pages asking at once do not fetch the same pictures twice.
-    const job = this.running.then(() => this.resolve(wanted))
-    this.running = job.catch(() => undefined)
-    return job
+    private readonly fetcher: Fetch = fetch,
+    private readonly shrink: Shrink | null = null,
+    private readonly pauseMs = PAUSE_MS
+  ) {
+    super()
   }
 
-  private async resolve(names: string[]): Promise<Record<string, string>> {
-    const index = await this.loadIndex()
-    const now = Date.now()
-    const unknown = names.filter((n) => {
-      const e = index[n]
-      return !e || (e.file === null && now - e.checked > RETRY_MISSING_MS)
-    })
-    if (unknown.length) {
-      try {
-        await this.lookUp(unknown, index)
-        await this.saveIndex()
-      } catch (err) {
-        // Offline or the wiki is down: show what is cached and try again next time.
-        console.warn('[item-art]', err instanceof Error ? err.message : err)
-      }
-    }
-    const out: Record<string, string> = {}
+  get state(): ArtDownloadState {
+    return this.current
+  }
+
+  /**
+   * poeasy-art:// URLs for the given item names; names without a picture are left out. Pictures
+   * already on disk come back at once; with `cachedOnly` nothing is asked of the wiki.
+   */
+  async pictures(names: string[], opts: { cachedOnly?: boolean } = {}): Promise<Record<string, string>> {
+    const wanted = new Map<string, string>()
     for (const n of names) {
-      const file = index[n]?.file
-      if (!file) continue
-      try {
-        const bytes = await readFile(join(this.dir, file))
-        out[n] = `data:image/png;base64,${bytes.toString('base64')}`
-      } catch {
-        delete index[n]
-      }
+      const clean = cleanArtName(n)
+      if (clean) wanted.set(n, wikiName(clean))
+    }
+    const index = await this.loadIndex()
+    const unknown = [...new Set(wanted.values())].filter((n) => this.needsLookUp(index[n])).slice(0, MAX_LOOKUP)
+    // Pages go ahead of the background download: it waits at most for the batch it is on.
+    if (unknown.length && !opts.cachedOnly) await this.serially(() => this.lookUpQuietly(unknown))
+    const out: Record<string, string> = {}
+    for (const [asked, name] of wanted) {
+      const file = index[name]?.file
+      if (file) out[asked] = artUrl(file)
     }
     return out
+  }
+
+  /**
+   * Fetches pictures for every name not cached yet, a batch at a time, in the order given. Safe to
+   * call again: a running download carries on, and names already cached cost nothing.
+   */
+  async download(names: string[]): Promise<void> {
+    if (this.downloading) return
+    this.downloading = true
+    try {
+      const all = [...new Set(names.map((n) => cleanArtName(n)).filter((n): n is string => !!n).map(wikiName))]
+      const index = await this.loadIndex()
+      this.report(all, 'running')
+      for (;;) {
+        const todo = all.filter((n) => this.needsLookUp(index[n]))
+        if (!todo.length) break
+        const wait = this.busyUntil - Date.now()
+        if (wait > 0) {
+          this.report(all, 'waiting', this.busyUntil)
+          await sleep(wait)
+          this.report(all, 'running')
+          continue
+        }
+        try {
+          await this.serially(async () => {
+            // A page may have fetched some of these while this batch waited its turn.
+            const left = todo.filter((n) => this.needsLookUp(index[n])).slice(0, BATCH)
+            if (!left.length) return
+            await this.lookUp(left, index, this.pauseMs ? PICTURE_GAP_MS : 0)
+            await this.saveIndex()
+          })
+        } catch (err) {
+          if (err instanceof WikiBusyError) continue
+          this.report(all, 'failed', null, 'Could not reach poe2wiki.net. Pictures already saved still show; try again later.')
+          return
+        }
+        this.report(all, 'running')
+        await sleep(this.pauseMs)
+      }
+      await this.shrinkCached()
+      this.report(all, 'done')
+    } finally {
+      this.downloading = false
+    }
+  }
+
+  /** Total size of the saved pictures. */
+  async bytesOnDisk(): Promise<number> {
+    const index = await this.loadIndex()
+    let total = 0
+    for (const file of new Set(Object.values(index).map((e) => e.file))) {
+      if (!file) continue
+      total += await stat(join(this.dir, file)).then((s) => s.size).catch(() => 0)
+    }
+    return total
+  }
+
+  /** The bytes of a cached picture, for the poeasy-art:// scheme. */
+  async file(name: string): Promise<Buffer | null> {
+    if (!ART_FILE.test(name)) return null
+    return readFile(join(this.dir, name)).catch(() => null)
+  }
+
+  private needsLookUp(e: IndexEntry | undefined): boolean {
+    return !e || (e.file === null && Date.now() - e.checked > RETRY_MISSING_MS)
+  }
+
+  private report(all: string[], status: ArtDownloadState['status'], resumeAt: number | null = null, message: string | null = null): void {
+    const index = this.index ?? {}
+    const known = all.filter((n) => !this.needsLookUp(index[n]))
+    this.current = {
+      status,
+      total: all.length,
+      done: known.length,
+      found: known.filter((n) => index[n]?.file).length,
+      bytes: this.current.bytes,
+      resumeAt,
+      message
+    }
+    this.emit('state', this.current)
+    // The size is read from disk now and then, not on every batch.
+    if (status !== 'running' || known.length % (BATCH * 5) < BATCH) {
+      void this.bytesOnDisk().then((bytes) => {
+        this.current = { ...this.current, bytes }
+        this.emit('state', this.current)
+      })
+    }
+  }
+
+  /** One wiki job at a time, so two asks never fetch the same picture twice. */
+  private serially<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.running.then(job)
+    this.running = run.catch(() => undefined)
+    return run
+  }
+
+  private async lookUpQuietly(names: string[]): Promise<void> {
+    const index = await this.loadIndex()
+    const left = names.filter((n) => this.needsLookUp(index[n]))
+    if (!left.length) return
+    try {
+      await this.lookUp(left, index)
+      await this.saveIndex()
+    } catch (err) {
+      // Offline, or the wiki asked to wait: show what is cached and try again next time.
+      console.warn('[item-art]', err instanceof Error ? err.message : err)
+    }
+  }
+
+  private async get(url: string | URL, timeoutMs: number): Promise<Response> {
+    const wait = this.busyUntil - Date.now()
+    if (wait > 0) throw new WikiBusyError(Math.ceil(wait / 1000))
+    const res = await this.fetcher(url, {
+      headers: { 'User-Agent': this.userAgent(), Accept: 'application/json, image/png' },
+      signal: AbortSignal.timeout(timeoutMs)
+    })
+    if (res.status === 429 || res.status === 503) {
+      const retry = Number(res.headers.get('retry-after'))
+      const seconds =
+        Number.isFinite(retry) && retry > 0 ? Math.min(retry, 3600) : Math.min(BUSY_FIRST_S * 2 ** this.strikes, BUSY_MAX_S)
+      this.strikes++
+      this.busyUntil = Date.now() + seconds * 1000
+      throw new WikiBusyError(seconds)
+    }
+    this.strikes = 0
+    return res
   }
 
   private async api(params: Record<string, string>): Promise<unknown> {
     const url = new URL(API)
     url.search = new URLSearchParams({ format: 'json', ...params }).toString()
-    const res = await this.fetcher(url, {
-      headers: { 'User-Agent': this.userAgent(), Accept: 'application/json' },
-      signal: AbortSignal.timeout(15_000)
-    })
+    const res = await this.get(url, 15_000)
     if (!res.ok) throw new Error(`poe2wiki.net answered HTTP ${res.status}`)
     return res.json()
   }
@@ -106,17 +282,20 @@ export class ItemArt {
     })) as { cargoquery?: { title: Record<string, string> }[] }
     const files = new Map<string, string>()
     for (const row of data.cargoquery ?? []) {
-      const name = row.title?.name
-      const icon = row.title?.['inventory icon']
+      const name = row.title?.name && decodeEntities(row.title.name)
+      const icon = row.title?.['inventory icon'] && decodeEntities(row.title['inventory icon'])
       if (name && icon && !files.has(name)) files.set(name, icon)
     }
     return files
   }
 
-  private async lookUp(names: string[], index: Record<string, IndexEntry>): Promise<void> {
+  private async lookUp(names: string[], index: Record<string, IndexEntry>, gapMs = 0): Promise<void> {
     for (let i = 0; i < names.length; i += BATCH) {
       const chunk = names.slice(i, i + BATCH)
-      const files = await this.iconFiles(chunk).catch(() => new Map<string, string>())
+      const files = await this.iconFiles(chunk).catch((err) => {
+        if (err instanceof WikiBusyError) throw err
+        return new Map<string, string>()
+      })
       // Which of our names each picture title stands for (several bases can share one).
       const byTitle = new Map<string, string[]>()
       for (const n of chunk) {
@@ -145,38 +324,76 @@ export class ItemArt {
         const owners = byTitle.get(page.title)
         if (!owners) continue
         const info = page.imageinfo?.[0]
-        const file = info && !page.missing ? await this.download(page.title, info.url, info.size) : null
+        const file = info && !page.missing ? await this.save(page.title, info.url, info.size, gapMs) : null
         for (const n of owners) index[n] = { file, checked: now }
       }
       for (const n of chunk) if (!index[n]) index[n] = { file: null, checked: now }
     }
   }
 
-  private async download(title: string, url: string, size: number): Promise<string | null> {
+  private async save(title: string, url: string, size: number, gapMs = 0): Promise<string | null> {
     // Only pictures stored on the wiki itself, and only small ones.
     if (new URL(url).origin !== WIKI || size > MAX_BYTES) return null
-    const res = await this.fetcher(url, { headers: { 'User-Agent': this.userAgent() }, signal: AbortSignal.timeout(20_000) })
-    if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/png')) return null
-    const bytes = Buffer.from(await res.arrayBuffer())
-    if (bytes.length > MAX_BYTES) return null
     const file = `${createHash('sha1').update(title).digest('hex').slice(0, 16)}.png`
+    // Bases sharing a picture: it is on disk already.
+    if (await stat(join(this.dir, file)).then(() => true).catch(() => false)) return file
+    if (gapMs) await sleep(gapMs)
+    const res = await this.get(url, 20_000)
+    if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/png')) return null
+    let bytes: Buffer = Buffer.from(await res.arrayBuffer())
+    if (bytes.length > MAX_BYTES) return null
+    bytes = this.smaller(bytes)
     await mkdir(this.dir, { recursive: true })
     await writeFile(join(this.dir, file), bytes)
     return file
   }
 
-  private async loadIndex(): Promise<Record<string, IndexEntry>> {
-    if (this.index) return this.index
+  private smaller(bytes: Buffer): Buffer {
+    if (!this.shrink) return bytes
     try {
-      this.index = JSON.parse(await readFile(join(this.dir, 'index.json'), 'utf8')) as Record<string, IndexEntry>
+      const out = this.shrink(bytes)
+      return out && out.length && out.length < bytes.length ? out : bytes
     } catch {
-      this.index = {}
+      return bytes
     }
+  }
+
+  /** Pictures saved full size by earlier versions are made thumbnails too. */
+  private async shrinkCached(): Promise<void> {
+    if (!this.shrink) return
+    const index = await this.loadIndex()
+    for (const file of new Set(Object.values(index).map((e) => e.file))) {
+      if (!file) continue
+      const path = join(this.dir, file)
+      const bytes = await readFile(path).catch(() => null)
+      if (!bytes || bytes.length <= SHRINK_OVER_BYTES) continue
+      const small = this.smaller(bytes)
+      if (small !== bytes) await writeFile(path, small)
+    }
+  }
+
+  private loading: Promise<Record<string, IndexEntry>> | null = null
+
+  /** Read once; callers arriving together share the same index object. */
+  private loadIndex(): Promise<Record<string, IndexEntry>> {
+    this.loading ??= this.readIndex()
+    return this.loading
+  }
+
+  private async readIndex(): Promise<Record<string, IndexEntry>> {
+    const read = async (file: string): Promise<Record<string, IndexEntry> | null> =>
+      readFile(join(this.dir, file), 'utf8')
+        .then((t) => JSON.parse(t) as Record<string, IndexEntry>)
+        .catch(() => null)
+    // The first index kept "no picture" answers that wiki names and decoding now find: keep only
+    // its pictures and ask again for the rest.
+    const old = (await read(INDEX)) ? null : await read('index.json')
+    this.index = (await read(INDEX)) ?? Object.fromEntries(Object.entries(old ?? {}).filter(([, e]) => e.file))
     return this.index
   }
 
   private async saveIndex(): Promise<void> {
     await mkdir(this.dir, { recursive: true })
-    await writeFile(join(this.dir, 'index.json'), JSON.stringify(this.index), 'utf8')
+    await writeFile(join(this.dir, INDEX), JSON.stringify(this.index), 'utf8')
   }
 }

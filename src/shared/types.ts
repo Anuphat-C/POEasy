@@ -86,6 +86,21 @@ export interface PanelScanState {
   found: number
 }
 
+/** The background download of base pictures from poe2wiki. */
+export interface ArtDownloadState {
+  status: 'idle' | 'running' | 'waiting' | 'done' | 'failed'
+  /** Names looked up so far (with or without a picture), of `total`. */
+  done: number
+  total: number
+  /** Names that have a picture. */
+  found: number
+  /** Size of the saved pictures. */
+  bytes: number
+  /** When the download carries on (ms since 1970), while the wiki asks it to wait. */
+  resumeAt: number | null
+  message: string | null
+}
+
 export interface AppState {
   version: string
   config: AppConfig
@@ -155,6 +170,12 @@ export interface PoeasyApi {
     openTradeSearch(filters: CheckFilters): Promise<void>
     onView(cb: (view: PriceCheckView) => void): () => void
   }
+  /** Saving every base picture on this computer, so the Craft page shows them at once. */
+  art: {
+    download(): Promise<void>
+    state(): Promise<ArtDownloadState>
+    onState(cb: (state: ArtDownloadState) => void): () => void
+  }
   build: {
     listLocal(): Promise<LocalBuildList>
     /** Each returns an error message, or null when the build opened. */
@@ -167,8 +188,11 @@ export interface PoeasyApi {
     remove(slot: string): Promise<EngineAnswer<BuildRemoveResult>>
     /** What equipping a pasted item (copied in game with Ctrl+C) would change. */
     tryItem(text: string): Promise<EngineAnswer<BuildCompareResult>>
-    /** Item pictures (data: URLs) by item name; names with no picture are left out. */
-    art(names: string[]): Promise<Record<string, string>>
+    /**
+     * Item pictures (poeasy-art:// URLs) by item name; names with no picture are left out. With
+     * `cachedOnly`, only pictures already saved (nothing is asked of the wiki).
+     */
+    art(names: string[], cachedOnly?: boolean): Promise<Record<string, string>>
     /** The passive tree with the build's passives marked. */
     tree(): Promise<EngineAnswer<BuildTree>>
     /** Item text on the clipboard (copied in game with Ctrl+C), or null when there is none. */

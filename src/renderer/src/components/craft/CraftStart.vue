@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { type CraftBase, type CraftData, type CraftItem, craftableBases, newItem } from '@shared/craft'
 import { parseGameItem } from '@shared/craftPaste'
 
@@ -36,28 +36,51 @@ watch(
   { immediate: true }
 )
 
-/** Wiki pictures of the bases, fetched a class at a time and kept for the session. */
+/**
+ * Pictures of the bases. Saved ones come back at once; the rest are asked of the wiki a batch at
+ * a time, in the order shown. The background download (started by the Craft page) fills in the
+ * rest, and the grid picks them up as they arrive.
+ */
 const art = ref<Record<string, string>>({})
 const asked = new Set<string>()
+async function showSaved(): Promise<void> {
+  const names = classBases.value.map((b) => b.name).filter((n) => !art.value[n])
+  if (!names.length) return
+  const found = await window.poeasy.build.art(names, true)
+  if (Object.keys(found).length) art.value = { ...art.value, ...found }
+}
 watch(
   [picking, itemClass],
   async () => {
     if (!picking.value) return
-    // In the order shown, a batch at a time, so the first tiles get their pictures first.
     const cls = itemClass.value
-    const names = classBases.value.map((b) => b.name).filter((n) => !asked.has(n))
+    await showSaved()
+    const names = classBases.value.map((b) => b.name).filter((n) => !art.value[n] && !asked.has(n))
     names.forEach((n) => asked.add(n))
     for (let i = 0; i < names.length; i += 30) {
-      const found = await window.poeasy.build.art(names.slice(i, i + 30))
-      art.value = { ...art.value, ...found }
       if (!picking.value || itemClass.value !== cls) {
-        names.slice(i + 30).forEach((n) => asked.delete(n))
+        names.slice(i).forEach((n) => asked.delete(n))
         return
       }
+      const found = await window.poeasy.build.art(names.slice(i, i + 30))
+      art.value = { ...art.value, ...found }
     }
   },
   { immediate: true }
 )
+let refresh = 0
+const offArt = window.poeasy.art.onState(() => {
+  // A few times a second at most, and only while the grid is open.
+  if (!picking.value || refresh) return
+  refresh = window.setTimeout(() => {
+    refresh = 0
+    void showSaved()
+  }, 400)
+})
+onBeforeUnmount(() => {
+  offArt()
+  clearTimeout(refresh)
+})
 
 function startBase(): void {
   const base = chosen.value

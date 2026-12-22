@@ -68,6 +68,10 @@ Phase 3 (crafting) is in progress:
 
 - Craft page: start from a base picked from pictures of every base, or paste an item copied in game (Ctrl+C or
   Ctrl+Alt+C) and keep crafting it
+- Base pictures: the first visit to Craft saves a small picture of every base from poe2wiki.net in
+  the background (about ten minutes, paced gently; it waits when the wiki asks), so the picker shows
+  them at once from then on, offline too. Settings shows progress and can check for new bases. The
+  art is GGG's, so POEasy does not ship it: each copy of the app fetches it for itself
 - Works like the game: click a currency in the stash to pick it up, then click the item. Shift keeps
   it in hand; right click or Esc puts it back. Undo and redo (Ctrl+Z, Ctrl+Y) with a history of what
   each step did and what it cost at poe.ninja prices
