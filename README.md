@@ -23,20 +23,44 @@ Phase 1A (price check) is in progress:
 - Stackable items show the poe.ninja exchange price straight away
 - Tray / Overview: price check item text already on the clipboard
 
+Phase 1B (panel prices) is in progress:
+
+- While the game is in front, the left 55% of the game picture is read about once a second with the
+  OCR built into Windows (`native/ocr`, a small Rust program; no game memory, no key presses)
+- Item names on text panels (e.g. "3x Gemcutter's Prism") are matched to poe.ninja prices, allowing
+  small OCR slips; panel titles, cost columns and chat are ignored
+- Price tags are pinned next to each name, with the total for stacks and the most valuable row
+  highlighted; unchanged pictures skip OCR, and reads slow down when nothing is found
+- Not yet: Ritual's icon-only reward grid (needs icon matching and real screenshots)
+
 ## Develop
+
+Needs Node.js and, for the screen reader, Rust (`rustup`, MSVC toolchain).
 
 ```powershell
 npm install
+npm run build:ocr
 npm run dev
 ```
 
-Other scripts: `npm run typecheck`, `npm test`, `npm run build`, `npm run dist` (Windows installer).
+Other scripts: `npm run typecheck`, `npm test`, `npm run build`, `npm run dist` (Windows installer,
+builds the screen reader first).
 
 The game must run in **Windowed Fullscreen** for overlays to show. To try the overlay without the
 game, point POEasy at another window:
 
 ```powershell
 $env:POEASY_TARGET_CLASS = 'Notepad'; npm run dev
+```
+
+To try panel prices without the game, open the mock game window, then start POEasy pointed at it:
+
+```powershell
+npx electron tools/mock-game
+```
+
+```powershell
+$env:POEASY_TARGET_CLASS = 'none'; $env:POEASY_TARGET_TITLE = 'POEasy Mock Game'; $env:POEASY_ASSUME_ACTIVE = '1'; npm run dev
 ```
 
 For screenshots of the price check panel while developing, set `POEASY_CAPTURE_DIR` to a folder;
@@ -69,6 +93,9 @@ The installer is not code-signed yet, so Windows SmartScreen warns on first inst
 | `src/main/updater.ts` | Background updates from GitHub Releases (electron-updater) |
 | `src/main/prices/` | poe.ninja exchange prices: parsing, cache, refresh schedule |
 | `src/main/pricecheck/` | Copy item, parse item text, match trade stats, search the trade site |
+| `src/main/scan/` | Panel prices: screen reader client, OCR line matching, scan loop |
+| `native/ocr/` | `poeasy-ocr.exe`: screen copy (GDI) + Windows OCR, JSON lines over stdin/stdout |
+| `tools/mock-game/` | A stand-in game window with a vendor panel, for testing panel prices |
 | `src/renderer/src/` | Vue UI: main window views, overlay, `PriceTag` component |
 | `src/shared/` | Types, config defaults and price formatting shared by both sides |
 

@@ -96,6 +96,11 @@ export class PriceService extends EventEmitter {
   }
 
   /** Looks up by poe.ninja id, which matches the trade site's currency ids ("divine", "chaos"). */
+  /** Every priced item, e.g. to build the panel-label catalog. */
+  all(): readonly PriceEntry[] {
+    return this.entries
+  }
+
   getById(id: string): PriceEntry | undefined {
     return this.byId.get(id)
   }

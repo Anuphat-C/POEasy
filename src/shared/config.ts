@@ -16,6 +16,8 @@ export interface AppConfig {
   startMinimized: boolean
   /** Check for, and download, new versions in the background. Installing always waits for the user or for quit. */
   autoUpdate: boolean
+  /** Read vendor and reward panels on screen and pin prices next to the items. */
+  panelPrices: boolean
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -27,7 +29,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   },
   smallCurrency: 'exalted',
   startMinimized: false,
-  autoUpdate: true
+  autoUpdate: true,
+  panelPrices: true
 }
 
 /** Fills in anything missing or malformed in a stored config with the defaults. */
@@ -45,6 +48,7 @@ export function mergeConfig(stored: unknown): AppConfig {
     },
     smallCurrency: s.smallCurrency === 'chaos' ? 'chaos' : 'exalted',
     startMinimized: s.startMinimized === true,
-    autoUpdate: s.autoUpdate !== false
+    autoUpdate: s.autoUpdate !== false,
+    panelPrices: s.panelPrices !== false
   }
 }

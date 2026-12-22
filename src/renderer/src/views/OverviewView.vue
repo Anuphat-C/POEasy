@@ -37,6 +37,23 @@ const hotkeys = computed(() => [
   { key: 'overlayCheck' as const, label: 'Check overlay position', combo: props.state.config.hotkeys.overlayCheck }
 ])
 
+const panelLine = computed(() => {
+  const s = props.state.panel
+  switch (s.status) {
+    case 'off':
+      return 'Panel prices are off.'
+    case 'waiting':
+      return 'Panel prices start when the game is the active window.'
+    case 'reading':
+      return s.found
+        ? `Panel prices: ${s.found} ${s.found === 1 ? 'item' : 'items'} priced on screen.`
+        : 'Panel prices: open a vendor or reward panel to see prices.'
+    default:
+      return `Panel prices are not working: ${s.message ?? 'unknown error'}`
+  }
+})
+const panelBroken = computed(() => ['error', 'unavailable'].includes(props.state.panel.status))
+
 const refreshing = computed(() => p.value.status === 'loading')
 const checkOverlay = (): Promise<void> => window.poeasy.runOverlayCheck()
 const refreshPrices = (): Promise<void> => window.poeasy.refreshPrices()
@@ -85,6 +102,10 @@ async function checkClipboard(): Promise<void> {
         <a href="#" class="link" @click.prevent="$emit('go', 'prices')">Look up a price</a>
       </p>
       <p v-if="p.error" class="error-text">{{ p.error }}</p>
+      <p :class="panelBroken ? 'error-text' : 'muted'">
+        {{ panelLine }}
+        <a href="#" class="link" @click.prevent="$emit('go', 'settings')">Settings</a>
+      </p>
     </section>
 
     <section class="keys">

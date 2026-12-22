@@ -74,6 +74,16 @@ export interface UpdateState {
   message: string | null
 }
 
+export interface PanelScanState {
+  /** off: switched off; waiting: game not in front; reading: working; unavailable: cannot run on this PC. */
+  status: 'off' | 'waiting' | 'reading' | 'error' | 'unavailable'
+  message: string | null
+  /** How long the last screen read took, in ms. */
+  lastReadMs: number | null
+  /** Priced items found in the last read. */
+  found: number
+}
+
 export interface AppState {
   version: string
   config: AppConfig
@@ -81,6 +91,7 @@ export interface AppState {
   prices: PriceSummary
   hotkeys: HotkeyStatus
   update: UpdateState
+  panel: PanelScanState
 }
 
 export interface League {
@@ -88,8 +99,22 @@ export interface League {
   text: string
 }
 
+/** A price pinned next to an item name on a game panel, in overlay window coordinates (DIP). */
+export interface OverlayLabel {
+  key: string
+  /** Left edge of the tag and the vertical centre of the item name. */
+  x: number
+  y: number
+  entry: PriceEntry
+  quantity: number
+  confidence: 'sure' | 'unsure'
+  best: boolean
+}
+
 /** What the overlay window is asked to draw. */
 export interface OverlayScene {
+  /** Panel price tags; drawn whenever the game is in front, except during the overlay check. */
+  labels: OverlayLabel[]
   mode: 'hidden' | 'check' | 'toast'
   /** Short message for 'toast' mode. */
   message?: string

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, shell } from 'electron'
 import type { AppConfig } from '@shared/config'
 import type { CheckFilters } from '@shared/pricecheck'
-import type { AppState, OverlayScene, PriceEntry } from '@shared/types'
+import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
 import { Hotkeys } from './hotkeys'
@@ -12,6 +12,9 @@ import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
 import { PriceCheckService } from './pricecheck/service'
 import { TradeData } from './pricecheck/tradeData'
 import { PriceService } from './prices/priceService'
+import { type Catalog, buildCatalog } from './scan/matcher'
+import { OcrClient } from './scan/ocrClient'
+import { type PanelLabels, PanelScanner } from './scan/panelScanner'
 import { Updater } from './updater'
 import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay, placePriceCheck } from './windows'
 
@@ -37,12 +40,28 @@ function start(): void {
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
   const priceCheck = new PriceCheckService(tradeData, prices, () => config.config.league)
+  const ocr = new OcrClient()
+  let catalog: Catalog | null = null
+  let catalogFor: number | null = null
+  const scanner = new PanelScanner(ocr, {
+    area: () => game.physicalBounds,
+    catalog: () => {
+      // Rebuild only when a new set of prices arrives.
+      const fetchedAt = prices.state.fetchedAt
+      if (!catalog || catalogFor !== fetchedAt) {
+        catalog = buildCatalog([...prices.all()])
+        catalogFor = fetchedAt
+      }
+      return catalog
+    }
+  })
 
   let mainWindow: BrowserWindow | null = null
   const overlay = createOverlayWindow()
   const checkWindow = createPriceCheckWindow()
   let toastTimer: NodeJS.Timeout | null = null
   let scene: OverlayScene = {
+    labels: [],
     mode: 'hidden',
     samples: [],
     smallCurrency: 'exalted',
@@ -70,7 +89,8 @@ function start(): void {
     game: game.state,
     prices: prices.state,
     hotkeys: hotkeys.state,
-    update: updater.state
+    update: updater.state,
+    panel: scanner.state
   })
 
   function broadcast(): void {
@@ -100,7 +120,7 @@ function start(): void {
   function updateOverlay(): void {
     if (overlay.isDestroyed()) return
     const g = game.state
-    const wantVisible = scene.mode !== 'hidden' && (g.foreground || !g.running)
+    const wantVisible = (scene.mode !== 'hidden' || scene.labels.length > 0) && (g.foreground || !g.running)
     if (g.bounds) placeOverlay(overlay, g.bounds)
     else if (!g.running) placeOverlay(overlay, screen.getPrimaryDisplay().workArea)
 
@@ -127,6 +147,7 @@ function start(): void {
   function runOverlayCheck(): void {
     if (checkTimer) clearTimeout(checkTimer)
     setScene({
+      ...scene,
       mode: 'check',
       samples: pickSamples(),
       smallCurrency: config.config.smallCurrency,
@@ -137,6 +158,37 @@ function start(): void {
       setScene({ ...scene, mode: 'hidden' })
     }, OVERLAY_CHECK_MS)
   }
+
+  // ----- panel prices -----
+
+  /** Turns OCR boxes (physical screen pixels) into tag positions inside the overlay window. */
+  function toOverlayLabels({ matches, best }: PanelLabels): OverlayLabel[] {
+    const b = game.state.bounds
+    if (!b) return []
+    return matches.map((m, i) => {
+      const anchor = screen.screenToDipPoint({ x: m.box.x + m.box.w, y: m.box.y + m.box.h / 2 })
+      return {
+        key: `${m.entry.id}:${Math.round(m.box.y)}`,
+        x: Math.round(anchor.x - b.x + 10),
+        y: Math.round(anchor.y - b.y),
+        entry: m.entry,
+        quantity: m.quantity,
+        confidence: m.confidence,
+        best: i === best
+      }
+    })
+  }
+
+  scanner.on('labels', (found: PanelLabels) =>
+    setScene({
+      ...scene,
+      labels: toOverlayLabels(found),
+      smallCurrency: config.config.smallCurrency,
+      currencyIcons: prices.state.currencyIcons
+    })
+  )
+  scanner.on('state', () => broadcast())
+  const syncScanner = (): void => scanner.setActive(game.state.foreground, config.config.panelPrices)
 
   // ----- price check -----
 
@@ -223,6 +275,7 @@ function start(): void {
 
   game.on('change', () => {
     hotkeys.setActive(game.state.foreground)
+    syncScanner()
     updateOverlay()
     broadcast()
   })
@@ -234,6 +287,7 @@ function start(): void {
   config.on('change', (next: AppConfig, prev: AppConfig) => {
     hotkeys.setConfig(next.hotkeys)
     updater.setEnabled(next.autoUpdate)
+    syncScanner()
     if (next.league !== prev.league) void prices.setLeague(next.league)
     broadcast()
   })
@@ -269,12 +323,15 @@ function start(): void {
     hotkeys.dispose()
     game.stop()
     prices.dispose()
+    scanner.dispose()
+    ocr.dispose()
     updater.dispose()
   })
   // Keep running in the tray when every window is closed.
   app.on('window-all-closed', () => undefined)
 
   game.start()
+  syncScanner()
   updater.setEnabled(config.config.autoUpdate)
   void prices.setLeague(config.config.league)
   void listLeagues()

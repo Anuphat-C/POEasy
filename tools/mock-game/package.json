@@ -1,0 +1,5 @@
+{
+  "name": "poeasy-mock-game",
+  "private": true,
+  "main": "main.cjs"
+}

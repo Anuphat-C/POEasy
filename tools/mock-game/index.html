@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>POEasy Mock Game</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  body {
+    background: radial-gradient(ellipse at 70% 60%, #2b2418 0%, #0d0b09 70%);
+    font-family: 'Palatino Linotype', Georgia, serif;
+    color: #c8b88a;
+  }
+  .panel {
+    position: absolute; left: 40px; top: 70px; width: 520px;
+    background: linear-gradient(#17130e, #0f0c09);
+    border: 2px solid #4a3c26; box-shadow: 0 0 0 1px #000, inset 0 0 40px #000;
+  }
+  .panel h1 {
+    margin: 0; padding: 14px 0; text-align: center; font-size: 20px; letter-spacing: 3px;
+    color: #e2cf9c; border-bottom: 1px solid #4a3c26; font-weight: normal;
+  }
+  .row { display: flex; align-items: center; gap: 12px; padding: 7px 16px; border-bottom: 1px solid #241d13; font-size: 15px; }
+  .icon { width: 30px; height: 30px; background: #2d2416; border: 1px solid #4a3c26; }
+  .name { flex: none; }
+  .cost { margin-left: auto; color: #8f8466; font-size: 13px; }
+  .inv {
+    position: absolute; right: 40px; top: 300px; width: 560px; height: 300px;
+    display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px;
+  }
+  .inv span { background: #15110c; border: 1px solid #2a2217; }
+  .spark { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #f0a040; box-shadow: 0 0 20px #f0a040; animation: drift 3s linear infinite; }
+  @keyframes drift { from { transform: translate(0, 0); } to { transform: translate(80px, -160px); opacity: 0; } }
+  .toggle { position: absolute; left: 40px; bottom: 24px; font: 14px sans-serif; padding: 6px 12px; }
+  .chat { position: absolute; left: 40px; bottom: 70px; font: 13px sans-serif; color: #9a9a9a; }
+</style>
+</head>
+<body>
+  <div class="panel" id="panel">
+    <h1>VERISIUM EXCHANGE</h1>
+    <div class="row"><span class="icon"></span><span class="name">3x Gemcutter's Prism</span><span class="cost">120 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">Perfect Flux</span><span class="cost">400 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">2x Celestial Alloy</span><span class="cost">90 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">Omen of Light</span><span class="cost">650 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">5x Chaos Orb</span><span class="cost">60 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">Thaumaturgic Flux (Level 16)</span><span class="cost">40 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">Sovereign Alloy</span><span class="cost">75 Verisium</span></div>
+    <div class="row"><span class="icon"></span><span class="name">Mysterious Trinket</span><span class="cost">10 Verisium</span></div>
+  </div>
+  <div class="inv" id="inv"></div>
+  <div class="chat">#Trade: anyone selling Omen of Chance?</div>
+  <span class="spark" style="left: 900px; top: 700px"></span>
+  <span class="spark" style="left: 1200px; top: 650px; animation-delay: 1s"></span>
+  <button class="toggle" onclick="document.getElementById('panel').hidden ^= 1">Toggle panel</button>
+  <script>
+    const inv = document.getElementById('inv')
+    for (let i = 0; i < 60; i++) inv.appendChild(document.createElement('span'))
+  </script>
+</body>
+</html>

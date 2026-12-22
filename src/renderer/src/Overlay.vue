@@ -49,7 +49,23 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
     </div>
   </div>
 
-  <div v-else-if="scene && scene.mode === 'toast'" class="toast" role="status">{{ scene.message }}</div>
+  <template v-else-if="scene">
+    <div class="labels" aria-hidden="true">
+      <PriceTag
+        v-for="l in scene.labels"
+        :key="l.key"
+        class="label"
+        :style="{ left: `${l.x}px`, top: `${l.y}px` }"
+        :entry="l.entry"
+        :icons="scene.currencyIcons"
+        :small-currency="scene.smallCurrency"
+        :quantity="l.quantity"
+        :confidence="l.confidence"
+        :best="l.best"
+      />
+    </div>
+    <div v-if="scene.mode === 'toast'" class="toast" role="status">{{ scene.message }}</div>
+  </template>
 </template>
 
 <style>
@@ -133,6 +149,11 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
 .sample.centered {
   transform: translateX(-50%);
   align-items: center;
+}
+.label {
+  position: absolute;
+  transform: translateY(-50%);
+  animation: appear 120ms ease-out;
 }
 .toast {
   position: fixed;

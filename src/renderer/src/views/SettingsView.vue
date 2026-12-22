@@ -108,6 +108,25 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
     </section>
 
     <section>
+      <h2>Panel prices</h2>
+      <label class="check">
+        <input
+          type="checkbox"
+          :checked="state.config.panelPrices"
+          @change="update({ panelPrices: ($event.target as HTMLInputElement).checked })"
+        />
+        Show prices next to items on vendor and reward panels
+      </label>
+      <p class="muted small">
+        While the game is the active window, POEasy reads the left half of the game picture about once a
+        second, the same way a screenshot does. It never reads game memory or presses keys for you.
+      </p>
+      <p v-if="state.panel.status === 'unavailable' || state.panel.status === 'error'" class="error-text">
+        {{ state.panel.message }}
+      </p>
+    </section>
+
+    <section>
       <h2>Updates</h2>
       <p class="current">
         Installed version <span class="num">{{ state.version }}</span>
