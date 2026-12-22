@@ -12,6 +12,8 @@ import {
   type Rng,
   OMENS,
   applyChecked,
+  modOf,
+  slotType,
   canApply,
   currencyInfo,
   newItem,
@@ -60,12 +62,12 @@ const hitBy = (targets: Targets, mod: PoolMod | undefined): boolean =>
   !!mod && (targets.get(mod.family) ?? 0) >= mod.tier
 
 export function isHit(bench: Bench, targets: Targets, modId: string): boolean {
-  return hitBy(targets, bench.byId.get(modId))
+  return !!modId && hitBy(targets, bench.byId.get(modId))
 }
 
 /** Families the item still lacks (at a good enough tier). */
 export function unmet(bench: Bench, item: CraftItem, targets: Targets): PoolMod[] {
-  const have = new Set(item.mods.map((r) => bench.byId.get(r.id)).filter((m) => hitBy(targets, m)).map((m) => m!.family))
+  const have = new Set(item.mods.map((r) => modOf(bench, r)).filter((m) => hitBy(targets, m)).map((m) => m!.family))
   const out: PoolMod[] = []
   for (const family of targets.keys()) {
     if (have.has(family)) continue
@@ -84,15 +86,14 @@ export const meets = (bench: Bench, item: CraftItem, targets: Targets): boolean 
  * fractured and not wanted) are treated as gone, which tells whether the goal is reachable at all.
  */
 export function stillPossible(bench: Bench, item: CraftItem, targets: Targets, keepRemovable = true): boolean {
-  const staying = item.mods.filter((r) => keepRemovable || r.fractured || isHit(bench, targets, r.id))
-  const mods = staying.map((r) => bench.byId.get(r.id)!)
+  const staying = item.mods.filter((r) => keepRemovable || r.fractured || r.mark || isHit(bench, targets, r.id))
   const missing = unmet(bench, { ...item, mods: staying }, targets)
-  const groups = new Set(mods.map((m) => m.group))
+  const groups = new Set(staying.map((r) => modOf(bench, r)?.group))
   if (missing.some((m) => groups.has(m.group))) return false
   const used = { Prefix: 0, Suffix: 0 }
-  for (const m of mods) used[m.type]++
+  for (const r of staying) used[slotType(bench, r)]++
   const need = { Prefix: 0, Suffix: 0 }
-  for (const m of missing) need[m.type]++
+  for (const m of missing) need[m.type as 'Prefix' | 'Suffix']++
   return need.Prefix <= 3 - used.Prefix && need.Suffix <= 3 - used.Suffix
 }
 
@@ -104,7 +105,7 @@ export function targetProblems(bench: Bench, item: CraftItem, targets: Targets):
   const groups = new Map<string, number>()
   for (const { maxTier, tiers } of picked) {
     if (!tiers.length) continue
-    side[tiers[0].type]++
+    side[tiers[0].type as 'Prefix' | 'Suffix']++
     groups.set(tiers[0].group, (groups.get(tiers[0].group) ?? 0) + 1)
     const ok = tiers.filter((m) => m.tier <= maxTier)
     if (ok.every((m) => m.level > item.itemLevel)) {
@@ -142,10 +143,10 @@ const graded = (kind: 'transmute' | 'augment' | 'regal' | 'exalt' | 'chaos', gra
 function safeSide(bench: Bench, item: CraftItem, targets: Targets): 'Prefix' | 'Suffix' | null {
   const sides = { Prefix: { junk: 0, hit: 0 }, Suffix: { junk: 0, hit: 0 } }
   for (const r of item.mods) {
-    if (r.fractured) continue
-    const m = bench.byId.get(r.id)!
-    if (hitBy(targets, m)) sides[m.type].hit++
-    else sides[m.type].junk++
+    if (r.fractured || r.mark) continue
+    const type = slotType(bench, r)
+    if (hitBy(targets, modOf(bench, r))) sides[type].hit++
+    else sides[type].junk++
   }
   const ok = (['Prefix', 'Suffix'] as const).filter((s) => sides[s].junk > 0 && sides[s].hit === 0)
   return ok.length === 1 ? ok[0] : null

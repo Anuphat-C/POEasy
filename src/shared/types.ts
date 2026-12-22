@@ -1,6 +1,6 @@
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, BuildTree, LocalBuildList } from './build'
 import type { AppConfig } from './config'
-import type { CraftData } from './craft'
+import type { CraftData, MeasuredWeights } from './craft'
 import type { CheckFilters, PriceCheckView } from './pricecheck'
 
 export interface Rect {
@@ -139,6 +139,8 @@ export interface PoeasyApi {
   pricesByName(names: string[]): Promise<Record<string, PriceEntry>>
   /** Path of Building's bases and mods for crafting. */
   craftData(): Promise<EngineAnswer<CraftData>>
+  /** Measured roll weights from poe2db for an item class page (cached for a week). */
+  craftWeights(page: string): Promise<EngineAnswer<MeasuredWeights>>
   runOverlayCheck(): Promise<void>
   checkForUpdates(): Promise<void>
   installUpdate(): Promise<void>

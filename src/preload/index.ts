@@ -16,6 +16,7 @@ const api: PoeasyApi = {
   searchPrices: (query, limit) => ipcRenderer.invoke('poeasy:search-prices', query, limit),
   pricesByName: (names) => ipcRenderer.invoke('poeasy:prices-by-name', names),
   craftData: () => ipcRenderer.invoke('poeasy:craft-data'),
+  craftWeights: (page) => ipcRenderer.invoke('poeasy:craft-weights', page),
   runOverlayCheck: () => ipcRenderer.invoke('poeasy:overlay-check'),
   checkForUpdates: () => ipcRenderer.invoke('poeasy:update-check'),
   installUpdate: () => ipcRenderer.invoke('poeasy:update-install'),

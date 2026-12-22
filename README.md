@@ -60,18 +60,24 @@ Phase 2 (build compare) is in progress:
 
 Phase 3 (crafting) is in progress:
 
-- Craft page: pick an item class, base and item level; every prefix and suffix that can roll, by tier,
-  with item level, from Path of Building's data (Genesis Tree only mods are left out)
-- Use Transmutation, Augmentation, Regal, Alchemy, Exalted, Chaos (normal, Greater and Perfect, with
-  their minimum modifier levels), Annulment, Divine and Fracturing orbs, and the omens that change
-  them; history with undo and redo, and what it cost at poe.ninja prices
-- The mod list shows the chance of each mod for the currency you point at. Path of Exile 2 hides the
-  real roll weights, so chances are estimates (every tier equally likely) until measured weights are added
-- Goal: press Want on the mods you are after (any tier, or a tier and better); POEasy shows the chance
-  of the next currency adding one, and simulates three ways to get there (exalt and annul; build up
-  and start again on a miss; Chaos spam) for the average cost, the cost half of the tries stay under
-  and the cost 9 in 10 stay under, with the next step to follow
-- Not yet: essences, desecration, Vaal Orb
+- Craft page: start from any base and item level, or paste an item copied in game (Ctrl+C or
+  Ctrl+Alt+C) and keep crafting it
+- Works like the game: click a currency in the stash to pick it up, then click the item. Shift keeps
+  it in hand; right click or Esc puts it back. Undo and redo (Ctrl+Z, Ctrl+Y) with a history of what
+  each step did and what it cost at poe.ninja prices
+- Stash tabs: orbs (normal, Greater and Perfect), Vaal Orb, essences (Lesser to Perfect and the
+  corrupted ones), omens, Abyss bones with the Well of Souls (three choices, Abyssal Echoes reroll),
+  and the Conquerors of Wraeclast items: Forgemarks, Upgrading Forgemarks and Bloodvials on the mod
+  you click, then the Reforging Bench
+- Mods are coloured by where they came from, as in the game: fractured, desecrated (green edge),
+  unrevealed, essence, marks and reforged
+- Roll weights from [poe2db.tw](https://poe2db.tw) (CC BY-NC-SA 3.0), fetched once a week per item
+  class; every tier counts as equally likely where poe2db has none
+- Goal: type the mods you want and pick a tier; one button simulates three ways to get there (exalt
+  and annul; build up and start again on a miss; Chaos spam) and says which is cheapest, with the
+  next step to take
+- Assumed where the game does not say: Vaal Orb outcomes are equally likely; Greater and Perfect
+  Forgemarks roll mods of at least level 35 and 50
 
 ## Develop
 

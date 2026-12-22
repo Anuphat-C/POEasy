@@ -4,6 +4,7 @@ import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, shell } f
 import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
 import type { CraftData } from '@shared/craft'
+import { Poe2dbWeights } from './craft/poe2db'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
@@ -356,11 +357,27 @@ function start(): void {
       craftData ??= pob.request<CraftData>('craftdata', {}, 60_000).then((raw) => ({
         pobVersion: raw.pobVersion ?? null,
         bases: (raw.bases ?? []).map((b) => ({ ...b, tags: [...(b.tags ?? [])], implicits: [...(b.implicits ?? [])] })),
-        mods: (raw.mods ?? []).map((m) => ({ ...m, lines: [...(m.lines ?? [])], statOrder: [...(m.statOrder ?? [])], tags: [...(m.tags ?? [])] }))
+        mods: (raw.mods ?? []).map((m) => ({
+          ...m,
+          lines: [...(m.lines ?? [])],
+          statOrder: [...(m.statOrder ?? [])],
+          tags: [...(m.tags ?? [])],
+          weightKey: [...(m.weightKey ?? [])],
+          weightVal: [...(m.weightVal ?? [])]
+        })),
+        essences: (raw.essences ?? []).map((e) => ({ ...e, mods: Array.isArray(e.mods) ? {} : { ...e.mods } }))
       }))
       return { ok: true, result: await craftData }
     } catch (err) {
       craftData = null
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  const poe2db = new Poe2dbWeights(join(dataDir, 'craft', 'poe2db'), userAgent)
+  ipcMain.handle('poeasy:craft-weights', async (_e, page: unknown) => {
+    try {
+      return { ok: true, result: await poe2db.weights(String(page)) }
+    } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })

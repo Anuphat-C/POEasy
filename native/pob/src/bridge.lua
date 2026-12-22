@@ -681,25 +681,57 @@ function handlers.craftdata()
 			}
 		end
 	end
+	-- Mods by the pool they come from: "normal" (currency), "desecrated" (Abyss bones),
+	-- "bloodmark" (Bloodvials), "corrupted" (Vaal Orb enchantments) and "essence" (only from essences).
 	local mods = { }
-	for id, mod in pairs(data.itemMods.Item) do
-		if (mod.type == "Prefix" or mod.type == "Suffix") and mod.weightKey and mod.weightVal then
-			local rolls = false
+	local seen = { }
+	local function add(id, mod, pool, needWeight, typeOverride)
+		if seen[id] or not (mod.type or typeOverride) then return end
+		local rolls = not needWeight
+		if needWeight and mod.weightVal then
 			for _, w in ipairs(mod.weightVal) do
 				if w > 0 then rolls = true break end
 			end
-			if rolls then
-				local lines = { }
-				for i = 1, #mod do lines[i] = mod[i] end
-				mods[#mods + 1] = {
-					id = id, type = mod.type, affix = mod.affix, lines = lines, level = mod.level or 1,
-					group = mod.group, statOrder = mod.statOrder or { },
-					weightKey = mod.weightKey, weightVal = mod.weightVal, tags = mod.modTags or { },
-				}
+		end
+		if not rolls then return end
+		seen[id] = true
+		local lines = { }
+		for i = 1, #mod do lines[i] = mod[i] end
+		mods[#mods + 1] = {
+			id = id, type = mod.type or typeOverride, affix = mod.affix or "", lines = lines, level = mod.level or 1,
+			group = mod.group or id, statOrder = mod.statOrder or { },
+			weightKey = mod.weightKey or { }, weightVal = mod.weightVal or { }, tags = mod.modTags or { },
+			pool = pool,
+		}
+	end
+	for id, mod in pairs(data.itemMods.Item) do
+		if mod.type == "Prefix" or mod.type == "Suffix" then add(id, mod, "normal", true) end
+	end
+	for id, mod in pairs(data.itemMods.Desecrated) do
+		if mod.type == "Prefix" or mod.type == "Suffix" then add(id, mod, "desecrated", true) end
+	end
+	for id, mod in pairs(data.itemMods.Bloodmarked) do
+		if mod.type == "Prefix" or mod.type == "Suffix" then add(id, mod, "bloodmark", true) end
+	end
+	for id, mod in pairs(data.itemMods.Corruption) do
+		add(id, mod, "corrupted", true)
+	end
+	local essences = { }
+	for id, ess in pairs(data.essences) do
+		local byClass = { }
+		for class, modId in pairs(ess.mods or { }) do
+			local mod = data.itemMods.Item[modId] or data.itemMods.Exclusive[modId]
+			if mod then
+				-- Essences with a choice of stats ("Strength, Dexterity or Intelligence") use a display
+				-- mod without a type: attributes are suffixes, local defences prefixes.
+				local guess = modId:find("Attributes") and "Suffix" or "Prefix"
+				add(modId, mod, "essence", false, guess)
+				byClass[class] = modId
 			end
 		end
+		essences[#essences + 1] = { id = id, name = ess.name, type = ess.type, tier = ess.tierLevel or 1, mods = byClass }
 	end
-	return { pobVersion = launch.versionNumber, bases = bases, mods = mods }
+	return { pobVersion = launch.versionNumber, bases = bases, mods = mods, essences = essences }
 end
 
 function handlers.tree()
