@@ -44,9 +44,14 @@ const shrinkArt: Shrink = (png) => {
 /** Classes players craft most come first in the background picture download. */
 const ART_FIRST = ['Ring', 'Amulet', 'Belt', 'Quiver', 'Focus', 'Gloves', 'Boots', 'Helmet']
 
+// Opening POEasy again shows the running one. Listened for straight away: a second launch while
+// this one is still starting (the first start after installing is slow) must not be lost.
+let showMain: (() => void) | null = null
+let mainWanted = false
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
+  app.on('second-instance', () => (showMain ? showMain() : (mainWanted = true)))
   void app.whenReady().then(start)
 }
 
@@ -462,7 +467,8 @@ function start(): void {
   ipcMain.handle('poeasy:update-install', () => updater.install())
   overlay.webContents.on('did-finish-load', () => overlay.webContents.send('poeasy:overlay-scene', scene))
 
-  app.on('second-instance', () => showMainWindow())
+  showMain = showMainWindow
+  if (mainWanted) showMainWindow()
   app.on('before-quit', () => {
     quitting = true
     hotkeys.dispose()

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import logo from './assets/logo.png'
 import { useAppState } from './useAppState'
 import BuildView from './views/BuildView.vue'
 import CraftView from './views/CraftView.vue'
@@ -23,7 +24,7 @@ const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
 <template>
   <div class="shell">
     <header class="titlebar">
-      <span class="brand">POEasy</span>
+      <span class="brand"><img :src="logo" alt="" width="22" height="22" />POEasy</span>
       <span v-if="state" class="league">{{ state.config.league }}</span>
       <button
         v-if="state?.update.status === 'ready'"
@@ -84,6 +85,9 @@ body {
   border-bottom: 1px solid var(--stone-line);
 }
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
   font-size: var(--t-md);
   font-weight: 700;
   letter-spacing: 0.02em;

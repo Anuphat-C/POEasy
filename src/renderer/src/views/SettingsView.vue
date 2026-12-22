@@ -215,7 +215,7 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
         </button>
       </div>
       <p class="muted small">
-        Pictures come from the community wiki, poe2wiki.net, and are kept small (about 10 MB for every base).
+        Pictures come from the community wiki, poe2wiki.net, and are kept small (about 15 MB for every base).
         They still show when you are offline.
       </p>
     </section>

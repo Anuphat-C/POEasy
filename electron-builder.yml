@@ -9,7 +9,7 @@ files:
 extraResources:
   - from: resources
     to: resources
-    filter: ['*.png']
+    filter: ['*.png', '*.ico']
   # Screen reader for panel prices, built by `npm run build:ocr` (Rust).
   - from: native/ocr/target/release/poeasy-ocr.exe
     to: poeasy-ocr.exe
@@ -31,7 +31,7 @@ asarUnpack:
   - node_modules/koffi/**
 win:
   target: nsis
-  icon: resources/icon.png
+  icon: resources/icon.ico
   artifactName: ${productName}-Setup-${version}.${ext}
 nsis:
   oneClick: false
