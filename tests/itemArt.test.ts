@@ -150,6 +150,30 @@ describe('ItemArt background download', () => {
     expect(strikes.busyUntil - Date.now()).toBeGreaterThan(115_000)
   })
 
+  it('announces each picture the moment it is saved, in the order asked', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const { fetcher } = fakeWiki()
+    const art = new ItemArt(dir, () => 'test', fetcher)
+    const seen: string[] = []
+    art.on('picture', (key: string, url: string) => seen.push(`${key} ${url.startsWith('poeasy-art://img/')}`))
+    await art.want(['Runeforged Opal Ring', 'Grand Regalia', 'Sapphire Ring'])
+    // Opal Ring uses the Sapphire Ring picture: one download, both announced, Opal first as asked.
+    expect(seen).toEqual(['Opal Ring true', 'Sapphire Ring true'])
+    expect(Object.keys(await art.pictures(['Opal Ring', 'Grand Regalia'], { cachedOnly: true }))).toEqual(['Opal Ring'])
+  })
+
+  it('drops an older ask when a newer one comes, leaving its names for later', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const { fetcher } = fakeWiki()
+    const art = new ItemArt(dir, () => 'test', fetcher)
+    const first = art.want(['Sapphire Ring'])
+    const second = art.want(['Grand Regalia'])
+    await Promise.all([first, second])
+    const index = (art as unknown as { index: Record<string, unknown> }).index
+    expect(index['Sapphire Ring']).toBeUndefined()
+    expect(index['Grand Regalia']).toMatchObject({ file: null })
+  })
+
   it('serves only cached pictures when asked not to reach the wiki', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
     const { calls, fetcher } = fakeWiki()

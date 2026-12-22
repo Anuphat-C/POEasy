@@ -172,6 +172,13 @@ export interface PoeasyApi {
   }
   /** Saving every base picture on this computer, so the Craft page shows them at once. */
   art: {
+    /**
+     * Fetch pictures for these names in this order; each arrives through onPicture as soon as it
+     * is saved. A newer call replaces an older one.
+     */
+    want(names: string[]): Promise<void>
+    /** A picture just saved: `key` is artKey() of the item names it belongs to. */
+    onPicture(cb: (key: string, url: string) => void): () => void
     download(): Promise<void>
     state(): Promise<ArtDownloadState>
     onState(cb: (state: ArtDownloadState) => void): () => void

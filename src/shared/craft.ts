@@ -178,6 +178,18 @@ export function craftableBases(data: CraftData): CraftBase[] {
     .sort((a, b) => a.type.localeCompare(b.type) || a.level - b.level || a.name.localeCompare(b.name))
 }
 
+/**
+ * Bases a player can find and craft: craftable bases without the ones only unique items use
+ * (Path of Building tags them not_for_sale / demigods, e.g. Golden Hoop). A name counts as
+ * unique-only when any of its entries is.
+ */
+export function pickableBases(data: CraftData): CraftBase[] {
+  const uniqueOnly = new Set(
+    data.bases.filter((b) => b.tags.includes('not_for_sale') || b.tags.includes('demigods')).map((b) => b.name)
+  )
+  return craftableBases(data).filter((b) => !uniqueOnly.has(b.name))
+}
+
 /** The key essences use for the base's item class. */
 export function essenceClass(base: CraftBase): string {
   if (base.type === 'Shield') {

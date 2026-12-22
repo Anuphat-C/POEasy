@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { type CraftBase, type CraftData, type CraftItem, craftableBases, newItem } from '@shared/craft'
+import { artKey } from '@shared/itemArtNames'
+import { type CraftBase, type CraftData, type CraftItem, newItem, pickableBases } from '@shared/craft'
 import { parseGameItem } from '@shared/craftPaste'
 
 /**
@@ -11,7 +12,7 @@ const props = defineProps<{ data: CraftData }>()
 const emit = defineEmits<{ start: [base: CraftBase, item: CraftItem, note: string, unmatched: string[]] }>()
 
 const picking = ref(false)
-const bases = computed(() => craftableBases(props.data))
+const bases = computed(() => pickableBases(props.data))
 const classes = computed(() => [...new Set(bases.value.map((b) => b.type))].sort())
 const itemClass = ref('Ring')
 const query = ref('')
@@ -37,50 +38,32 @@ watch(
 )
 
 /**
- * Pictures of the bases. Saved ones come back at once; the rest are asked of the wiki a batch at
- * a time, in the order shown. The background download (started by the Craft page) fills in the
- * rest, and the grid picks them up as they arrive.
+ * Pictures of the bases. Saved ones show at once; for the rest the whole class is asked for in the
+ * order shown, and each picture pops into its tile the moment it is saved, top to bottom. The
+ * background download (started by the Craft page) steps aside meanwhile, and its pictures arrive
+ * the same way.
  */
 const art = ref<Record<string, string>>({})
-const asked = new Set<string>()
-async function showSaved(): Promise<void> {
-  const names = classBases.value.map((b) => b.name).filter((n) => !art.value[n])
-  if (!names.length) return
-  const found = await window.poeasy.build.art(names, true)
-  if (Object.keys(found).length) art.value = { ...art.value, ...found }
-}
 watch(
   [picking, itemClass],
   async () => {
     if (!picking.value) return
     const cls = itemClass.value
-    await showSaved()
-    const names = classBases.value.map((b) => b.name).filter((n) => !art.value[n] && !asked.has(n))
-    names.forEach((n) => asked.add(n))
-    for (let i = 0; i < names.length; i += 30) {
-      if (!picking.value || itemClass.value !== cls) {
-        names.slice(i).forEach((n) => asked.delete(n))
-        return
-      }
-      const found = await window.poeasy.build.art(names.slice(i, i + 30))
-      art.value = { ...art.value, ...found }
-    }
+    const names = classBases.value.map((b) => b.name).filter((n) => !art.value[n])
+    if (!names.length) return
+    const saved = await window.poeasy.build.art(names, true)
+    if (Object.keys(saved).length) art.value = { ...art.value, ...saved }
+    if (!picking.value || itemClass.value !== cls) return
+    const missing = names.filter((n) => !saved[n])
+    if (missing.length) void window.poeasy.art.want(missing)
   },
   { immediate: true }
 )
-let refresh = 0
-const offArt = window.poeasy.art.onState(() => {
-  // A few times a second at most, and only while the grid is open.
-  if (!picking.value || refresh) return
-  refresh = window.setTimeout(() => {
-    refresh = 0
-    void showSaved()
-  }, 400)
+const offPicture = window.poeasy.art.onPicture((key, url) => {
+  const hits = bases.value.filter((b) => !art.value[b.name] && artKey(b.name) === key)
+  if (hits.length) art.value = { ...art.value, ...Object.fromEntries(hits.map((b) => [b.name, url])) }
 })
-onBeforeUnmount(() => {
-  offArt()
-  clearTimeout(refresh)
-})
+onBeforeUnmount(offPicture)
 
 function startBase(): void {
   const base = chosen.value
@@ -152,7 +135,7 @@ async function pasteFromGame(): Promise<void> {
             @click="baseId = b.id"
             @dblclick="startBase"
           >
-            <img v-if="art[b.name]" :src="art[b.name]" alt="" loading="lazy" />
+            <img v-if="art[b.name]" :src="art[b.name]" alt="" class="pop" />
             <span v-else class="ph" aria-hidden="true" />
             <span class="tile-name">{{ b.name }}</span>
             <span class="tile-level num">Level {{ b.level }}</span>
@@ -175,7 +158,8 @@ async function pasteFromGame(): Promise<void> {
       </template>
     </section>
 
-    <section class="way right">
+    <!-- Choosing a base takes the whole page; Back brings the paste box back. -->
+    <section v-if="!picking" class="way right">
       <h2>Continue an item from the game</h2>
       <p class="muted">
         In game, point at the item and press <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd> gives
@@ -206,7 +190,7 @@ async function pasteFromGame(): Promise<void> {
   align-items: stretch;
 }
 .start.picking {
-  grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
 .way {
@@ -394,6 +378,21 @@ kbd {
 }
 .small {
   font-size: var(--t-xs);
+}
+/* A picture arriving fades in, so tiles visibly fill one after another. */
+.pop {
+  animation: pop-in 160ms ease-out;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
 }
 @container content (max-width: 860px) {
   .start,

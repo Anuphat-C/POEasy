@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
 import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
-import { type CraftData, craftableBases } from '@shared/craft'
+import { type CraftData, pickableBases } from '@shared/craft'
 import { Poe2dbWeights } from './craft/poe2db'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
@@ -440,12 +440,19 @@ function start(): void {
     const data = await loadCraftData().catch(() => null)
     if (!data) return
     const rank = (type: string): number => (ART_FIRST.includes(type) ? ART_FIRST.indexOf(type) : ART_FIRST.length)
-    const names = craftableBases(data)
+    const names = pickableBases(data)
       .sort((a, b) => rank(a.type) - rank(b.type) || b.level - a.level)
       .map((b) => b.name)
     void itemArt.download(names)
   })
   ipcMain.handle('poeasy:art-state', () => itemArt.state)
+  ipcMain.handle('poeasy:art-want', (_e, names: unknown) => {
+    // Not awaited: pictures arrive one by one as 'poeasy:art-picture'.
+    void itemArt.want(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string').slice(0, 2000) : [])
+  })
+  itemArt.on('picture', (key: string, url: string) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:art-picture', [key, url])
+  })
   itemArt.on('state', (s) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:art-state', s)
   })

@@ -11,6 +11,7 @@ import {
   makeBench,
   measuredWeights,
   modOf,
+  pickableBases,
   poolFor,
   reforge,
   rerollReveal,
@@ -199,5 +200,22 @@ describe('items pasted from the game', () => {
     if ('error' in got) throw new Error(got.error)
     expect(got.item.mods).toEqual([expect.objectContaining({ id: 'Life1', values: [15] })])
     expect(parseGameItem('Rarity: Unique\nTest Ring\n--------', FULL)).toEqual({ error: expect.stringMatching(/Unique/) })
+  })
+})
+
+describe('base picker', () => {
+  it('leaves out bases only unique items use, by name', () => {
+    const ringBase = DATA.bases.find((b) => b.id === 'ring')!
+    const data: CraftData = {
+      ...FULL,
+      bases: [
+        ...FULL.bases,
+        { ...ringBase, id: 'hoop', name: 'Golden Hoop', tags: [...ringBase.tags, 'not_for_sale', 'demigods'] },
+        { ...ringBase, id: 'hoop2', name: 'Golden Hoop' }
+      ]
+    }
+    expect(craftableBases(data).some((b) => b.name === 'Golden Hoop')).toBe(true)
+    expect(pickableBases(data).some((b) => b.name === 'Golden Hoop')).toBe(false)
+    expect(pickableBases(data).some((b) => b.id === 'ring')).toBe(true)
   })
 })

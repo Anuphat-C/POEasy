@@ -30,6 +30,8 @@ const api: PoeasyApi = {
     onView: (cb) => listen<PriceCheckView>('poeasy:pc-view', cb)
   },
   art: {
+    want: (names) => ipcRenderer.invoke('poeasy:art-want', names),
+    onPicture: (cb) => listen<[string, string]>('poeasy:art-picture', ([key, url]) => cb(key, url)),
     download: () => ipcRenderer.invoke('poeasy:art-download'),
     state: () => ipcRenderer.invoke('poeasy:art-state'),
     onState: (cb) => listen<ArtDownloadState>('poeasy:art-state', cb)

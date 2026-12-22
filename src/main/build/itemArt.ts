@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { cleanArtName, wikiName } from '@shared/itemArtNames'
 import type { ArtDownloadState } from '@shared/types'
+
+export { cleanArtName, wikiName }
 
 /**
  * Item pictures from the community Path of Exile 2 wiki (poe2wiki.net), which keeps each item's
@@ -28,6 +31,10 @@ const PAUSE_MS = 3000
  * takes about ten minutes; poe2wiki.net turned POEasy away after a faster one.
  */
 const PICTURE_GAP_MS = 500
+/** Between pictures a page asks for: they appear one by one, without a burst the wiki minds. */
+const PAGE_GAP_MS = 100
+/** Most names one `want` call looks up (a whole item class fits). */
+const MAX_WANT = 400
 /** Waits after a "too many requests" with no Retry-After: 1, 2, 4… minutes, at most 30. */
 const BUSY_FIRST_S = 60
 const BUSY_MAX_S = 1800
@@ -42,6 +49,15 @@ export const ART_SCHEME = 'poeasy-art'
 export const artUrl = (file: string): string => `${ART_SCHEME}://img/${file}`
 /** Cache file names: a hash and .png, nothing else is ever served. */
 export const ART_FILE = /^[0-9a-f]{16}\.png$/
+
+interface LookUpOptions {
+  /** Pause before each picture download. */
+  gapMs?: number
+  /** The background download: holds off while a page is fetching. */
+  background?: boolean
+  /** False once a newer ask replaced this one; the rest is left for later. */
+  stillWanted?: () => boolean
+}
 
 interface IndexEntry {
   /** File in the cache folder, or null when the wiki has no picture. */
@@ -59,21 +75,6 @@ export class WikiBusyError extends Error {
   }
 }
 
-/** Keeps item names to what a wiki page title can hold. */
-export function cleanArtName(name: string): string | null {
-  const n = name.replace(/[[\]{}|#<>]/g, '').replace(/\s+/g, ' ').trim()
-  return n && n.length <= 100 ? n : null
-}
-
-/**
- * The name the wiki knows the item by. Runeforged bases ("Runeforged Chain Mail", "Runemastered
- * ...") are the plain base reworked at the Verisium Anvil and have no page of their own; they look
- * the same, so they use the plain base's picture.
- */
-export function wikiName(name: string): string {
-  return name.replace(/^Rune(forged|mastered|[a-z]+ed)\s+(?=\S)/, '')
-}
-
 /** The wiki's cargo answers escape some characters ("Kalandra&#039;s Touch"). */
 export function decodeEntities(text: string): string {
   return text
@@ -89,7 +90,10 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 export class ItemArt extends EventEmitter {
   private index: Record<string, IndexEntry> | null = null
-  private running: Promise<unknown> = Promise.resolve()
+  /** Page asks fetching right now; the background download waits for them. */
+  private pageJobs = 0
+  /** Counts `want` calls, so a newer one (another item class) replaces the older. */
+  private wantSeq = 0
   /** No wiki request before this time (the wiki asked to wait). */
   private busyUntil = 0
   /** "Too many requests" answers in a row, for the growing wait. */
@@ -123,14 +127,29 @@ export class ItemArt extends EventEmitter {
     }
     const index = await this.loadIndex()
     const unknown = [...new Set(wanted.values())].filter((n) => this.needsLookUp(index[n])).slice(0, MAX_LOOKUP)
-    // Pages go ahead of the background download: it waits at most for the batch it is on.
-    if (unknown.length && !opts.cachedOnly) await this.serially(() => this.lookUpQuietly(unknown))
+    if (unknown.length && !opts.cachedOnly) await this.asPage(() => this.lookUp(unknown, index))
     const out: Record<string, string> = {}
     for (const [asked, name] of wanted) {
       const file = index[name]?.file
       if (file) out[asked] = artUrl(file)
     }
     return out
+  }
+
+  /**
+   * Looks the names up in the order given and announces each picture with a 'picture' event (wiki
+   * name, URL) the moment it is on disk, so a grid fills in one tile at a time from the top. A newer
+   * call replaces an older one still running (the player moved to another item class); the
+   * background download holds off meanwhile.
+   */
+  async want(names: string[]): Promise<void> {
+    const seq = ++this.wantSeq
+    const index = await this.loadIndex()
+    const todo = [...new Set(names.map(cleanArtName).filter((n): n is string => !!n).map(wikiName))]
+      .filter((n) => this.needsLookUp(index[n]))
+      .slice(0, MAX_WANT)
+    if (!todo.length) return
+    await this.asPage(() => this.lookUp(todo, index, { gapMs: PAGE_GAP_MS, stillWanted: () => seq === this.wantSeq }))
   }
 
   /**
@@ -155,13 +174,8 @@ export class ItemArt extends EventEmitter {
           continue
         }
         try {
-          await this.serially(async () => {
-            // A page may have fetched some of these while this batch waited its turn.
-            const left = todo.filter((n) => this.needsLookUp(index[n])).slice(0, BATCH)
-            if (!left.length) return
-            await this.lookUp(left, index, this.pauseMs ? PICTURE_GAP_MS : 0)
-            await this.saveIndex()
-          })
+          await this.lookUp(todo.slice(0, BATCH), index, { gapMs: this.pauseMs ? PICTURE_GAP_MS : 0, background: true })
+          await this.saveIndex()
         } catch (err) {
           if (err instanceof WikiBusyError) continue
           this.report(all, 'failed', null, 'Could not reach poe2wiki.net. Pictures already saved still show; try again later.')
@@ -220,23 +234,17 @@ export class ItemArt extends EventEmitter {
     }
   }
 
-  /** One wiki job at a time, so two asks never fetch the same picture twice. */
-  private serially<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.running.then(job)
-    this.running = run.catch(() => undefined)
-    return run
-  }
-
-  private async lookUpQuietly(names: string[]): Promise<void> {
-    const index = await this.loadIndex()
-    const left = names.filter((n) => this.needsLookUp(index[n]))
-    if (!left.length) return
+  /** A page's ask: goes ahead of the background download, and never fails the page. */
+  private async asPage(job: () => Promise<void>): Promise<void> {
+    this.pageJobs++
     try {
-      await this.lookUp(left, index)
+      await job()
       await this.saveIndex()
     } catch (err) {
       // Offline, or the wiki asked to wait: show what is cached and try again next time.
       console.warn('[item-art]', err instanceof Error ? err.message : err)
+    } finally {
+      this.pageJobs--
     }
   }
 
@@ -289,8 +297,12 @@ export class ItemArt extends EventEmitter {
     return files
   }
 
-  private async lookUp(names: string[], index: Record<string, IndexEntry>, gapMs = 0): Promise<void> {
+  private async lookUp(all: string[], index: Record<string, IndexEntry>, opts: LookUpOptions = {}): Promise<void> {
+    const wanted = opts.stillWanted ?? (() => true)
+    // A page or the download may have fetched some while this one waited.
+    const names = all.filter((n) => this.needsLookUp(index[n]))
     for (let i = 0; i < names.length; i += BATCH) {
+      if (!wanted()) return
       const chunk = names.slice(i, i + BATCH)
       const files = await this.iconFiles(chunk).catch((err) => {
         if (err instanceof WikiBusyError) throw err
@@ -314,30 +326,35 @@ export class ItemArt extends EventEmitter {
           pages?: { title: string; missing?: boolean; imageinfo?: { url: string; size: number }[] }[]
         }
       }
-      // The wiki tidies titles (first letter capitalised); map its answer back to our names.
-      for (const { from, to } of data.query?.normalized ?? []) {
-        const n = byTitle.get(from)
-        if (n) byTitle.set(to, n)
+      // The wiki tidies titles (first letter capitalised); map its answer back to our titles.
+      const tidied = new Map((data.query?.normalized ?? []).map(({ from, to }) => [from, to]))
+      const pages = new Map((data.query?.pages ?? []).map((p) => [p.title, p]))
+      // In the order asked (the wiki answers in its own order), so a grid fills from the top.
+      for (const [title, owners] of byTitle) {
+        if (!wanted()) return
+        const page = pages.get(tidied.get(title) ?? title)
+        if (!page) continue
+        const info = page.imageinfo?.[0]
+        const file = info && !page.missing ? await this.save(page.title, info.url, info.size, opts) : null
+        for (const n of owners) {
+          index[n] = { file, checked: Date.now() }
+          if (file) this.emit('picture', n, artUrl(file))
+        }
       }
       const now = Date.now()
-      for (const page of data.query?.pages ?? []) {
-        const owners = byTitle.get(page.title)
-        if (!owners) continue
-        const info = page.imageinfo?.[0]
-        const file = info && !page.missing ? await this.save(page.title, info.url, info.size, gapMs) : null
-        for (const n of owners) index[n] = { file, checked: now }
-      }
       for (const n of chunk) if (!index[n]) index[n] = { file: null, checked: now }
     }
   }
 
-  private async save(title: string, url: string, size: number, gapMs = 0): Promise<string | null> {
+  private async save(title: string, url: string, size: number, opts: LookUpOptions): Promise<string | null> {
     // Only pictures stored on the wiki itself, and only small ones.
     if (new URL(url).origin !== WIKI || size > MAX_BYTES) return null
+    // The background download steps aside while a page is fetching what the player is looking at.
+    while (opts.background && this.pageJobs > 0) await sleep(200)
     const file = `${createHash('sha1').update(title).digest('hex').slice(0, 16)}.png`
-    // Bases sharing a picture: it is on disk already.
+    // Bases sharing a picture, or one a page just fetched: it is on disk already.
     if (await stat(join(this.dir, file)).then(() => true).catch(() => false)) return file
-    if (gapMs) await sleep(gapMs)
+    if (opts.gapMs) await sleep(opts.gapMs)
     const res = await this.get(url, 20_000)
     if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/png')) return null
     let bytes: Buffer = Buffer.from(await res.arrayBuffer())
