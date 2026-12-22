@@ -166,7 +166,7 @@ describe('tradeCategory', () => {
   })
 })
 
-import { buildQuery, typicalPrice } from '../src/main/pricecheck/tradeApi'
+import { buildQuery, tradeSearchLink, typicalPrice } from '../src/main/pricecheck/tradeApi'
 import { RateLimiter, RateLimitedError, parseRules } from '../src/main/pricecheck/rateLimiter'
 import type { CheckFilters } from '../src/shared/pricecheck'
 
@@ -208,6 +208,13 @@ describe('buildQuery', () => {
     const q = buildQuery({ item, baseType: 'Gold Ring', category: 'accessory.ring', filters: { ...filters, stats: [] } }) as any
     expect(q.query.name).toBe('Andvarius')
     expect(q.query.type).toBe('Gold Ring')
+  })
+  it('builds a trade site link with the same search filled in', () => {
+    const item = parseItemText(RING)!
+    const input = { item, baseType: 'Sapphire Ring', category: 'accessory.ring', filters }
+    const link = new URL(tradeSearchLink('Rise of the Abyssal', input))
+    expect(link.origin + link.pathname).toBe('https://www.pathofexile.com/trade2/search/poe2/Rise%20of%20the%20Abyssal')
+    expect(JSON.parse(link.searchParams.get('q')!)).toEqual(buildQuery(input))
   })
 })
 

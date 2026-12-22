@@ -144,6 +144,8 @@ export interface PoeasyApi {
     search(filters: CheckFilters): Promise<void>
     close(): Promise<void>
     openTrade(url: string): Promise<void>
+    /** Opens the trade site in the browser with this search filled in; no in-app search needed. */
+    openTradeSearch(filters: CheckFilters): Promise<void>
     onView(cb: (view: PriceCheckView) => void): () => void
   }
   build: {

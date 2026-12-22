@@ -8,7 +8,7 @@ import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { hasLocalMods } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
-import { searchTrade } from './tradeApi'
+import { searchTrade, tradeSearchLink } from './tradeApi'
 
 const EMPTY: PriceCheckView = {
   phase: 'ready',
@@ -133,6 +133,13 @@ export class PriceCheckService extends EventEmitter {
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
     if (!loadError && !(stackable && ninjaEntry)) void this.search(filters)
     return true
+  }
+
+  /** Trade site link for the item on screen with these filters, or null when no item is open. */
+  tradeLink(filters: CheckFilters): string | null {
+    const view = this.current
+    if (!view.item) return null
+    return tradeSearchLink(this.league(), { item: view.item, baseType: view.baseType, category: view.category, filters })
   }
 
   async search(filters: CheckFilters): Promise<void> {

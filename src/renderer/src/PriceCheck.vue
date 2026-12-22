@@ -61,7 +61,15 @@ const searchable = computed(() => filters.value?.stats.filter((s) => s.statId) ?
 const unsearchable = computed(() => filters.value?.stats.filter((s) => !s.statId) ?? [])
 
 const closePanel = (): Promise<void> => window.poeasy.priceCheck.close()
-const openTrade = (url: string): Promise<void> => window.poeasy.priceCheck.openTrade(url)
+/**
+ * Opens the search in the browser right away. After a search, the trade site's own result page;
+ * otherwise a link with the filters on screen filled in, so nobody waits for the panel's search.
+ */
+function openOnTrade(): void {
+  const result = view.value?.result
+  if (result && !changed.value) void window.poeasy.priceCheck.openTrade(result.url)
+  else if (filters.value) void window.poeasy.priceCheck.openTradeSearch(JSON.parse(JSON.stringify(filters.value)))
+}
 
 function search(): void {
   if (!filters.value || searching.value) return
@@ -320,9 +328,14 @@ const kindLabel: Record<string, string> = {
         </ul>
       </details>
 
-      <button class="btn btn-primary search" :disabled="searching || !!retry" @click="search">
-        {{ searching ? 'Searching…' : view.result && !changed ? 'Search again' : 'Search' }}
-      </button>
+      <div class="actions">
+        <button class="btn btn-primary search" :disabled="searching || !!retry" @click="search">
+          {{ searching ? 'Searching…' : view.result && !changed ? 'Search again' : 'Search' }}
+        </button>
+        <button class="btn trade" title="Opens pathofexile.com/trade in your browser with these filters" @click="openOnTrade">
+          Open on trade site
+        </button>
+      </div>
     </section>
 
     <section v-if="view.result?.listings.length" class="listings">
@@ -341,8 +354,7 @@ const kindLabel: Record<string, string> = {
       </ol>
     </section>
 
-    <footer v-if="view.result" class="foot">
-      <button class="btn" @click="openTrade(view.result!.url)">Open on trade site</button>
+    <footer class="foot">
       <span class="league">{{ view.league }}</span>
     </footer>
   </div>
@@ -608,8 +620,13 @@ input[type='checkbox'] {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-4);
 }
-.search {
-  justify-self: stretch;
+.actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+}
+.search,
+.trade {
   justify-content: center;
 }
 .listings {

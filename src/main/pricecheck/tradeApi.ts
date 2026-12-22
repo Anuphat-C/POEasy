@@ -63,6 +63,15 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   return { query, sort: { price: 'asc' } }
 }
 
+/**
+ * A trade site link with the search already filled in. Opening it runs the search in the
+ * player's browser, so it costs none of the app's own trade searches.
+ */
+export function tradeSearchLink(league: string, input: QueryInput): string {
+  const q = encodeURIComponent(JSON.stringify(buildQuery(input)))
+  return `${SITE}/trade2/search/poe2/${encodeURIComponent(league)}?q=${q}`
+}
+
 async function request(url: string, limiter: RateLimiter, init?: RequestInit): Promise<unknown> {
   await limiter.acquire()
   const res = await fetch(url, {

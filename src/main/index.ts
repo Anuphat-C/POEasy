@@ -331,6 +331,11 @@ function start(): void {
       void shell.openExternal(url)
     }
   })
+  ipcMain.handle('poeasy:pc-open-trade-search', (_e, filters: CheckFilters) => {
+    if (!filters || !Array.isArray(filters.stats)) return
+    const url = priceCheck.tradeLink(filters)
+    if (url) void shell.openExternal(url)
+  })
   ipcMain.handle('poeasy:build-list', () => build.listLocal())
   ipcMain.handle('poeasy:build-use-file', async (_e, path: string) => {
     // Only files from PoB's own build list can be opened from the window.

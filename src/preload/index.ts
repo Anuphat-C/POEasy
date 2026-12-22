@@ -23,6 +23,7 @@ const api: PoeasyApi = {
     search: (filters) => ipcRenderer.invoke('poeasy:pc-search', filters),
     close: () => ipcRenderer.invoke('poeasy:pc-close'),
     openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),
+    openTradeSearch: (filters) => ipcRenderer.invoke('poeasy:pc-open-trade-search', filters),
     onView: (cb) => listen<PriceCheckView>('poeasy:pc-view', cb)
   },
   build: {
