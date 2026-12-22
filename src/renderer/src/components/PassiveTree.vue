@@ -215,6 +215,21 @@ const notables = computed(() => props.tree.nodes.filter((n) => n.a && n.k === 'N
 const ascendancy = computed(() => props.tree.nodes.filter((n) => n.a && n.asc && n.k === 'N').sort(order))
 const sockets = computed(() => props.tree.nodes.filter((n) => n.a && n.k === 'J'))
 const hasSets = computed(() => props.tree.nodes.some((n) => n.a && n.w))
+/**
+ * Allocated passives with no allocated neighbour, e.g. taken through a jewel such as From Nothing
+ * ("can be Allocated without being connected to your tree"). Said in the tooltip so a lone lit
+ * passive does not look like a drawing error.
+ */
+const unlinked = computed(() => {
+  const linked = new Set<number>()
+  for (const [a, b] of props.tree.links) {
+    if (byId.value.get(a)?.a && byId.value.get(b)?.a) {
+      linked.add(a)
+      linked.add(b)
+    }
+  }
+  return new Set(props.tree.nodes.filter((n) => n.a && !linked.has(n.id) && n.k !== 'C' && n.k !== 'A').map((n) => n.id))
+})
 
 const shown = computed(() => hover.value ?? pinned.value)
 const tipStyle = computed(() => {
@@ -265,6 +280,7 @@ const tipStyle = computed(() => {
           <template v-if="hover.a"> · allocated</template>
           <template v-if="hover.w"> · weapon set {{ hover.w }}</template>
         </p>
+        <p v-if="unlinked.has(hover.id)" class="tip-note">Allocated without a path to your tree</p>
         <p v-if="hover.j" class="tip-jewel">{{ hover.j }}</p>
         <p v-for="(s, i) in hover.s" :key="i" class="tip-stat">{{ s }}</p>
       </div>
@@ -287,6 +303,7 @@ const tipStyle = computed(() => {
       <section v-if="pinned && !hover" class="pinned">
         <p class="tip-name" :class="pinned.k">{{ pinned.n }}</p>
         <p class="tip-kind">{{ KIND[pinned.k] }}<template v-if="!pinned.a"> · not taken</template></p>
+        <p v-if="unlinked.has(pinned.id)" class="tip-note">Allocated without a path to your tree</p>
         <p v-if="pinned.j" class="tip-jewel">{{ pinned.j }}</p>
         <p v-for="(s, i) in pinned.s" :key="i" class="tip-stat">{{ s }}</p>
       </section>
@@ -458,6 +475,11 @@ const tipStyle = computed(() => {
 .tip-kind {
   margin-bottom: var(--space-1) !important;
   color: var(--bone-dim);
+  font-size: var(--t-xs);
+}
+.tip-note {
+  margin-bottom: var(--space-1) !important;
+  color: var(--warn);
   font-size: var(--t-xs);
 }
 .tip-jewel {

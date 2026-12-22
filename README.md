@@ -11,6 +11,7 @@ Phase 0 (foundation) is done:
 - Finds the game window and lays a click-through overlay exactly over the game picture
 - Hotkeys that are active only while the game is the active window
 - Tray icon, settings (league, small-price currency, hotkeys, start in tray, updates)
+- Layout adapts from a 520 px wide window to wide screens
 - Automatic updates from GitHub Releases
 - Exchange prices for 14 poe.ninja categories, cached on disk and refreshed hourly
 - Price lookup page and the price tag used by every overlay
@@ -18,6 +19,7 @@ Phase 0 (foundation) is done:
 Phase 1A (price check) is in progress:
 
 - `Ctrl+D` over an item in game sends one Ctrl+C, reads the item text and opens the price check panel
+- "Open on trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
 - Stackable items show the poe.ninja exchange price straight away
@@ -44,8 +46,12 @@ Phase 2 (build compare) is in progress:
   after below
 - The Build page shows the build like Path of Building does: worn gear on a character figure with each
   item's properties and mods, jewels in the tree, skill gems and supports, and PoB's full stat list.
-  Picking an item shows what the build would lose without it; "Try an item" compares a pasted item;
+  Picking an item shows what it gives the build (without / with, in plain grey); "Try an item"
+  compares an item copied in game (Ctrl+C or Ctrl+Alt+C, one button) or pasted, exactly as copied;
   saving the build again in PoB lists every stat that moved since the last save
+- Passive tree tab: PoB's own tree data drawn with the build's passives lit (weapon set I / II in
+  their own colours), jewels in their sockets, search, zoom and pan, and lists of keystones,
+  ascendancy passives, jewel sockets and notables
 - Item pictures come from the community wiki (poe2wiki.net): one lookup per build, each picture
   downloaded once and kept in the app's data folder. Items the wiki has no picture for show a drawn
   slot icon
