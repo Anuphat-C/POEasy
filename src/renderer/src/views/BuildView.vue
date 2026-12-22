@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { artKey, passiveArtKey } from '@shared/itemArtNames'
 import {
   type BuildCompareResult,
   type BuildDetails,
@@ -141,8 +142,14 @@ onMounted(() => void loadDetails())
 watch(() => `${b.value.loadedAt}|${b.value.status}`, () => void loadDetails())
 
 /* ------------------------------------------------------------ item art */
-/** Item pictures by name, from the community wiki (cached on disk by the app). */
+/**
+ * Pictures by name: gear and jewels, skill gems, and passives (by passiveArtKey). Saved ones show
+ * at once; the rest are asked for together, gear first, and each pops in as soon as it is saved.
+ * Everything is asked for when the build loads, so every tab has its pictures ready.
+ */
 const art = ref<Record<string, string>>({})
+/** Names asked for, in order; each new ask repeats the ones still missing (it replaces the last). */
+const wanted: string[] = []
 /** Uniques have their own picture; everything else looks like its base item. */
 function artNames(item: { title?: string; baseName?: string; name: string; rarity: string }): string[] {
   const unique = /unique|relic/i.test(item.rarity)
@@ -155,14 +162,39 @@ function artFor(item: { title?: string; baseName?: string; name: string; rarity:
   for (const n of artNames(item)) if (art.value[n]) return art.value[n]
   return null
 }
-async function loadArt(items: { title?: string; baseName?: string; name: string; rarity: string }[]): Promise<void> {
-  const names = items.flatMap(artNames).filter((n) => !(n in art.value))
-  if (!names.length) return
-  const found = await window.poeasy.build.art(names)
-  art.value = { ...art.value, ...found }
+async function askArt(names: string[]): Promise<void> {
+  const fresh = [...new Set(names)].filter((n) => !(n in art.value) && !wanted.includes(n))
+  if (!fresh.length) return
+  wanted.push(...fresh)
+  const saved = await window.poeasy.build.art(fresh, true)
+  if (Object.keys(saved).length) art.value = { ...art.value, ...saved }
+  const missing = wanted.filter((n) => !art.value[n])
+  if (missing.length) void window.poeasy.art.want(missing)
 }
+/** The tree's pictures, plus each socketed jewel's under its own name (a rare jewel's is its base's). */
+const treeArt = computed(() => {
+  const out: Record<string, string> = { ...art.value }
+  for (const j of details.value?.jewels ?? []) {
+    const pic = artFor(j.item)
+    for (const name of [j.item.title, j.item.name]) if (pic && name) out[name] ??= pic
+  }
+  return out
+})
+const offPicture = window.poeasy.art.onPicture((key, url) => {
+  const hits = wanted.filter((n) => !art.value[n] && artKey(n) === key)
+  if (hits.length) art.value = { ...art.value, ...Object.fromEntries(hits.map((n) => [n, url])) }
+})
+onBeforeUnmount(offPicture)
+const loadArt = (items: { title?: string; baseName?: string; name: string; rarity: string }[]): Promise<void> =>
+  askArt(items.flatMap(artNames))
 watch(details, (d) => {
-  if (d) void loadArt([...d.gear.map((g) => g.item), ...d.jewels.map((j) => j.item)])
+  if (!d) return
+  void askArt([
+    ...[...d.gear.map((g) => g.item), ...d.jewels.map((j) => j.item)].flatMap(artNames),
+    ...d.skills.flatMap((g) => g.gems.map((gem) => gem.name))
+  ])
+  // The tree is read now too, for its passive pictures.
+  void loadTree()
 })
 
 type Tab = 'gear' | 'skills' | 'tree' | 'stats' | 'try'
@@ -186,8 +218,10 @@ async function loadTree(): Promise<void> {
   treeError.value = ''
   try {
     const answer = await window.poeasy.build.tree()
-    if (answer.ok) tree.value = answer.result
-    else treeError.value = answer.error
+    if (answer.ok) {
+      tree.value = answer.result
+      void askArt((answer.result?.nodes ?? []).filter((n) => n.a && n.i).map((n) => passiveArtKey(n.n, n.i!)))
+    } else treeError.value = answer.error
   } finally {
     treeLoading.value = false
   }
@@ -527,6 +561,8 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
               <div class="gems">
                 <template v-for="(gem, k) in g.gems" :key="k">
                   <span v-if="!gem.support" class="gem active" :class="{ off: !gem.enabled }">
+                    <img v-if="art[gem.name]" :src="art[gem.name]" alt="" class="gem-art pop" />
+                    <span v-else class="gem-art none" aria-hidden="true" />
                     {{ gem.name }}
                     <span class="gem-level num" :title="`Level ${gem.level}${gem.quality ? `, ${gem.quality}% quality` : ''}`"
                       >{{ gem.level }}<template v-if="gem.quality"> <span class="gem-q">+{{ gem.quality }}%</span></template></span
@@ -534,6 +570,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                   </span>
                 </template>
                 <span v-for="(gem, k) in g.gems.filter((x) => x.support)" :key="'s' + k" class="gem support" :class="{ off: !gem.enabled }">
+                  <img v-if="art[gem.name]" :src="art[gem.name]" alt="" class="gem-art small pop" />
                   {{ gem.name }}<template v-if="gem.level && gem.level > 1"> <span class="gem-level num">{{ gem.level }}</span></template>
                 </span>
               </div>
@@ -545,7 +582,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
         <div v-if="tab === 'tree'" class="tree-view">
           <p v-if="treeError" class="error-text">{{ treeError }}</p>
           <p v-else-if="!tree" class="muted">Drawing the passive tree…</p>
-          <PassiveTree v-else :tree="tree" />
+          <PassiveTree v-else :tree="tree" :art="treeArt" />
         </div>
 
         <!-- Stats -->
@@ -1257,8 +1294,44 @@ h3 {
 .gems {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   gap: var(--space-1) var(--space-2);
+}
+.gem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Gem pictures from the wiki; an empty socket shape where it has none. */
+.gem-art {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.gem-art.none {
+  border: 1px dashed color-mix(in srgb, var(--r-gem) 40%, var(--stone-line));
+  border-radius: 50%;
+  transform: scale(0.7);
+}
+.gem-art.small {
+  width: 20px;
+  height: 20px;
+  margin-left: -4px;
+}
+.pop {
+  animation: pop-in 160ms ease-out;
+}
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: none;
+  }
 }
 .gem.active {
   margin-right: var(--space-2);

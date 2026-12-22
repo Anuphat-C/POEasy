@@ -58,9 +58,10 @@ Phase 2 (build compare) is in progress:
 - Passive tree tab: PoB's own tree data drawn with the build's passives lit (weapon set I / II in
   their own colours), jewels in their sockets, search, zoom and pan, and lists of keystones,
   ascendancy passives, jewel sockets and notables
-- Item pictures come from the community wiki (poe2wiki.net): one lookup per build, each picture
-  downloaded once and kept in the app's data folder. Items the wiki has no picture for show a drawn
-  slot icon
+- Pictures come from the community wiki (poe2wiki.net): gear and jewels, skill and support gems, and
+  the build's notables, keystones and ascendancy passives (on the tree and in its lists). All are
+  asked for as soon as the build loads, pop in one by one, and are kept in the app's data folder, so
+  they show at once (and offline) after that. Items the wiki has no picture for show a drawn icon
 - No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
   the player pastes a link
 

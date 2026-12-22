@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { cleanArtName, wikiName } from '@shared/itemArtNames'
+import { cleanArtName, passiveFileTitle, passiveName, wikiName } from '@shared/itemArtNames'
 import type { ArtDownloadState } from '@shared/types'
 
 export { cleanArtName, wikiName }
@@ -279,19 +279,20 @@ export class ItemArt extends EventEmitter {
    * The picture file the wiki's item table names for each item. Many bases share art, e.g.
    * Imperial Greathelm uses the Commander Greathelm picture.
    */
-  private async iconFiles(names: string[]): Promise<Map<string, string>> {
-    const list = names.map((n) => `"${n.replace(/"/g, '')}"`).join(',')
+  private async iconFiles(names: string[], table = 'items', field = 'inventory_icon'): Promise<Map<string, string>> {
+    const list = [...new Set(names)].map((n) => `"${n.replace(/"/g, '')}"`).join(',')
     const data = (await this.api({
       action: 'cargoquery',
-      tables: 'items',
-      fields: 'items.name,items.inventory_icon',
-      where: `items.name IN (${list})`,
+      tables: table,
+      fields: `${table}.name,${table}.${field}`,
+      where: `${table}.name IN (${list})`,
       limit: '500'
     })) as { cargoquery?: { title: Record<string, string> }[] }
     const files = new Map<string, string>()
     for (const row of data.cargoquery ?? []) {
       const name = row.title?.name && decodeEntities(row.title.name)
-      const icon = row.title?.['inventory icon'] && decodeEntities(row.title['inventory icon'])
+      const raw = row.title?.[field.replace(/_/g, ' ')]
+      const icon = raw && decodeEntities(raw)
       if (name && icon && !files.has(name)) files.set(name, icon)
     }
     return files
@@ -304,14 +305,22 @@ export class ItemArt extends EventEmitter {
     for (let i = 0; i < names.length; i += BATCH) {
       if (!wanted()) return
       const chunk = names.slice(i, i + BATCH)
-      const files = await this.iconFiles(chunk).catch((err) => {
+      // Items are looked up in the wiki's item table, passives in its passive table, by name.
+      const passives = chunk.filter((n) => passiveName(n))
+      const items = chunk.filter((n) => !passiveName(n))
+      const keep = (err: unknown): Map<string, string> => {
         if (err instanceof WikiBusyError) throw err
         return new Map<string, string>()
-      })
+      }
+      const files = items.length ? await this.iconFiles(items).catch(keep) : new Map<string, string>()
+      const passiveFiles = passives.length
+        ? await this.iconFiles(passives.map((n) => passiveName(n)!), 'passive_skills', 'icon').catch(keep)
+        : new Map<string, string>()
       // Which of our names each picture title stands for (several bases can share one).
       const byTitle = new Map<string, string[]>()
       for (const n of chunk) {
-        const t = files.get(n) ?? fileTitle(n)
+        const passive = passiveName(n)
+        const t = passive ? (passiveFiles.get(passive) ?? passiveFileTitle(n)!) : (files.get(n) ?? fileTitle(n))
         byTitle.set(t, [...(byTitle.get(t) ?? []), n])
       }
       const data = (await this.api({

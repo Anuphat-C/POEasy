@@ -2,6 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { passiveArtKey, passiveFileTitle, passiveName } from '../src/shared/itemArtNames'
 import { ItemArt, artUrl, cleanArtName, decodeEntities, wikiName } from '../src/main/build/itemArt'
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
@@ -76,7 +77,7 @@ describe('ItemArt', () => {
   it('keeps names to what a wiki title can hold', () => {
     expect(cleanArtName("  Kalandra's   Touch ")).toBe("Kalandra's Touch")
     expect(cleanArtName('a|b[c]')).toBe('abc')
-    expect(cleanArtName('x'.repeat(101))).toBeNull()
+    expect(cleanArtName('x'.repeat(201))).toBeNull()
   })
 })
 
@@ -172,6 +173,35 @@ describe('ItemArt background download', () => {
     const index = (art as unknown as { index: Record<string, unknown> }).index
     expect(index['Sapphire Ring']).toBeUndefined()
     expect(index['Grand Regalia']).toMatchObject({ file: null })
+  })
+
+  it('fetches passive pictures by their wiki file name, without the item table', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))
+    const asked: string[] = []
+    const fetcher = (async (input: string | URL) => {
+      const url = new URL(String(input))
+      if (url.searchParams.get('action') === 'cargoquery') {
+        asked.push('cargo')
+        return new Response(JSON.stringify({ cargoquery: [] }))
+      }
+      if (url.pathname === '/api.php') {
+        const titles = (url.searchParams.get('titles') ?? '').split('|')
+        asked.push(...titles)
+        return new Response(
+          JSON.stringify({
+            query: { pages: titles.map((t) => ({ title: t, imageinfo: [{ url: 'https://www.poe2wiki.net/images/p.png', size: 5 }] })) }
+          })
+        )
+      }
+      return new Response(PNG, { headers: { 'content-type': 'image/png' } })
+    }) as unknown as typeof fetch
+    const art = new ItemArt(dir, () => 'test', fetcher)
+    const got = await art.pictures([passiveArtKey('Blood Magic', 'KeystoneBloodMagic'), passiveArtKey('Gathering Winds', 'DeadEye/DeadeyeTailwind')])
+    expect(Object.keys(got)).toHaveLength(2)
+    // The passive table is asked by name; it knows neither here, so PoB's picture names are used.
+    expect(asked).toEqual(['cargo', 'File:KeystoneBloodMagic passive skill icon.png', 'File:DeadeyeTailwind (DeadEye) passive skill icon.png'])
+    expect(passiveName(passiveArtKey("Pale Sovereign's Demand", 'x'))).toBe("Pale Sovereign's Demand")
+    expect(passiveFileTitle('Sapphire Ring')).toBeNull()
   })
 
   it('serves only cached pictures when asked not to reach the wiki', async () => {

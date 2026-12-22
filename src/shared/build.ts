@@ -72,6 +72,8 @@ export interface TreeNode {
   asc?: true
   /** Jewel in this socket. */
   j?: string
+  /** The picture's name for notables, keystones and ascendancy passives; see passiveArtKey. */
+  i?: string
 }
 
 /** A link between two passives; links on an orbit have its radius and side and are drawn as arcs. */

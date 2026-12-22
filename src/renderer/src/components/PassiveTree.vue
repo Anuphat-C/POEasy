@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { BuildTree, TreeNode } from '@shared/build'
+import { passiveArtKey } from '@shared/itemArtNames'
 
 /**
  * The passive tree drawn from Path of Building's own tree data: every passive, the links
  * between them (arcs on an orbit, straight lines otherwise) and the build's passives lit.
  * Drag to move, wheel to zoom, point at a passive to read it.
  */
-const props = defineProps<{ tree: BuildTree }>()
+const props = defineProps<{
+  tree: BuildTree
+  /** Pictures by passiveArtKey (from the wiki), for the build's notables, keystones and ascendancy. */
+  art?: Record<string, string>
+}>()
 
 const RADIUS: Record<TreeNode['k'], number> = { n: 26, N: 40, K: 58, J: 40, C: 44, A: 44, M: 30 }
 const KIND: Record<TreeNode['k'], string> = {
@@ -67,6 +72,18 @@ const layers = computed(() => {
     nodes: Object.entries(nodes).map(([key, v]) => ({ key, d: v.join('') }))
   }
 })
+
+/* ------------------------------------------------------------ pictures */
+const pictureOf = (n: TreeNode): string | null => (n.i && props.art?.[passiveArtKey(n.n, n.i)]) || null
+/** Allocated passives with a picture, drawn inside their circle. */
+const pictured = computed(() =>
+  props.tree.nodes
+    .filter((n) => n.a && pictureOf(n))
+    .map((n) => {
+      const r = RADIUS[n.k] - 6
+      return { id: n.id, href: pictureOf(n)!, x: n.x - r, y: n.y - r, size: r * 2 }
+    })
+)
 
 /* ------------------------------------------------------------ view box */
 interface Box {
@@ -268,12 +285,27 @@ const tipStyle = computed(() => {
         <path class="link on" :d="layers.links.on" />
         <path class="link w1" :d="layers.links.w1" />
         <path class="link w2" :d="layers.links.w2" />
+        <defs>
+          <clipPath id="passive-round" clipPathUnits="objectBoundingBox"><circle cx="0.5" cy="0.5" r="0.5" /></clipPath>
+        </defs>
         <path v-for="l in layers.nodes" :key="l.key" class="node" :class="l.key.split('-')" :d="l.d" />
+        <image
+          v-for="p in pictured"
+          :key="p.id"
+          :href="p.href"
+          :x="p.x"
+          :y="p.y"
+          :width="p.size"
+          :height="p.size"
+          clip-path="url(#passive-round)"
+          class="pic"
+        />
         <path v-if="foundPath" class="found" :d="foundPath" />
         <path v-if="pinned" class="pin" :d="circle(pinned, 26)" />
         <path v-if="hover" class="hover" :d="circle(hover, 18)" />
       </svg>
       <div v-if="hover" class="tip" :style="tipStyle">
+        <img v-if="pictureOf(hover)" :src="pictureOf(hover)!" alt="" class="tip-pic" />
         <p class="tip-name" :class="hover.k">{{ hover.n }}</p>
         <p class="tip-kind">
           {{ KIND[hover.k] }}<template v-if="hover.asc"> · ascendancy</template>
@@ -301,6 +333,7 @@ const tipStyle = computed(() => {
         <p v-if="tree.ascendancy"><span class="num big">{{ tree.ascendancyUsed }}</span> {{ tree.ascendancy }}</p>
       </div>
       <section v-if="pinned && !hover" class="pinned">
+        <img v-if="pictureOf(pinned)" :src="pictureOf(pinned)!" alt="" class="tip-pic" />
         <p class="tip-name" :class="pinned.k">{{ pinned.n }}</p>
         <p class="tip-kind">{{ KIND[pinned.k] }}<template v-if="!pinned.a"> · not taken</template></p>
         <p v-if="unlinked.has(pinned.id)" class="tip-note">Allocated without a path to your tree</p>
@@ -309,20 +342,26 @@ const tipStyle = computed(() => {
       </section>
       <section v-if="keystones.length">
         <h3>Keystones</h3>
-        <button v-for="n in keystones" :key="n.id" class="item K" @click="focus(n)">{{ n.n }}</button>
+        <button v-for="n in keystones" :key="n.id" class="item K" @click="focus(n)">
+          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><span v-else class="item-pic none" />{{ n.n }}
+        </button>
       </section>
       <section v-if="ascendancy.length">
         <h3>Ascendancy</h3>
-        <button v-for="n in ascendancy" :key="n.id" class="item" @click="focus(n)">{{ n.n }}</button>
+        <button v-for="n in ascendancy" :key="n.id" class="item" @click="focus(n)">
+          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><span v-else class="item-pic none" />{{ n.n }}
+        </button>
       </section>
       <section v-if="sockets.length">
         <h3>Jewel sockets</h3>
-        <button v-for="n in sockets" :key="n.id" class="item" @click="focus(n)">{{ n.j ?? 'Empty socket' }}</button>
+        <button v-for="n in sockets" :key="n.id" class="item" @click="focus(n)">
+          <img v-if="n.j && art?.[n.j]" :src="art[n.j]" alt="" class="item-pic jewel" /><span v-else class="item-pic none" />{{ n.j ?? 'Empty socket' }}
+        </button>
       </section>
       <section v-if="notables.length">
         <h3>Notables ({{ notables.length }})</h3>
         <button v-for="n in notables" :key="n.id" class="item" :class="{ found: found.includes(n) }" @click="focus(n)">
-          {{ n.n }}
+          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><span v-else class="item-pic none" />{{ n.n }}
         </button>
       </section>
     </aside>
@@ -431,6 +470,9 @@ const tipStyle = computed(() => {
 .node.A {
   fill: #3a3326;
   stroke: var(--brass);
+}
+.pic {
+  pointer-events: none;
 }
 .found {
   fill: none;
@@ -556,6 +598,9 @@ const tipStyle = computed(() => {
   display: grid;
 }
 .item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding: 3px var(--space-2);
   border: 0;
   border-radius: var(--r-control);
@@ -570,6 +615,29 @@ const tipStyle = computed(() => {
 .item:focus-visible {
   box-shadow: var(--focus);
   outline: none;
+}
+.item-pic {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.item-pic.jewel {
+  border-radius: 0;
+  object-fit: contain;
+}
+.item-pic.none {
+  border: 1px solid var(--stone-line);
+  background: var(--stone-2);
+}
+.tip-pic {
+  float: left;
+  width: 40px;
+  height: 40px;
+  margin: 0 var(--space-2) var(--space-1) 0;
+  border-radius: 50%;
+  object-fit: cover;
 }
 .item.K {
   color: var(--brass-hi);
