@@ -58,6 +58,17 @@ Phase 2 (build compare) is in progress:
 - No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
   the player pastes a link
 
+Phase 3 (crafting) is in progress:
+
+- Craft page: pick an item class, base and item level; every prefix and suffix that can roll, by tier,
+  with item level, from Path of Building's data (Genesis Tree only mods are left out)
+- Use Transmutation, Augmentation, Regal, Alchemy, Exalted, Chaos (normal, Greater and Perfect, with
+  their minimum modifier levels), Annulment, Divine and Fracturing orbs, and the omens that change
+  them; history with undo and redo, and what it cost at poe.ninja prices
+- The mod list shows the chance of each mod for the currency you point at. Path of Exile 2 hides the
+  real roll weights, so chances are estimates (every tier equally likely) until measured weights are added
+- Not yet: cost to hit chosen mods, essences, desecration, Vaal Orb
+
 ## Develop
 
 Needs Node.js, Git and Rust (`rustup`, MSVC toolchain) for the two helper programs.

@@ -663,6 +663,45 @@ function handlers.summary()
 	return summary()
 end
 
+-- Crafting data: every visible base with its tags, and every prefix and suffix that ordinary
+-- currency can roll (weights as GGG ships them: 0 or 1 per tag, first matching tag wins).
+function handlers.craftdata()
+	local bases = { }
+	for id, base in pairs(data.itemBases) do
+		if not base.hidden and base.tags then
+			local tags = { }
+			for tag, on in pairs(base.tags) do
+				if on then tags[#tags + 1] = tag end
+			end
+			table.sort(tags)
+			bases[#bases + 1] = {
+				id = id, name = base.name, type = base.type, subType = base.subType,
+				tags = tags, level = base.req and base.req.level or 1,
+				implicits = base.implicitLines or { },
+			}
+		end
+	end
+	local mods = { }
+	for id, mod in pairs(data.itemMods.Item) do
+		if (mod.type == "Prefix" or mod.type == "Suffix") and mod.weightKey and mod.weightVal then
+			local rolls = false
+			for _, w in ipairs(mod.weightVal) do
+				if w > 0 then rolls = true break end
+			end
+			if rolls then
+				local lines = { }
+				for i = 1, #mod do lines[i] = mod[i] end
+				mods[#mods + 1] = {
+					id = id, type = mod.type, affix = mod.affix, lines = lines, level = mod.level or 1,
+					group = mod.group, statOrder = mod.statOrder or { },
+					weightKey = mod.weightKey, weightVal = mod.weightVal, tags = mod.modTags or { },
+				}
+			end
+		end
+	end
+	return { pobVersion = launch.versionNumber, bases = bases, mods = mods }
+end
+
 function handlers.tree()
 	if not loaded then error("no build loaded", 0) end
 	return passiveTree()

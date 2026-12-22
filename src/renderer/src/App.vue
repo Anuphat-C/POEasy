@@ -2,15 +2,17 @@
 import { ref } from 'vue'
 import { useAppState } from './useAppState'
 import BuildView from './views/BuildView.vue'
+import CraftView from './views/CraftView.vue'
 import OverviewView from './views/OverviewView.vue'
 import PricesView from './views/PricesView.vue'
 import SettingsView from './views/SettingsView.vue'
 
-type Page = 'overview' | 'prices' | 'build' | 'settings'
+type Page = 'overview' | 'prices' | 'build' | 'craft' | 'settings'
 const pages: { id: Page; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'prices', label: 'Prices' },
   { id: 'build', label: 'Build' },
+  { id: 'craft', label: 'Craft' },
   { id: 'settings', label: 'Settings' }
 ]
 const page = ref<Page>('overview')
@@ -51,6 +53,7 @@ const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
         <OverviewView v-if="page === 'overview'" :state="state" @go="page = $event" />
         <PricesView v-else-if="page === 'prices'" :state="state" />
         <BuildView v-else-if="page === 'build'" :state="state" />
+        <CraftView v-else-if="page === 'craft'" />
         <SettingsView v-else :state="state" :update="update" />
       </template>
     </main>

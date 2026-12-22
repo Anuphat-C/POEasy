@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, shell } from 'electron'
 import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
+import type { CraftData } from '@shared/craft'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
@@ -45,7 +46,8 @@ function start(): void {
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
   const itemArt = new ItemArt(join(dataDir, 'item-art'), userAgent)
-  const build = new BuildService(new PobClient(), join(dataDir, 'build'), app.getPath('documents'), (source) =>
+  const pob = new PobClient()
+  const build = new BuildService(pob, join(dataDir, 'build'), app.getPath('documents'), (source) =>
     config.update({ buildSource: source })
   )
   const priceCheck = new PriceCheckService(tradeData, prices, () => config.config.league, {
@@ -347,6 +349,30 @@ function start(): void {
   ipcMain.handle('poeasy:build-reload', () => build.reload())
   ipcMain.handle('poeasy:build-clear', () => build.clear())
   ipcMain.handle('poeasy:build-details', () => build.details())
+  // Crafting: PoB's bases and mods, read once from the engine (about 7 ms once it runs).
+  let craftData: Promise<CraftData> | null = null
+  ipcMain.handle('poeasy:craft-data', async () => {
+    try {
+      craftData ??= pob.request<CraftData>('craftdata', {}, 60_000).then((raw) => ({
+        pobVersion: raw.pobVersion ?? null,
+        bases: (raw.bases ?? []).map((b) => ({ ...b, tags: [...(b.tags ?? [])], implicits: [...(b.implicits ?? [])] })),
+        mods: (raw.mods ?? []).map((m) => ({ ...m, lines: [...(m.lines ?? [])], statOrder: [...(m.statOrder ?? [])], tags: [...(m.tags ?? [])] }))
+      }))
+      return { ok: true, result: await craftData }
+    } catch (err) {
+      craftData = null
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('poeasy:prices-by-name', (_e, names: unknown) => {
+    const out: Record<string, PriceEntry> = {}
+    if (Array.isArray(names))
+      for (const n of names.slice(0, 200)) {
+        const entry = typeof n === 'string' ? prices.get(n) : undefined
+        if (entry) out[n as string] = entry
+      }
+    return out
+  })
   ipcMain.handle('poeasy:build-paste', async () => {
     const text = await itemTextFromClipboard()
     return text ? text.slice(0, 20000) : null

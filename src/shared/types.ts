@@ -1,5 +1,6 @@
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, BuildTree, LocalBuildList } from './build'
 import type { AppConfig } from './config'
+import type { CraftData } from './craft'
 import type { CheckFilters, PriceCheckView } from './pricecheck'
 
 export interface Rect {
@@ -134,6 +135,10 @@ export interface PoeasyApi {
   listLeagues(): Promise<League[]>
   refreshPrices(): Promise<void>
   searchPrices(query: string, limit?: number): Promise<PriceEntry[]>
+  /** poe.ninja entries by exact name (currency icons and prices for the crafting bench). */
+  pricesByName(names: string[]): Promise<Record<string, PriceEntry>>
+  /** Path of Building's bases and mods for crafting. */
+  craftData(): Promise<EngineAnswer<CraftData>>
   runOverlayCheck(): Promise<void>
   checkForUpdates(): Promise<void>
   installUpdate(): Promise<void>

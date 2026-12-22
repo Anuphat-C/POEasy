@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { PobClient } from '../src/main/build/pobClient'
+import { type CraftData, craftableBases, makeBench } from '../src/shared/craft'
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildTree } from '../src/shared/build'
 
 const base = resolve('native/pob')
@@ -105,6 +106,18 @@ describe.skipIf(!ready)('build engine', () => {
     expect(off.rows.find((r) => r.stat === 'Life')).toMatchObject({ better: false })
     expect(off.rows.find((r) => r.stat === 'ColdResist')?.diff).toBe(-22)
     await expect(pob.request('remove', { slot: 'Ring 2' })).rejects.toThrow(/nothing is equipped/)
+  }, 120_000)
+
+  it('gives bases and mods for crafting', async () => {
+    const d = await pob.request<CraftData>('craftdata', {})
+    const ring = d.bases.find((b) => b.name === 'Sapphire Ring')!
+    expect(ring.type).toBe('Ring')
+    const bench = makeBench(d, ring)
+    expect(bench.pool.some((m) => m.group === 'IncreasedLife' && m.type === 'Prefix')).toBe(true)
+    expect(bench.pool.every((m) => m.tier >= 1 && m.tier <= m.tiers)).toBe(true)
+    // Genesis Tree only mods (spell damage on rings) do not roll from currency.
+    expect(bench.pool.some((m) => m.group === 'SpellDamage')).toBe(false)
+    expect(craftableBases(d).length).toBeGreaterThan(800)
   }, 120_000)
 
   it('gives the passive tree with positions and links', async () => {
