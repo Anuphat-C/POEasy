@@ -13,6 +13,20 @@ extraResources:
   # Screen reader for panel prices, built by `npm run build:ocr` (Rust).
   - from: native/ocr/target/release/poeasy-ocr.exe
     to: poeasy-ocr.exe
+  # Build compare: Path of Building (PoE2, MIT licence) run by poeasy-pob.exe without a window.
+  # `npm run build:pob` fetches the pinned PoB release and builds the exe. Pictures are left out.
+  - from: native/pob/target/release/poeasy-pob.exe
+    to: pob/poeasy-pob.exe
+  - from: native/pob/upstream/src
+    to: pob/src
+    filter: ['**/*', '!**/*.png', '!**/*.jpg', '!**/*.zst', '!**/*.dds', '!Export/**']
+  - from: native/pob/upstream/runtime
+    to: pob/runtime
+    filter: ['lua/**', 'lua51.dll', 'lua-utf8.dll', 'vcruntime140.dll']
+  - from: native/pob/upstream/manifest.xml
+    to: pob/manifest.xml
+  - from: native/pob/upstream/LICENSE.md
+    to: pob/LICENSE.md
 asarUnpack:
   - node_modules/koffi/**
 win:

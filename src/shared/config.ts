@@ -1,3 +1,5 @@
+import type { BuildSource } from './build'
+
 export interface HotkeyConfig {
   /** Copies the hovered item and opens the price check. */
   priceCheck: string
@@ -18,6 +20,8 @@ export interface AppConfig {
   autoUpdate: boolean
   /** Read vendor and reward panels on screen and pin prices next to the items. */
   panelPrices: boolean
+  /** The build items are compared against, or null when none is chosen. */
+  buildSource: BuildSource | null
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -30,7 +34,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   smallCurrency: 'exalted',
   startMinimized: false,
   autoUpdate: true,
-  panelPrices: true
+  panelPrices: true,
+  buildSource: null
 }
 
 /** Fills in anything missing or malformed in a stored config with the defaults. */
@@ -49,6 +54,21 @@ export function mergeConfig(stored: unknown): AppConfig {
     smallCurrency: s.smallCurrency === 'chaos' ? 'chaos' : 'exalted',
     startMinimized: s.startMinimized === true,
     autoUpdate: s.autoUpdate !== false,
-    panelPrices: s.panelPrices !== false
+    panelPrices: s.panelPrices !== false,
+    buildSource: mergeBuildSource(s.buildSource)
+  }
+}
+
+function mergeBuildSource(v: unknown): BuildSource | null {
+  if (!v || typeof v !== 'object') return null
+  const b = v as Partial<BuildSource>
+  if (b.kind !== 'file' && b.kind !== 'code') return null
+  if (typeof b.name !== 'string') return null
+  if (b.kind === 'file' && typeof b.path !== 'string') return null
+  return {
+    kind: b.kind,
+    name: b.name,
+    ...(typeof b.path === 'string' ? { path: b.path } : {}),
+    ...(typeof b.link === 'string' ? { link: b.link } : {})
   }
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { type BuildSlotCompare, formatRowDiff, impactChips } from '@shared/build'
 import { timeAgo } from '@shared/format'
 import type { CheckFilters, PriceCheckView } from '@shared/pricecheck'
 import type { AppState } from '@shared/types'
@@ -102,6 +103,41 @@ watch(
   }
 )
 
+// ----- build impact -----
+const compare = computed(() => view.value?.compare ?? null)
+const slotChoice = ref<string | null>(null)
+watch(
+  () => compare.value?.result,
+  () => (slotChoice.value = null)
+)
+/** Score used to pick the slot shown first: damage change, then effective HP. */
+function slotScore(slot: BuildSlotCompare): number {
+  const stat = compare.value?.dpsStat ?? 'CombinedDPS'
+  const dps = slot.rows.find((r) => r.group === 'player' && r.stat === stat) ?? slot.rows.find((r) => r.stat === 'TotalDPS')
+  const ehp = slot.rows.find((r) => r.stat === 'TotalEHP')
+  const pct = (r?: { diff: number; before: number }): number => (r && r.before ? r.diff / Math.abs(r.before) : 0)
+  return pct(dps) * 2 + pct(ehp)
+}
+const slots = computed(() => compare.value?.result?.slots ?? [])
+const activeSlot = computed<BuildSlotCompare | null>(() => {
+  if (!slots.value.length) return null
+  return (
+    slots.value.find((sl) => sl.slot === slotChoice.value) ??
+    [...slots.value].sort((a, b) => slotScore(b) - slotScore(a))[0]
+  )
+})
+const chips = computed(() => (activeSlot.value ? impactChips(activeSlot.value.rows, compare.value?.dpsStat ?? null) : []))
+const impactTitle = computed(() => {
+  const name = compare.value?.buildName ?? 'your build'
+  const sl = activeSlot.value
+  if (sl?.toggle) return `In ${name}, switched on`
+  return sl && slots.value.length === 1 ? `In ${name}, as ${sl.label}` : `In ${name}`
+})
+const replacingName = computed(() => {
+  const r = activeSlot.value?.replacing
+  return r ? (r.title ?? r.name) : null
+})
+
 const kindLabel: Record<string, string> = {
   implicit: 'implicit',
   rune: 'rune',
@@ -166,6 +202,56 @@ const kindLabel: Record<string, string> = {
       <p v-if="view.error" class="error-text">
         {{ retry ? `The trade site limits searches. Try again in ${retry} s.` : view.error }}
       </p>
+    </section>
+
+    <section v-if="compare" class="impact" aria-live="polite">
+      <template v-if="compare.status === 'no-build'">
+        <p class="note">Choose your build in POEasy (Build page) to see what this item would change.</p>
+      </template>
+      <template v-else>
+        <div class="impact-head">
+          <p class="label">{{ impactTitle }}</p>
+          <div v-if="slots.length > 1" class="seg slots" role="tablist" aria-label="Slot">
+            <button
+              v-for="sl in slots"
+              :key="sl.slot"
+              role="tab"
+              :aria-selected="activeSlot?.slot === sl.slot"
+              :class="{ on: activeSlot?.slot === sl.slot }"
+              @click="slotChoice = sl.slot"
+            >
+              {{ sl.label }}
+            </button>
+          </div>
+        </div>
+        <template v-if="compare.status === 'loading'">
+          <div class="skeleton thin" />
+        </template>
+        <p v-else-if="compare.status === 'error'" class="error-text">{{ compare.error }}</p>
+        <template v-else-if="compare.result">
+          <p v-if="!slots.length" class="note">This item has no slot it can go in for this build.</p>
+          <template v-else-if="activeSlot">
+            <p v-if="replacingName" class="note">Replacing {{ replacingName }}</p>
+            <ul v-if="chips.length" class="chips">
+              <li v-for="c in chips" :key="c.key" :class="c.better ? 'up' : 'down'">
+                <span class="chip-value num">{{ c.text }}</span>
+                <span class="chip-label">{{ c.label }}</span>
+              </li>
+            </ul>
+            <p v-else-if="!activeSlot.rows.length" class="note">No change to this build's numbers.</p>
+            <details v-if="activeSlot.rows.length" class="all-changes">
+              <summary>All changes ({{ activeSlot.rows.length }})</summary>
+              <ul>
+                <li v-for="r in activeSlot.rows" :key="r.group + r.stat + r.label" :class="r.better ? 'up' : 'down'">
+                  <span class="num">{{ formatRowDiff(r) }}</span>
+                  <span>{{ r.group === 'minion' ? `Minion ${r.label}` : r.label }}</span>
+                  <span v-if="r.percent !== undefined" class="num pct">{{ r.percent > 0 ? '+' : '' }}{{ r.percent.toFixed(1) }}%</span>
+                </li>
+              </ul>
+            </details>
+          </template>
+        </template>
+      </template>
     </section>
 
     <section class="filters">
@@ -370,6 +456,87 @@ body {
   to {
     background-position: -200% 0;
   }
+}
+.impact {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--stone-line);
+  background: var(--stone-1);
+}
+.impact p {
+  margin: 0;
+}
+.impact-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.slots button {
+  height: 24px;
+  font-size: var(--t-xs);
+}
+.skeleton.thin {
+  width: 100%;
+  height: 26px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chips li {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 8px;
+  border-left: 3px solid var(--tone);
+  background: var(--stone-0);
+}
+.up {
+  --tone: var(--ok);
+}
+.down {
+  --tone: var(--bad);
+}
+.chip-value {
+  font-weight: 700;
+  color: var(--tone);
+}
+.chip-label {
+  font-size: var(--t-xs);
+  color: var(--bone-dim);
+}
+.all-changes {
+  font-size: var(--t-xs);
+}
+.all-changes summary {
+  color: var(--bone-dim);
+  cursor: pointer;
+}
+.all-changes ul {
+  display: grid;
+  gap: 1px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.all-changes li {
+  display: grid;
+  grid-template-columns: 76px 1fr auto;
+  gap: var(--space-2);
+}
+.all-changes li .num:first-child {
+  text-align: right;
+  font-weight: 600;
+  color: var(--tone);
+}
+.pct {
+  color: var(--bone-dim);
 }
 .filters {
   display: grid;

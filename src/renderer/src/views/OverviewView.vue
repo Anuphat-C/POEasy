@@ -4,7 +4,7 @@ import { timeAgo } from '@shared/format'
 import type { AppState } from '@shared/types'
 
 const props = defineProps<{ state: AppState }>()
-defineEmits<{ go: [page: 'prices' | 'settings'] }>()
+defineEmits<{ go: [page: 'prices' | 'build' | 'settings'] }>()
 
 // Re-render "x min ago" once a minute.
 const now = ref(Date.now())
@@ -53,6 +53,21 @@ const panelLine = computed(() => {
   }
 })
 const panelBroken = computed(() => ['error', 'unavailable'].includes(props.state.panel.status))
+
+const buildLine = computed(() => {
+  const b = props.state.build
+  switch (b.status) {
+    case 'none':
+      return { text: 'No build chosen. Pick one to see how items change your damage and defences.', link: 'Choose a build', bad: false }
+    case 'starting':
+    case 'loading':
+      return { text: `Opening ${b.source?.name ?? 'your build'} in Path of Building…`, link: 'Build', bad: false }
+    case 'ready':
+      return { text: `Comparing items against ${b.source?.name}.`, link: 'Build', bad: false }
+    default:
+      return { text: `Build compare is not working: ${b.message ?? 'unknown error'}`, link: 'Fix', bad: true }
+  }
+})
 
 const refreshing = computed(() => p.value.status === 'loading')
 const checkOverlay = (): Promise<void> => window.poeasy.runOverlayCheck()
@@ -123,6 +138,10 @@ async function checkClipboard(): Promise<void> {
         <button class="btn" @click="checkClipboard">Price check copied item</button>
       </div>
       <p v-if="clipboardNote" class="muted">{{ clipboardNote }}</p>
+      <p :class="buildLine.bad ? 'error-text' : 'muted'">
+        {{ buildLine.text }}
+        <a href="#" class="link" @click.prevent="$emit('go', 'build')">{{ buildLine.link }}</a>
+      </p>
     </section>
   </div>
 </template>
@@ -247,10 +266,6 @@ async function checkClipboard(): Promise<void> {
 .keys kbd {
   min-width: 96px;
   text-align: center;
-}
-.link {
-  color: var(--brass-hi);
-  text-underline-offset: 3px;
 }
 .key-actions {
   display: flex;

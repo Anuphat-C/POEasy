@@ -1,3 +1,4 @@
+import type { BuildState, LocalBuildList } from './build'
 import type { AppConfig } from './config'
 import type { CheckFilters, PriceCheckView } from './pricecheck'
 
@@ -92,6 +93,7 @@ export interface AppState {
   hotkeys: HotkeyStatus
   update: UpdateState
   panel: PanelScanState
+  build: BuildState
 }
 
 export interface League {
@@ -140,6 +142,14 @@ export interface PoeasyApi {
     close(): Promise<void>
     openTrade(url: string): Promise<void>
     onView(cb: (view: PriceCheckView) => void): () => void
+  }
+  build: {
+    listLocal(): Promise<LocalBuildList>
+    /** Each returns an error message, or null when the build opened. */
+    useFile(path: string): Promise<string | null>
+    useCode(text: string): Promise<string | null>
+    reload(): Promise<void>
+    clear(): Promise<void>
   }
   onState(cb: (state: AppState) => void): () => void
   onOverlayScene(cb: (scene: OverlayScene) => void): () => void

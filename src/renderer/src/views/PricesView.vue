@@ -34,8 +34,7 @@ const change = (v: number | null): string => (v === null ? '' : `${v > 0 ? '+' :
     <div class="head">
       <h1>Prices</h1>
       <p class="muted">
-        Exchange prices for {{ state.prices.league }} from poe.ninja. Uniques and rares come with price checking in
-        the next build.
+        Exchange prices for {{ state.prices.league }} from poe.ninja. For gear, use the price check key in game.
       </p>
       <input
         v-model="query"

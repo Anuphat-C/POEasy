@@ -1,9 +1,12 @@
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, screen, shell } from 'electron'
+import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
+import { BuildService } from './build/buildService'
+import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
 import { Hotkeys } from './hotkeys'
@@ -39,7 +42,17 @@ function start(): void {
   const prices = new PriceService(join(dataDir, 'price-cache'))
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
-  const priceCheck = new PriceCheckService(tradeData, prices, () => config.config.league)
+  const build = new BuildService(new PobClient(), join(dataDir, 'build'), app.getPath('documents'), (source) =>
+    config.update({ buildSource: source })
+  )
+  const priceCheck = new PriceCheckService(tradeData, prices, () => config.config.league, {
+    current: () => {
+      const s = build.state
+      if (!s.source || s.status === 'none' || (s.status === 'error' && !s.summary)) return null
+      return { name: s.source.name, dpsStat: dpsStatFor(s.summary?.stats) }
+    },
+    compare: (text) => build.compare(text)
+  })
   const ocr = new OcrClient()
   let catalog: Catalog | null = null
   let catalogFor: number | null = null
@@ -90,7 +103,8 @@ function start(): void {
     prices: prices.state,
     hotkeys: hotkeys.state,
     update: updater.state,
-    panel: scanner.state
+    panel: scanner.state,
+    build: build.state
   })
 
   function broadcast(): void {
@@ -280,6 +294,7 @@ function start(): void {
     broadcast()
   })
   prices.on('change', () => broadcast())
+  build.on('change', () => broadcast())
   updater.on('change', () => {
     buildTrayMenu()
     broadcast()
@@ -313,6 +328,16 @@ function start(): void {
       void shell.openExternal(url)
     }
   })
+  ipcMain.handle('poeasy:build-list', () => build.listLocal())
+  ipcMain.handle('poeasy:build-use-file', async (_e, path: string) => {
+    // Only files from PoB's own build list can be opened from the window.
+    const list = await build.listLocal()
+    if (!list.builds.some((b) => b.path === path)) return 'That build is no longer in Path of Building\'s build folder.'
+    return build.useFile(path)
+  })
+  ipcMain.handle('poeasy:build-use-code', (_e, text: string) => build.useCode(String(text ?? '').slice(0, 2_000_000)))
+  ipcMain.handle('poeasy:build-reload', () => build.reload())
+  ipcMain.handle('poeasy:build-clear', () => build.clear())
   ipcMain.handle('poeasy:update-check', () => updater.check())
   ipcMain.handle('poeasy:update-install', () => updater.install())
   overlay.webContents.on('did-finish-load', () => overlay.webContents.send('poeasy:overlay-scene', scene))
@@ -325,6 +350,7 @@ function start(): void {
     prices.dispose()
     scanner.dispose()
     ocr.dispose()
+    build.dispose()
     updater.dispose()
   })
   // Keep running in the tray when every window is closed.
@@ -332,6 +358,7 @@ function start(): void {
 
   game.start()
   syncScanner()
+  void build.restore(config.config.buildSource)
   updater.setEnabled(config.config.autoUpdate)
   void prices.setLeague(config.config.league)
   void listLeagues()

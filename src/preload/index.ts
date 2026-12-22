@@ -25,6 +25,13 @@ const api: PoeasyApi = {
     openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),
     onView: (cb) => listen<PriceCheckView>('poeasy:pc-view', cb)
   },
+  build: {
+    listLocal: () => ipcRenderer.invoke('poeasy:build-list'),
+    useFile: (path) => ipcRenderer.invoke('poeasy:build-use-file', path),
+    useCode: (text) => ipcRenderer.invoke('poeasy:build-use-code', text),
+    reload: () => ipcRenderer.invoke('poeasy:build-reload'),
+    clear: () => ipcRenderer.invoke('poeasy:build-clear')
+  },
   onState: (cb) => listen<AppState>('poeasy:state', cb),
   onOverlayScene: (cb) => listen<OverlayScene>('poeasy:overlay-scene', cb)
 }

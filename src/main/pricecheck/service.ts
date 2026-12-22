@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events'
+import type { BuildCompareResult, BuildCompareView } from '@shared/build'
 import type { ParsedItem } from '@shared/item'
 import type { CheckFilters, PriceCheckView, StatFilter } from '@shared/pricecheck'
 import type { PriceService } from '../prices/priceService'
@@ -20,7 +21,15 @@ const EMPTY: PriceCheckView = {
   result: null,
   error: null,
   retryInSeconds: null,
-  league: ''
+  league: '',
+  compare: null
+}
+
+/** The player's build, as the price check needs it. */
+export interface BuildCompareHook {
+  /** Build name and the damage stat it is judged by, or null when no build is open. */
+  current(): { name: string; dpsStat: string } | null
+  compare(itemText: string): Promise<BuildCompareResult | null>
 }
 
 /** Lower bound a player would search with: about 10% under the roll, rounded sensibly. */
@@ -40,11 +49,13 @@ function enabledByDefault(item: ParsedItem, kind: StatFilter['kind']): boolean {
 export class PriceCheckService extends EventEmitter {
   private current: PriceCheckView = { ...EMPTY }
   private run = 0
+  private openRun = 0
 
   constructor(
     private readonly trade: TradeData,
     private readonly prices: PriceService,
-    private readonly league: () => string
+    private readonly league: () => string,
+    private readonly build?: BuildCompareHook
   ) {
     super()
   }
@@ -58,6 +69,7 @@ export class PriceCheckService extends EventEmitter {
     const item = parseItemText(text)
     if (!item) return false
     const run = ++this.run
+    const openRun = ++this.openRun
 
     let baseTypes: string[] = []
     let stats: Awaited<ReturnType<TradeData['ready']>>['stats'] | null = null
@@ -114,7 +126,8 @@ export class PriceCheckService extends EventEmitter {
         ? { divine: ninjaEntry.divine, exalted: ninjaEntry.exalted, chaos: ninjaEntry.chaos }
         : null,
       error: loadError,
-      league: this.league()
+      league: this.league(),
+      compare: isEquipment(category) ? this.startCompare(text, openRun) : null
     })
 
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
@@ -145,6 +158,32 @@ export class PriceCheckService extends EventEmitter {
         retryInSeconds: limited ? err.retryInSeconds : null
       })
     }
+  }
+
+  /** Asks the build engine in the background; the panel shows the price first. */
+  private startCompare(text: string, openRun: number): BuildCompareView {
+    const build = this.build?.current() ?? null
+    if (!this.build || !build) {
+      return { status: 'no-build', buildName: null, result: null, error: null, dpsStat: null }
+    }
+    const base: BuildCompareView = { status: 'loading', buildName: build.name, result: null, error: null, dpsStat: build.dpsStat }
+    void this.build
+      .compare(text)
+      .then((result): BuildCompareView =>
+        result ? { ...base, status: 'done', result } : { ...base, status: 'no-build', buildName: null }
+      )
+      .catch((err): BuildCompareView => ({
+        ...base,
+        status: 'error',
+        error: err instanceof Error ? err.message : String(err)
+      }))
+      .then((compare) => {
+        if (openRun !== this.openRun) return
+        // Keep any newer build info the hook reports (e.g. the build finished loading meanwhile).
+        const now = this.build?.current()
+        this.set({ ...this.current, compare: { ...compare, dpsStat: now?.dpsStat ?? compare.dpsStat } })
+      })
+    return base
   }
 
   private set(view: PriceCheckView): void {

@@ -1,0 +1,5 @@
+# Read only when cargo runs inside native/pob (npm run build:pob does: cd native/pob && cargo build).
+# mlua links to lua51 (PoB's LuaJIT); build.rs makes the import library.
+[env]
+LUA_LIB_NAME = "lua51"
+LUA_LINK = "dylib"

@@ -165,6 +165,10 @@ h1 {
 h2 {
   font-size: var(--t-lg);
 }
+.link {
+  color: var(--brass-hi);
+  text-underline-offset: 3px;
+}
 .muted {
   color: var(--bone-dim);
 }

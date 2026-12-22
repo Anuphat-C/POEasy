@@ -1,0 +1,73 @@
+// Runs the real build engine (poeasy-pob.exe + Path of Building). Skipped until
+// `npm run build:pob` has fetched PoB and built the exe.
+import { existsSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import { PobClient } from '../src/main/build/pobClient'
+import type { BuildCompareResult } from '../src/shared/build'
+
+const base = resolve('native/pob')
+const paths = {
+  exe: join(base, 'target', 'release', 'poeasy-pob.exe'),
+  root: join(base, 'upstream'),
+  userDir: mkdtempSync(join(tmpdir(), 'poeasy-pob-'))
+}
+const ready = existsSync(paths.exe) && existsSync(join(paths.root, 'src', 'Launch.lua'))
+
+/** A level 60 character with no tree and nothing equipped. */
+const BLANK = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build level="60" className="Warrior" ascendClassName="None" mainSocketGroup="1" viewMode="ITEMS"></Build>
+</PathOfBuilding2>`
+
+const RING = `Item Class: Rings
+Rarity: Rare
+Gale Coil
+Sapphire Ring
+--------
+Requires: Level 33
+--------
+Item Level: 45
+--------
++22% to Cold Resistance (implicit)
+--------
++69 to maximum Life
+9% increased Cast Speed
++13 to Intelligence
+`
+
+describe.skipIf(!ready)('build engine', () => {
+  const pob = new PobClient(paths)
+  afterAll(() => pob.dispose())
+
+  it('starts and loads a build', async () => {
+    const ping = await pob.request<{ pobVersion: string }>('ping', {}, 90_000)
+    expect(ping.pobVersion).toMatch(/^\d+\.\d+/)
+    const summary = await pob.request<{ className: string; level: number; stats: Record<string, number> }>(
+      'load',
+      { xml: BLANK, name: 'Blank' },
+      90_000
+    )
+    // Class comes from the passive tree, which this blank build does not have.
+    expect(summary.className).toBeTruthy()
+    expect(summary.level).toBe(60)
+    expect(summary.stats.Life).toBeGreaterThan(0)
+  }, 120_000)
+
+  it('compares a copied ring in both ring slots', async () => {
+    const result = await pob.request<BuildCompareResult>('compare', { item: RING })
+    expect(result.item.baseName).toBe('Sapphire Ring')
+    expect(result.slots.map((s) => s.slot)).toEqual(['Ring 1', 'Ring 2'])
+    const rows = result.slots[0].rows
+    expect(rows.find((r) => r.stat === 'Life')).toMatchObject({ better: true })
+    expect(rows.find((r) => r.stat === 'ColdResist')?.diff).toBe(22)
+    expect(rows.find((r) => r.stat === 'Int')?.diff).toBe(13)
+  }, 30_000)
+
+  it('explains an item it cannot read', async () => {
+    await expect(pob.request('compare', { item: 'Item Class: Rings\nRarity: Rare\nOdd\nMade Up Ring\n' })).rejects.toThrow(
+      /base type|could not read/
+    )
+  })
+})

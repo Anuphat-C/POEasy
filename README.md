@@ -33,18 +33,35 @@ Phase 1B (panel prices) is in progress:
   highlighted; unchanged pictures skip OCR, and reads slow down when nothing is found
 - Not yet: Ritual's icon-only reward grid (needs icon matching and real screenshots)
 
+Phase 2 (build compare) is in progress:
+
+- Pick a build on the Build page: from Path of Building (PoE2)'s own build folder on this PC
+  (followed, so saving in PoB updates POEasy), or by pasting a PoB code or a pobb.in / pastebin link
+- POEasy runs Path of Building's calculation code without a window (`native/pob`, a small Rust host
+  for PoB's own LuaJIT), so the numbers match PoB's "Equipping this item will give you" list
+- The price check panel shows what the item would change: DPS, effective HP, life / energy shield /
+  mana / spirit and resistances, per slot it fits (e.g. Ring 1 / Ring 2), with the full list below
+- No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
+  the player pastes a link
+
 ## Develop
 
-Needs Node.js and, for the screen reader, Rust (`rustup`, MSVC toolchain).
+Needs Node.js, Git and Rust (`rustup`, MSVC toolchain) for the two helper programs.
 
 ```powershell
 npm install
 npm run build:ocr
+npm run build:pob
 npm run dev
 ```
 
-Other scripts: `npm run typecheck`, `npm test`, `npm run build`, `npm run dist` (Windows installer,
-builds the screen reader first).
+`npm run build:pob` downloads the Path of Building (PoE2) release named in `native/pob/POB_VERSION`
+into `native/pob/upstream` (not committed) and builds `poeasy-pob.exe`, which links to PoB's own
+`lua51.dll` (PoB's LuaJIT adds syntax such as `+=` that stock LuaJIT cannot read). To move to a newer
+PoB, change `POB_VERSION` and run it again.
+
+Other scripts: `npm run typecheck`, `npm test` (the engine tests run once `build:pob` has been run),
+`npm run build`, `npm run dist` (Windows installer, builds both helper programs first).
 
 The game must run in **Windowed Fullscreen** for overlays to show. To try the overlay without the
 game, point POEasy at another window:
@@ -95,8 +112,13 @@ The installer is not code-signed yet, so Windows SmartScreen warns on first inst
 | `src/main/pricecheck/` | Copy item, parse item text, match trade stats, search the trade site |
 | `src/main/scan/` | Panel prices: screen reader client, OCR line matching, scan loop |
 | `native/ocr/` | `poeasy-ocr.exe`: screen copy (GDI) + Windows OCR, JSON lines over stdin/stdout |
+| `src/main/build/` | Build compare: build codes and links, PoB's build folder, engine client, build state |
+| `native/pob/` | `poeasy-pob.exe` + `bridge.lua`: runs Path of Building (MIT) headless, JSON lines over stdin/stdout |
 | `tools/mock-game/` | A stand-in game window with a vendor panel, for testing panel prices |
 | `src/renderer/src/` | Vue UI: main window views, overlay, `PriceTag` component |
 | `src/shared/` | Types, config defaults and price formatting shared by both sides |
+
+Build compare uses [Path of Building Community (PoE2)](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2),
+MIT licence; its licence ships with the installer in `resources/pob/LICENSE.md`.
 
 POEasy is not affiliated with or endorsed by Grinding Gear Games.

@@ -5,3 +5,5 @@ dist/
 .DS_Store
 *.tsbuildinfo
 native/ocr/target
+native/pob/target
+native/pob/upstream

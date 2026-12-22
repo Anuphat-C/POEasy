@@ -1,3 +1,4 @@
+import type { BuildCompareView } from './build'
 import type { ModKind, ParsedItem } from './item'
 
 /** One searchable line in the price check panel. */
@@ -65,4 +66,6 @@ export interface PriceCheckView {
   /** Seconds until the trade site accepts another search, when limited. */
   retryInSeconds: number | null
   league: string
+  /** What the item would change in the player's build; null for items that are not gear. */
+  compare: BuildCompareView | null
 }

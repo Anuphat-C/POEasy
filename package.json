@@ -12,8 +12,10 @@
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "test": "vitest run",
     "build:ocr": "cargo build --release --manifest-path native/ocr/Cargo.toml",
-    "dist": "npm run build:ocr && electron-vite build && electron-builder --win --publish never",
-    "release": "npm run build:ocr && electron-vite build && electron-builder --win --publish always"
+    "fetch:pob": "node scripts/fetch-pob.mjs",
+    "build:pob": "node scripts/fetch-pob.mjs && cd native/pob && cargo build --release",
+    "dist": "npm run build:ocr && npm run build:pob && electron-vite build && electron-builder --win --publish never",
+    "release": "npm run build:ocr && npm run build:pob && electron-vite build && electron-builder --win --publish always"
   },
   "dependencies": {
     "electron-updater": "^6.8.11",
