@@ -37,6 +37,56 @@ export interface BuildStatRow {
   percent?: number
 }
 
+/**
+ * Turns "what changes if this item is taken off" into "what this item gives": the same rows
+ * read the other way round, so an item's Life shows as +936 rather than −936.
+ */
+export function invertRows(rows: BuildStatRow[]): BuildStatRow[] {
+  return rows.map((r) => {
+    const diff = -r.diff
+    const out: BuildStatRow = { ...r, before: r.after, after: r.before, diff, better: !r.better }
+    if (r.percent !== undefined) {
+      if (r.after !== 0) out.percent = (diff / Math.abs(r.after)) * 100
+      else delete out.percent
+    }
+    return out
+  })
+}
+
+/** One passive: position in tree space, kind and stats. */
+export interface TreeNode {
+  id: number
+  x: number
+  y: number
+  /** n normal, N notable, K keystone, J jewel socket, C class start, A ascendancy start, M mastery */
+  k: 'n' | 'N' | 'K' | 'J' | 'C' | 'A' | 'M'
+  /** Name. */
+  n: string
+  /** Stat lines. */
+  s: string[]
+  /** 1 when the build has it. */
+  a?: 1
+  /** Weapon set (1 or 2) for passives tied to one weapon set. */
+  w?: number
+  /** Part of the build's ascendancy. */
+  asc?: true
+  /** Jewel in this socket. */
+  j?: string
+}
+
+/** A link between two passives; links on an orbit have its radius and side and are drawn as arcs. */
+export type TreeLink = [number, number, number?, number?]
+
+export interface BuildTree {
+  loadedAt: number
+  className: string | null
+  ascendancy: string | null
+  used: number
+  ascendancyUsed: number
+  nodes: TreeNode[]
+  links: TreeLink[]
+}
+
 export interface BuildSlotCompare {
   slot: string
   label: string

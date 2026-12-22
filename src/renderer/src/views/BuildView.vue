@@ -8,13 +8,16 @@ import {
   type BuildRemoveResult,
   type BuildSheetRow,
   type BuildSummary,
+  type BuildTree,
   type LocalBuild,
   dpsStatFor,
-  impactChips
+  impactChips,
+  invertRows
 } from '@shared/build'
 import { timeAgo } from '@shared/format'
 import type { AppState } from '@shared/types'
 import ItemCard from '../components/ItemCard.vue'
+import PassiveTree from '../components/PassiveTree.vue'
 import SlotGlyph, { type SlotKind } from '../components/SlotGlyph.vue'
 import StatChanges from '../components/StatChanges.vue'
 
@@ -162,14 +165,39 @@ watch(details, (d) => {
   if (d) void loadArt([...d.gear.map((g) => g.item), ...d.jewels.map((j) => j.item)])
 })
 
-type Tab = 'gear' | 'skills' | 'stats' | 'try'
+type Tab = 'gear' | 'skills' | 'tree' | 'stats' | 'try'
 const tab = ref<Tab>('gear')
 const tabs: { id: Tab; label: string }[] = [
   { id: 'gear', label: 'Gear' },
   { id: 'skills', label: 'Skills' },
+  { id: 'tree', label: 'Passive tree' },
   { id: 'stats', label: 'Stats' },
   { id: 'try', label: 'Try an item' }
 ]
+
+/* ------------------------------------------------------------- passive tree */
+const tree = ref<BuildTree | null>(null)
+const treeError = ref('')
+const treeLoading = ref(false)
+async function loadTree(): Promise<void> {
+  const loadedAt = props.state.build.loadedAt
+  if (!loadedAt || tree.value?.loadedAt === loadedAt || treeLoading.value) return
+  treeLoading.value = true
+  treeError.value = ''
+  try {
+    const answer = await window.poeasy.build.tree()
+    if (answer.ok) tree.value = answer.result
+    else treeError.value = answer.error
+  } finally {
+    treeLoading.value = false
+  }
+}
+watch(
+  () => [tab.value, props.state.build.loadedAt] as const,
+  ([t]) => {
+    if (t === 'tree') void loadTree()
+  }
+)
 
 /* ------------------------------------------------------------------- gear */
 const gearBySlot = computed(() => new Map((details.value?.gear ?? []).map((g) => [g.slot, g])))
@@ -252,7 +280,9 @@ watch(
   { immediate: true }
 )
 const removalIsToggle = computed(() => /^(Flask|Charm)/.test(selected.value ?? ''))
-const removalChips = computed(() => impactChips(removal.value?.result?.rows ?? [], dpsStat.value))
+/** What the selected item gives the build: the removal result read the other way round. */
+const gives = computed(() => invertRows(removal.value?.result?.rows ?? []))
+const givesChips = computed(() => impactChips(gives.value, dpsStat.value))
 
 const rarity = (r: string | undefined): string => {
   const x = (r ?? 'normal').toLowerCase()
@@ -288,6 +318,17 @@ const trying = ref(false)
 const tryError = ref('')
 const tryResult = ref<BuildCompareResult | null>(null)
 const trySlot = ref(0)
+/** Takes the item copied in game (Ctrl+C or Ctrl+Alt+C) from the clipboard and compares it. */
+async function pasteAndTry(): Promise<void> {
+  const text = await window.poeasy.build.pasteItem()
+  if (!text) {
+    tryError.value = 'The clipboard has no item. Point at an item in game, press Ctrl+C, then try again.'
+    return
+  }
+  tryText.value = text
+  await tryItem()
+}
+
 async function tryItem(): Promise<void> {
   if (!tryText.value.trim()) return
   trying.value = true
@@ -445,9 +486,11 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
           <div v-if="selectedItem" class="inspect">
             <ItemCard :item="selectedItem" :slot-label="selectedLabel" :image="artFor(selectedItem)" />
             <section class="without">
-              <h3>Without this item</h3>
+              <h3>What this item gives your build</h3>
               <p class="muted small">
-                {{ removalIsToggle ? 'What your build loses and gains if this is not in use.' : 'What your build loses and gains if this slot is empty.' }}
+                Your build with this {{ removalIsToggle ? 'in use' : 'item' }} compared with
+                {{ removalIsToggle ? 'not using it' : 'an empty slot' }}.
+                To compare a new item, use Try an item.
               </p>
               <p v-if="removing && !removal" class="muted">Working it out…</p>
               <p v-else-if="removal?.error" class="error-text">{{ removal.error }}</p>
@@ -458,12 +501,12 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                     : 'No change to the numbers Path of Building shows.' }}
                 </p>
                 <template v-else>
-                  <ul v-if="removalChips.length" class="chips">
-                    <li v-for="c in removalChips" :key="c.key" :class="c.better ? 'up' : 'down'">
+                  <ul v-if="givesChips.length" class="chips">
+                    <li v-for="c in givesChips" :key="c.key" class="plain">
                       <span class="num">{{ c.text }}</span> {{ c.label }}
                     </li>
                   </ul>
-                  <StatChanges :rows="removal.result.rows" />
+                  <StatChanges :rows="gives" before-label="Without" after-label="With" :tally="false" neutral />
                 </template>
               </template>
             </section>
@@ -498,6 +541,13 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
           </ul>
         </div>
 
+        <!-- Passive tree -->
+        <div v-if="tab === 'tree'" class="tree-view">
+          <p v-if="treeError" class="error-text">{{ treeError }}</p>
+          <p v-else-if="!tree" class="muted">Drawing the passive tree…</p>
+          <PassiveTree v-else :tree="tree" />
+        </div>
+
         <!-- Stats -->
         <div v-if="tab === 'stats' && details" class="stats-view">
           <aside class="stats-side">
@@ -527,8 +577,9 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
         <!-- Try an item -->
         <div v-if="tab === 'try'" class="try">
           <p class="muted">
-            Copy an item in game with <kbd>Ctrl</kbd>+<kbd>C</kbd> (or from the trade site) and paste it here to see
-            everything it would change. The price check key does the same in game.
+            Point at an item in game and press <kbd>Ctrl</kbd>+<kbd>C</kbd> (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd>
+            works too), then press Paste item from game. Text copied from the trade site works as well. The price
+            check key does the same in game.
           </p>
           <textarea
             v-model="tryText"
@@ -539,7 +590,8 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
             aria-label="Item text"
           />
           <div class="row">
-            <button class="btn btn-primary" :disabled="trying || !tryText.trim()" @click="tryItem">
+            <button class="btn btn-primary" :disabled="trying" @click="pasteAndTry">Paste item from game</button>
+            <button class="btn" :disabled="trying || !tryText.trim()" @click="tryItem">
               {{ trying ? 'Working it out…' : 'Compare with my gear' }}
             </button>
           </div>
@@ -895,6 +947,10 @@ h3 {
 .chips .down {
   background: color-mix(in srgb, var(--bad) 16%, transparent);
   color: var(--bad);
+}
+.chips .plain {
+  background: color-mix(in srgb, var(--bone-dim) 14%, transparent);
+  color: var(--bone);
 }
 .changed {
   display: grid;

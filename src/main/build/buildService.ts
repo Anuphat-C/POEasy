@@ -7,6 +7,9 @@ import {
   type BuildDetails,
   type BuildItemDetail,
   type BuildRemoveResult,
+  type BuildTree,
+  type TreeLink,
+  type TreeNode,
   type BuildSource,
   type BuildState,
   type BuildSummary,
@@ -92,6 +95,7 @@ export class BuildService extends EventEmitter {
   private run = 0
   private watched: { path: string; listener: StatsListener } | null = null
   private detailCache: BuildDetails | null = null
+  private treeCache: BuildTree | null = null
   private lastDetailSource: BuildSource | null = null
 
   constructor(
@@ -182,6 +186,7 @@ export class BuildService extends EventEmitter {
     this.xml = null
     this.engineHasBuild = false
     this.detailCache = null
+    this.treeCache = null
     this.lastDetailSource = null
     this.engine.dispose()
     this.remember(null)
@@ -209,6 +214,26 @@ export class BuildService extends EventEmitter {
   }
 
   /** What taking the item out of a slot would change. Null when no build is loaded. */
+  /** The passive tree with the build's passives marked; read once per loaded build. */
+  async tree(): Promise<BuildTree | null> {
+    const loadedAt = this.current.loadedAt
+    if (loadedAt === null) return null
+    if (this.treeCache?.loadedAt === loadedAt) return this.treeCache
+    if (!(await this.ensureEngine())) return null
+    const raw = await this.engine.request<Omit<BuildTree, 'loadedAt'>>('tree', {}, COMPARE_TIMEOUT_MS)
+    const tree: BuildTree = {
+      loadedAt,
+      className: raw.className ?? null,
+      ascendancy: raw.ascendancy ?? null,
+      used: raw.used ?? 0,
+      ascendancyUsed: raw.ascendancyUsed ?? 0,
+      nodes: asArray<TreeNode>(raw.nodes).map((n) => ({ ...n, s: asArray<string>(n.s) })),
+      links: asArray<TreeLink>(raw.links)
+    }
+    this.treeCache = tree
+    return tree
+  }
+
   async remove(slot: string): Promise<BuildRemoveResult | null> {
     if (!(await this.ensureEngine())) return null
     const raw = await this.engine.request<BuildRemoveResult>('remove', { slot }, COMPARE_TIMEOUT_MS)

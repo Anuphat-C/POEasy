@@ -347,6 +347,17 @@ function start(): void {
   ipcMain.handle('poeasy:build-reload', () => build.reload())
   ipcMain.handle('poeasy:build-clear', () => build.clear())
   ipcMain.handle('poeasy:build-details', () => build.details())
+  ipcMain.handle('poeasy:build-paste', async () => {
+    const text = await itemTextFromClipboard()
+    return text ? text.slice(0, 20000) : null
+  })
+  ipcMain.handle('poeasy:build-tree', async () => {
+    try {
+      return { ok: true, result: await build.tree() }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
   ipcMain.handle('poeasy:item-art', (_e, names: unknown) =>
     itemArt.pictures(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [])
   )

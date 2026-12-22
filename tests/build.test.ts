@@ -10,7 +10,7 @@ import {
   readBuildHeader
 } from '../src/main/build/buildCode'
 import { findBuildsFolder, listLocalBuilds } from '../src/main/build/localBuilds'
-import { type BuildSheetRow, type BuildStatRow, diffSheets, dpsStatFor, formatRowDiff, formatStatValue, impactChips } from '../src/shared/build'
+import { type BuildSheetRow, type BuildStatRow, diffSheets, dpsStatFor, formatRowDiff, formatStatValue, impactChips, invertRows } from '../src/shared/build'
 import { mergeConfig } from '../src/shared/config'
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -193,6 +193,19 @@ describe('formatStatValue', () => {
     expect(formatStatValue(4, '.1fm')).toBe('4.0m')
     expect(formatStatValue(-12, 'd%%', true)).toBe('−12%')
     expect(formatStatValue(1500.5, '1.f', true)).toBe('+1,501')
+  })
+})
+
+describe('invertRows', () => {
+  it('reads a removal as what the item gives', () => {
+    const removal: BuildStatRow = { group: 'player', stat: 'Life', label: 'Total Life', diff: -936, before: 4694, after: 3758, fmt: 'd', better: false, percent: -19.9 }
+    const [g] = invertRows([removal])
+    expect(g).toMatchObject({ before: 3758, after: 4694, diff: 936, better: true })
+    expect(g.percent).toBeCloseTo(24.9, 1)
+  })
+  it('drops the percent when the stat was zero without the item', () => {
+    const removal: BuildStatRow = { group: 'player', stat: 'EnergyShield', label: 'Energy Shield', diff: -519, before: 519, after: 0, fmt: 'd', better: false, percent: -100 }
+    expect(invertRows([removal])[0].percent).toBeUndefined()
   })
 })
 

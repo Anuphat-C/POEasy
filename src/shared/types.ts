@@ -1,4 +1,4 @@
-import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, LocalBuildList } from './build'
+import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, BuildTree, LocalBuildList } from './build'
 import type { AppConfig } from './config'
 import type { CheckFilters, PriceCheckView } from './pricecheck'
 
@@ -162,6 +162,10 @@ export interface PoeasyApi {
     tryItem(text: string): Promise<EngineAnswer<BuildCompareResult>>
     /** Item pictures (data: URLs) by item name; names with no picture are left out. */
     art(names: string[]): Promise<Record<string, string>>
+    /** The passive tree with the build's passives marked. */
+    tree(): Promise<EngineAnswer<BuildTree>>
+    /** Item text on the clipboard (copied in game with Ctrl+C), or null when there is none. */
+    pasteItem(): Promise<string | null>
   }
   onState(cb: (state: AppState) => void): () => void
   onOverlayScene(cb: (scene: OverlayScene) => void): () => void

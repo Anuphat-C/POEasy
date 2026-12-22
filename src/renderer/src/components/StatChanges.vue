@@ -6,7 +6,20 @@ import { type BuildStatRow, formatStatValue } from '@shared/build'
  * Every stat that moves, with its value before and after. Gains are green, losses red, judged
  * the way Path of Building judges them (a lower cost is a gain).
  */
-const props = defineProps<{ rows: BuildStatRow[]; compact?: boolean }>()
+const props = withDefaults(
+  defineProps<{
+    rows: BuildStatRow[]
+    compact?: boolean
+    /** Column names for the two values, e.g. "Without" / "With". */
+    beforeLabel?: string
+    afterLabel?: string
+    /** Hide the "N better / N worse" tally, for tables that only list what something adds. */
+    tally?: boolean
+    /** Plain grey rows, for what the worn gear gives; green and red are kept for comparisons. */
+    neutral?: boolean
+  }>(),
+  { beforeLabel: 'Before', afterLabel: 'After', tally: true }
+)
 
 const groups = computed(() => {
   const minion = props.rows.filter((r) => r.group === 'minion')
@@ -28,8 +41,8 @@ function change(r: BuildStatRow): string {
 </script>
 
 <template>
-  <div class="changes" :class="{ compact }">
-    <p class="tally">
+  <div class="changes" :class="{ compact, neutral }">
+    <p v-if="tally" class="tally">
       <span class="up">{{ gains }} better</span>
       <span class="down">{{ losses }} worse</span>
     </p>
@@ -38,8 +51,8 @@ function change(r: BuildStatRow): string {
       <thead>
         <tr>
           <th scope="col">Stat</th>
-          <th scope="col" class="n">Before</th>
-          <th scope="col" class="n">After</th>
+          <th scope="col" class="n">{{ beforeLabel }}</th>
+          <th scope="col" class="n">{{ afterLabel }}</th>
           <th scope="col" class="n">Change</th>
         </tr>
       </thead>
@@ -135,6 +148,12 @@ tr.up th::before {
 }
 tr.down th::before {
   background: var(--bad);
+}
+.neutral tr .diff {
+  color: var(--bone);
+}
+.neutral tr th::before {
+  background: var(--stone-line);
 }
 .compact table {
   font-size: var(--t-xs);

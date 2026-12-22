@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { PobClient } from '../src/main/build/pobClient'
-import type { BuildCompareResult, BuildDetails, BuildRemoveResult } from '../src/shared/build'
+import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildTree } from '../src/shared/build'
 
 const base = resolve('native/pob')
 const paths = {
@@ -105,5 +105,16 @@ describe.skipIf(!ready)('build engine', () => {
     expect(off.rows.find((r) => r.stat === 'Life')).toMatchObject({ better: false })
     expect(off.rows.find((r) => r.stat === 'ColdResist')?.diff).toBe(-22)
     await expect(pob.request('remove', { slot: 'Ring 2' })).rejects.toThrow(/nothing is equipped/)
+  }, 120_000)
+
+  it('gives the passive tree with positions and links', async () => {
+    await pob.request('load', { xml: WITH_RING, name: 'Ring' }, 90_000)
+    const t = await pob.request<Omit<BuildTree, 'loadedAt'>>('tree', {})
+    expect(t.nodes.length).toBeGreaterThan(3000)
+    expect(t.links.length).toBeGreaterThan(3000)
+    const ids = new Set(t.nodes.map((n) => n.id))
+    expect(t.links.every(([a, b]) => ids.has(a) && ids.has(b))).toBe(true)
+    expect(t.nodes.some((n) => n.k === 'K' && n.n && Number.isFinite(n.x))).toBe(true)
+    expect(t.links.some((l) => typeof l[2] === 'number')).toBe(true)
   }, 120_000)
 })

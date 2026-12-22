@@ -250,7 +250,7 @@ local function parseItem(text)
 	local ok, item = pcall(function() return new("Item"):Item(text) end)
 	if not ok then return nil, "Path of Building could not read this item: " .. tostring(item) end
 	if not item or not item.base then return nil, "Path of Building does not know this item's base type" end
-	pcall(function() build.itemsTab:CopyAnointsAndAugments(item, main.migrateAugments, false) end)
+	-- Compare the item exactly as copied: no runes or anoints carried over from the gear worn now.
 	return item
 end
 
@@ -530,6 +530,53 @@ local function passives()
 	return { used = used, ascendancy = ascUsed, keystones = keystones }
 end
 
+-- The passive tree as data for drawing: every node of the main tree and the build's own
+-- ascendancy, with its position, kind, stats and whether the build has it, plus the links.
+-- Links on an orbit carry the orbit radius and its side, so they can be drawn as arcs.
+local TREE_KIND = { Normal = "n", Notable = "N", Keystone = "K", Socket = "J", ClassStart = "C", AscendClassStart = "A", Mastery = "M" }
+local function passiveTree()
+	local spec = build.spec
+	if not spec then error("no passive tree in this build", 0) end
+	local tree = spec.tree
+	local asc = spec.curAscendClassBaseName
+	local function shown(node)
+		return node and node.x and node.type ~= "OnlyImage" and (not node.ascendancyName or node.ascendancyName == asc)
+	end
+	local nodes, links = { }, { }
+	for id, node in pairs(spec.nodes) do
+		if shown(node) then
+			local entry = {
+				id = id, x = math.floor(node.x + 0.5), y = math.floor(node.y + 0.5),
+				k = TREE_KIND[node.type] or "n", n = node.dn or node.name,
+				s = node.sd or { },
+				a = spec.allocNodes[id] and 1 or nil,
+				w = (node.allocMode and node.allocMode ~= 0) and node.allocMode or nil,
+				asc = node.ascendancyName and true or nil,
+			}
+			local jewelId = spec.jewels and spec.jewels[id]
+			local jewel = jewelId and build.itemsTab.items[jewelId]
+			if jewel then entry.j = jewel.title or jewel.name end
+			nodes[#nodes + 1] = entry
+		end
+	end
+	for id, node in pairs(tree.nodes) do
+		for _, c in pairs(node.connections or { }) do
+			local other = tree.nodes[c.id]
+			if other and c.id ~= id and shown(spec.nodes[id]) and shown(spec.nodes[c.id])
+				and node.ascendancyName == other.ascendancyName and not node.classesStart and not other.classesStart then
+				local r = c.orbit ~= 0 and tree.orbitRadii[math.abs(c.orbit) + 1]
+				links[#links + 1] = { id, c.id, r and math.floor(r * tree.scaleImage + 0.5) or nil, r and (c.orbit > 0 and 1 or -1) or nil }
+			end
+		end
+	end
+	local used, ascUsed = spec:CountAllocNodes()
+	return {
+		className = spec.curClassName, ascendancy = spec.curAscendClassName,
+		used = used, ascendancyUsed = ascUsed,
+		nodes = nodes, links = links,
+	}
+end
+
 local function gearAndJewels()
 	local itemsTab = build.itemsTab
 	local gear, jewels = { }, { }
@@ -614,6 +661,11 @@ end
 function handlers.summary()
 	if not loaded then error("no build loaded", 0) end
 	return summary()
+end
+
+function handlers.tree()
+	if not loaded then error("no build loaded", 0) end
+	return passiveTree()
 end
 
 function handlers.details()
