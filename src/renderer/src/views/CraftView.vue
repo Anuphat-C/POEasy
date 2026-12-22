@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import type { BuildItemDetail } from '@shared/build'
 import {
   type Bench,
@@ -24,6 +24,25 @@ import {
   newItem,
   nextModOdds
 } from '@shared/craft'
+import {
+  type Grade,
+  type Move,
+  NEW_BASE,
+  STRATEGIES,
+  Simulation,
+  type StrategyId,
+  type StrategyStats,
+  type Targets,
+  hashed,
+  isHit,
+  meets,
+  moveNames,
+  nextHitChance,
+  nextMove,
+  percentile,
+  targetProblems,
+  unmet
+} from '@shared/craftSim'
 import type { PriceEntry } from '@shared/types'
 import ItemCard from '../components/ItemCard.vue'
 
@@ -124,9 +143,9 @@ const grade = (c: CurrencyInfo): string => (c.name.startsWith('Greater') ? 'Grea
 const omensFor = (id: CurrencyId): OmenId[] => omens.value.filter((o) => currencyInfo(id).omens.includes(o))
 const check = (id: CurrencyId) => (bench.value && item.value ? canApply(bench.value, item.value, id, omensFor(id)) : { ok: false, reason: '' })
 
-function use(id: CurrencyId): void {
+function use(id: CurrencyId, forced?: OmenId[]): void {
   if (!bench.value || !item.value) return
-  const used = omensFor(id)
+  const used = forced ?? omensFor(id)
   const before = item.value
   let after: CraftItem
   try {
@@ -307,6 +326,183 @@ const relevantOmens = computed(() => {
   const ids = new Set<OmenId>([...focusInfo.value.omens, ...omens.value])
   return [...ids]
 })
+
+/* ------------------------------------------------------------------ goal */
+/** Wanted mod families, each with the worst tier that still counts (1 is the best). */
+const targets = ref<Targets>(new Map())
+watch(baseId, () => (targets.value = new Map()))
+
+function setTarget(family: string, maxTier: number | null): void {
+  const next = new Map(targets.value)
+  if (maxTier === null) next.delete(family)
+  else next.set(family, maxTier)
+  targets.value = next
+}
+const toggleWant = (f: Family): void => setTarget(f.key, targets.value.has(f.key) ? null : f.tiers.length)
+function wantLabel(f: Family): string {
+  const n = targets.value.get(f.key)
+  if (n === undefined) return 'Want'
+  return n >= f.tiers.length ? 'Wanted: any tier' : n === 1 ? 'Wanted: T1' : `Wanted: T1–T${n}`
+}
+const tierWanted = (f: Family, m: PoolMod): boolean => (targets.value.get(f.key) ?? 0) >= m.tier
+
+const wantList = computed(() => {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it) return []
+  const missing = new Set(unmet(b, it, targets.value).map((m) => m.family))
+  return [...targets.value].flatMap(([family, maxTier]) => {
+    const tiers = b.pool.filter((m) => m.family === family)
+    if (!tiers.length) return []
+    const tierText = maxTier >= tiers.length ? 'any tier' : maxTier === 1 ? 'tier 1' : `tier ${maxTier} or better`
+    return [{ family, type: tiers[0].type, text: hashed(tiers[0]), tierText, got: !missing.has(family) }]
+  })
+})
+const problems = computed(() => (bench.value && item.value && targets.value.size ? targetProblems(bench.value, item.value, targets.value) : []))
+const goalMet = computed(() => !!bench.value && !!item.value && meets(bench.value, item.value, targets.value))
+const hitChance = computed(() =>
+  bench.value && item.value ? nextHitChance(bench.value, item.value, focus.value, omensFor(focus.value), targets.value) : 0
+)
+const wantedOnItem = (id: string): boolean => !!bench.value && isHit(bench.value, targets.value, id)
+
+/* ---------------------------------------------------------- cost to goal */
+/**
+ * Lets the page draw, then runs `fn`. A message channel is not slowed down like timers are when
+ * the window is in the background, so an estimate keeps going while the player looks at the game.
+ */
+const channel = new MessageChannel()
+let queued: (() => void) | null = null
+channel.port1.onmessage = () => {
+  const fn = queued
+  queued = null
+  fn?.()
+}
+function yieldThen(fn: () => void): void {
+  queued = fn
+  channel.port2.postMessage(null)
+}
+/** Longest a cost estimate runs before showing what it has. */
+const SIM_TIME_MS = 10_000
+const simGrade = ref<Grade>(1)
+const simOmens = ref(false)
+const basePrice = ref(0)
+const simStats = shallowRef<StrategyStats[]>([])
+const simRunning = ref(false)
+const simStale = ref(false)
+let simToken = 0
+
+function workOut(): void {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it) return
+  const token = ++simToken
+  const sim = new Simulation(b, it, new Map(targets.value), { grade: simGrade.value, omens: simOmens.value }, (name) => (name === NEW_BASE ? basePrice.value * (exaltInDivine.value ?? 0) : (prices.value[name]?.divine ?? null)), Math.random)
+  simRunning.value = true
+  simStale.value = false
+  const started = performance.now()
+  let shown = 0
+  const show = (): void => {
+    simStats.value = sim.stats.map((st) => ({ ...st, uses: new Map(st.uses), costs: [...st.costs] }))
+    shown = performance.now()
+  }
+  // Short slices keep the page responsive; the table redraws a few times a second, not every slice.
+  const tick = (): void => {
+    if (token !== simToken) return
+    const finished = sim.step(30)
+    const now = performance.now()
+    if (finished || now - started > SIM_TIME_MS) {
+      show()
+      simRunning.value = false
+      return
+    }
+    if (now - shown > 400) show()
+    yieldThen(tick)
+  }
+  tick()
+}
+watch([item, targets, simGrade, simOmens, basePrice], () => {
+  if (simRunning.value) {
+    simToken++
+    simRunning.value = false
+  }
+  if (simStats.value.length) simStale.value = true
+})
+watch(baseId, () => {
+  simToken++
+  simRunning.value = false
+  simStats.value = []
+})
+
+const simRuns = computed(() => simStats.value.reduce((n, st) => n + st.runs, 0))
+const exaltInDivine = computed(() => prices.value['Exalted Orb']?.divine ?? null)
+function cost(divine: number | null): string {
+  if (divine === null) return '—'
+  const ex = exaltInDivine.value
+  if (divine < 1 && ex) return `${Math.max(1, Math.round(divine / ex))} ex`
+  return `${divine < 10 ? divine.toFixed(1) : Math.round(divine)} div`
+}
+const shortName = (name: string): string => name.replace(/^Orb of /, '').replace(/ Orb$/, '').replace(/^Omen of /, '')
+
+function moveText(move: Move): string {
+  if (move.currency === 'base') return 'Start on a new base'
+  const [cur, ...om] = moveNames(move)
+  return om.length ? `${shortName(cur)} + ${om.map(shortName).join(', ')}` : `Use ${shortName(cur)}`
+}
+function useMove(move: Move): void {
+  if (!bench.value || !item.value) return
+  if (move.currency === 'base') {
+    steps.value = [...steps.value.slice(0, at.value + 1), { item: newItem(bench.value.base, item.value.itemLevel), used: null, omens: [], note: 'Started again on a new base' }]
+    at.value = steps.value.length - 1
+    return
+  }
+  use(move.currency, move.omens)
+}
+
+interface SimRow {
+  id: StrategyId
+  name: string
+  does: string
+  avg: string
+  p50: string
+  p90: string
+  usesText: string
+  note: string
+  move: Move | null
+  state: string
+}
+const unpriced = computed(() => {
+  const names = new Set<string>()
+  for (const st of simStats.value) for (const name of st.uses.keys()) if (name !== NEW_BASE && prices.value[name]?.divine == null) names.add(name)
+  return [...names]
+})
+const simRows = computed<SimRow[]>(() => {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it) return []
+  return simStats.value.map((st) => {
+    const info = STRATEGIES.find((x) => x.id === st.strategy)!
+    const next = nextMove(b, it, targets.value, st.strategy, { grade: simGrade.value, omens: simOmens.value })
+    const uses = [...st.uses]
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, 4)
+      .map(([name, n]) => `${Math.max(1, Math.round(n / Math.max(1, st.done)))} ${name === NEW_BASE ? 'new bases' : shortName(name)}`)
+      .join(', ')
+    const failed = st.runs - st.done
+    const avg = st.done ? st.costs.reduce((x, y) => x + y, 0) / st.done : null
+    return {
+      id: st.strategy,
+      name: info.name,
+      does: info.does,
+      avg: st.done ? cost(avg) : 'Not reached',
+      p50: cost(percentile(st.costs, 0.5)),
+      p90: cost(percentile(st.costs, 0.9)),
+      usesText: uses ? `About ${uses}` : '',
+      note: failed && st.runs ? `${Math.round((failed / st.runs) * 100)}% of tries did not get there (${st.stuck ? 'stuck' : 'over 10,000 uses'}).` : '',
+      move: next === 'done' || next === 'stuck' ? null : next,
+      state: next === 'done' ? 'Done' : next === 'stuck' ? 'Cannot go on' : ''
+    }
+  })
+})
 </script>
 
 <template>
@@ -362,6 +558,7 @@ const relevantOmens = computed(() => {
                 <span class="tag" :class="mod.type">{{ mod.type === 'Prefix' ? 'P' : 'S' }}{{ mod.tier }}</span>
                 <span class="mod-text">{{ modText(mod, rolled.values).join(', ') }}</span>
                 <span v-if="rolled.fractured" class="fr">Fractured</span>
+                <span v-else-if="wantedOnItem(mod.id)" class="got-mark">Wanted</span>
                 <span class="muted small">{{ mod.affix }} · level {{ mod.level }} · {{ rangeText(mod) }}</span>
               </li>
             </ul>
@@ -446,6 +643,97 @@ const relevantOmens = computed(() => {
             <p class="muted small">An omen is used up by the next currency it changes.</p>
           </section>
 
+          <section class="goal" aria-label="Goal">
+            <div class="goal-head">
+              <h3>Goal</h3>
+              <button v-if="targets.size" class="btn btn-small" @click="targets = new Map()">Clear</button>
+            </div>
+            <p v-if="!targets.size" class="muted small">
+              Press Want on the mods you are after in the list below, and POEasy works out the chance and the cost of
+              getting them.
+            </p>
+            <template v-else>
+              <ul class="wants">
+                <li v-for="w in wantList" :key="w.family" :class="{ got: w.got }">
+                  <span class="tag" :class="w.type">{{ w.type === 'Prefix' ? 'P' : 'S' }}</span>
+                  <span class="want-text">{{ w.text }}</span>
+                  <span class="muted small">{{ w.tierText }}</span>
+                  <span v-if="w.got" class="got-mark">On the item</span>
+                  <button class="x" :aria-label="`Remove ${w.text}`" @click="setTarget(w.family, null)">×</button>
+                </li>
+              </ul>
+              <p v-for="p in problems" :key="p" class="warn small">{{ p }}</p>
+              <p v-if="goalMet" class="okay">The item has everything you want.</p>
+              <template v-else-if="!problems.length">
+                <p v-if="check(focus).ok" class="small next-hit">
+                  Next {{ focusInfo.name }}<template v-if="focusOmens.length"> with the omen</template>:
+                  <strong class="num">{{ pct(hitChance) || '0%' }}</strong> chance to add a wanted mod
+                </p>
+                <p v-else class="small muted">{{ focusInfo.name }} cannot be used yet: {{ check(focus).reason }}</p>
+                <div class="sim-controls">
+                  <label>
+                    <span>Orbs</span>
+                    <select v-model.number="simGrade" class="field">
+                      <option :value="1">Normal</option>
+                      <option :value="2">Greater</option>
+                      <option :value="3">Perfect</option>
+                    </select>
+                  </label>
+                  <label>
+                    <span>A new base costs (exalted)</span>
+                    <input v-model.number="basePrice" class="field num base-price" type="number" min="0" step="1" />
+                  </label>
+                  <label class="check">
+                    <input v-model="simOmens" type="checkbox" />
+                    <span>Use Sinistral and Dextral omens to keep what you hit</span>
+                  </label>
+                  <button class="btn btn-primary" :disabled="simRunning" @click="workOut">
+                    {{ simRunning ? `Crafting… ${simRuns.toLocaleString()} tries` : 'Work out the cost' }}
+                  </button>
+                </div>
+              </template>
+              <template v-if="simRows.length">
+                <p v-if="simStale" class="warn small">These numbers are for the item before your last change. Work out the cost again to update them.</p>
+                <div class="sim-wrap">
+                  <table class="sim">
+                    <thead>
+                      <tr>
+                        <th>Way to craft</th>
+                        <th class="num">Average</th>
+                        <th class="num">Half of tries</th>
+                        <th class="num">9 in 10 tries</th>
+                        <th>Next step</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr v-for="r in simRows" :key="r.id">
+                        <td>
+                          <strong>{{ r.name }}</strong>
+                          <span class="block muted small">{{ r.does }}</span>
+                          <span v-if="r.usesText" class="block small">{{ r.usesText }}</span>
+                          <span v-if="r.note" class="block warn small">{{ r.note }}</span>
+                        </td>
+                        <td class="num strong">{{ r.avg }}</td>
+                        <td class="num">{{ r.p50 }}</td>
+                        <td class="num">{{ r.p90 }}</td>
+                        <td>
+                          <button v-if="r.move" class="btn btn-small" @click="useMove(r.move)">{{ moveText(r.move) }}</button>
+                          <span v-else class="muted small">{{ r.state }}</span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <p class="muted small">
+                  {{ Math.round(simRuns / Math.max(1, simRows.length)).toLocaleString() }} simulated crafts per way from the
+                  item as it is now, with the estimated chances and poe.ninja prices. "Half of tries" means half cost this or
+                  less.<template v-if="unpriced.length"> No price for {{ unpriced.join(', ') }}, so it counts as free.</template>
+                  <template v-if="!basePrice"> New bases count as free: set their price above.</template>
+                </p>
+              </template>
+            </template>
+          </section>
+
           <section class="pool" aria-label="Mods that can roll">
             <div class="pool-head">
               <h3>
@@ -467,22 +755,37 @@ const relevantOmens = computed(() => {
             </p>
             <ul class="families">
               <li v-for="f in families" :key="f.key" :class="{ on: f.onItem, blocked: f.blocked, none: !f.chance }">
-                <button class="fam" :aria-expanded="open.has(f.key)" @click="toggleFamily(f.key)">
-                  <span class="caret" aria-hidden="true">{{ open.has(f.key) ? '−' : '+' }}</span>
-                  <span class="fam-text">{{ f.text }}</span>
-                  <span v-if="f.onItem" class="badge">On the item</span>
-                  <span v-else-if="f.blocked" class="badge dim">Group taken</span>
-                  <span class="muted small">{{ f.tiers.length }} tiers</span>
-                  <span class="num chance">{{ pct(f.chance) }}</span>
-                </button>
+                <div class="fam-row">
+                  <button class="fam" :aria-expanded="open.has(f.key)" @click="toggleFamily(f.key)">
+                    <span class="caret" aria-hidden="true">{{ open.has(f.key) ? '−' : '+' }}</span>
+                    <span class="fam-text">{{ f.text }}</span>
+                    <span v-if="f.onItem" class="badge">On the item</span>
+                    <span v-else-if="f.blocked" class="badge dim">Group taken</span>
+                    <span class="muted small">{{ f.tiers.length }} tiers</span>
+                    <span class="num chance">{{ pct(f.chance) }}</span>
+                  </button>
+                  <button class="want" :class="{ on: targets.has(f.key) }" :aria-pressed="targets.has(f.key)" @click="toggleWant(f)">
+                    {{ wantLabel(f) }}
+                  </button>
+                </div>
                 <table v-if="open.has(f.key)" class="tiers">
                   <tbody>
-                    <tr v-for="m in f.tiers" :key="m.id" :class="{ high: m.level > item.itemLevel }">
+                    <tr v-for="m in f.tiers" :key="m.id" :class="{ high: m.level > item.itemLevel, wanted: tierWanted(f, m) }">
                       <td class="t">T{{ m.tier }}</td>
                       <td>{{ rangeText(m) }}</td>
                       <td class="muted">{{ m.affix }}</td>
                       <td class="num muted">level {{ m.level }}</td>
                       <td class="num chance">{{ m.level > item.itemLevel ? 'item level too low' : pct(odds.get(m.id) ?? 0) }}</td>
+                      <td class="min">
+                        <button
+                          class="tier-want"
+                          :class="{ on: targets.get(f.key) === m.tier }"
+                          :title="`Want tier ${m.tier} or better`"
+                          @click="setTarget(f.key, targets.get(f.key) === m.tier ? null : m.tier)"
+                        >
+                          {{ m.tier === 1 ? 'Only T1' : `T${m.tier} or better` }}
+                        </button>
+                      </td>
                     </tr>
                   </tbody>
                 </table>
@@ -847,6 +1150,171 @@ h3 {
   width: 110px;
 }
 
+.goal {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--stone-line);
+  background: var(--stone-1);
+}
+.goal p {
+  margin: 0;
+}
+.goal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.wants {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wants li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto auto 24px;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 3px 0;
+}
+.wants li.got .want-text {
+  color: var(--ok);
+}
+.got-mark {
+  color: var(--ok);
+  font-size: var(--t-xs);
+}
+.x {
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--bone-dim);
+  font-size: var(--t-md);
+  cursor: pointer;
+}
+.x:hover {
+  background: var(--stone-2);
+  color: var(--bone);
+}
+.warn {
+  color: var(--warn);
+}
+.okay {
+  color: var(--ok);
+  font-weight: 600;
+}
+.next-hit strong {
+  color: var(--ok);
+}
+.sim-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+.sim-controls label {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+}
+.sim-controls label.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: 6px;
+  color: var(--bone);
+}
+.base-price {
+  width: 110px;
+}
+.sim td .btn-small {
+  white-space: nowrap;
+}
+.sim-wrap {
+  overflow-x: auto;
+}
+.sim {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+.sim th {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--stone-line);
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+  font-weight: 500;
+  text-align: left;
+}
+.sim th.num,
+.sim td.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.sim td {
+  padding: var(--space-2);
+  border-bottom: 1px solid color-mix(in srgb, var(--stone-line) 55%, transparent);
+  vertical-align: top;
+}
+.sim .strong {
+  color: var(--divine);
+  font-weight: 600;
+}
+.block {
+  display: block;
+  margin-top: 2px;
+}
+.fam-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.fam-row .fam {
+  flex: 1;
+  min-width: 0;
+}
+.want,
+.tier-want {
+  flex: none;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.want:hover,
+.tier-want:hover {
+  border-color: var(--brass);
+  color: var(--bone);
+}
+.want.on,
+.tier-want.on {
+  border-color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+.want:focus-visible,
+.tier-want:focus-visible,
+.x:focus-visible {
+  box-shadow: var(--focus);
+  outline: none;
+}
+.tiers tr.wanted td:first-child {
+  color: var(--ok);
+}
+.tiers .min {
+  width: 1%;
+  text-align: right;
+}
+
 @container content (max-width: 900px) {
   .bench {
     grid-template-columns: minmax(0, 1fr);
@@ -866,7 +1334,15 @@ h3 {
   .fam .badge {
     display: none;
   }
-  .tiers td:nth-child(3) {
+  .tiers td:nth-child(3),
+  .tiers td:nth-child(4) {
+    display: none;
+  }
+  .wants li {
+    grid-template-columns: 22px minmax(0, 1fr) 24px;
+  }
+  .wants li .small,
+  .wants li .got-mark {
     display: none;
   }
 }

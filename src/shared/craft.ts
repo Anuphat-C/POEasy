@@ -323,7 +323,7 @@ export function addable(bench: Bench, item: CraftItem, rule: AddRule): { mod: Po
   const { prefixes, suffixes } = affixCounts(bench, item)
   const limit = LIMITS[rule.rarity]
   const free = { Prefix: prefixes < limit, Suffix: suffixes < limit }
-  const tagsOnItem = new Set(item.mods.flatMap((r) => bench.byId.get(r.id)?.tags ?? []))
+  const tagsOnItem = rule.sameType ? new Set(item.mods.flatMap((r) => bench.byId.get(r.id)?.tags ?? [])) : null
 
   const candidates = bench.pool.filter(
     (m) =>
@@ -331,7 +331,7 @@ export function addable(bench: Bench, item: CraftItem, rule: AddRule): { mod: Po
       !taken.has(m.group) &&
       free[m.type] &&
       (!rule.only || m.type === rule.only) &&
-      (!rule.sameType || m.tags.some((t) => tagsOnItem.has(t)))
+      (!tagsOnItem || m.tags.some((t) => tagsOnItem.has(t)))
   )
   let chosen = candidates
   if (rule.minLevel) {
@@ -459,6 +459,11 @@ function removeRandom(bench: Bench, item: CraftItem, id: CurrencyId, omens: Omen
 export function apply(bench: Bench, item: CraftItem, id: CurrencyId, omens: OmenId[], rng: Rng): CraftItem {
   const check = canApply(bench, item, id, omens)
   if (!check.ok) throw new Error(check.reason)
+  return applyChecked(bench, item, id, omens, rng)
+}
+
+/** `apply` for callers that already know `canApply` passes (the simulator checks once per step). */
+export function applyChecked(bench: Bench, item: CraftItem, id: CurrencyId, omens: OmenId[], rng: Rng): CraftItem {
   const k = kindOf(id)
   switch (k) {
     case 'transmute':

@@ -67,7 +67,11 @@ Phase 3 (crafting) is in progress:
   them; history with undo and redo, and what it cost at poe.ninja prices
 - The mod list shows the chance of each mod for the currency you point at. Path of Exile 2 hides the
   real roll weights, so chances are estimates (every tier equally likely) until measured weights are added
-- Not yet: cost to hit chosen mods, essences, desecration, Vaal Orb
+- Goal: press Want on the mods you are after (any tier, or a tier and better); POEasy shows the chance
+  of the next currency adding one, and simulates three ways to get there (exalt and annul; build up
+  and start again on a miss; Chaos spam) for the average cost, the cost half of the tries stay under
+  and the cost 9 in 10 stay under, with the next step to follow
+- Not yet: essences, desecration, Vaal Orb
 
 ## Develop
 
