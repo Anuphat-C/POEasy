@@ -338,6 +338,21 @@ function start(): void {
   ipcMain.handle('poeasy:build-use-code', (_e, text: string) => build.useCode(String(text ?? '').slice(0, 2_000_000)))
   ipcMain.handle('poeasy:build-reload', () => build.reload())
   ipcMain.handle('poeasy:build-clear', () => build.clear())
+  ipcMain.handle('poeasy:build-details', () => build.details())
+  ipcMain.handle('poeasy:build-remove', async (_e, slot: string) => {
+    try {
+      return { ok: true, result: await build.remove(String(slot ?? '').slice(0, 100)) }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('poeasy:build-try-item', async (_e, text: string) => {
+    try {
+      return { ok: true, result: await build.compare(String(text ?? '').slice(0, 20_000)) }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
   ipcMain.handle('poeasy:update-check', () => updater.check())
   ipcMain.handle('poeasy:update-install', () => updater.install())
   overlay.webContents.on('did-finish-load', () => overlay.webContents.send('poeasy:overlay-scene', scene))

@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, shell } from 'electron'
+import { BrowserWindow, screen, shell } from 'electron'
 import type { Rect } from '@shared/types'
 
 const preload = join(__dirname, '../preload/index.js')
@@ -11,9 +11,11 @@ function load(win: BrowserWindow, page: 'index' | 'overlay' | 'pricecheck'): voi
 }
 
 export function createMainWindow(iconPath: string): BrowserWindow {
+  // Room for the Build page's gear and item side by side, but never bigger than the screen.
+  const area = screen.getPrimaryDisplay().workAreaSize
   const win = new BrowserWindow({
-    width: 920,
-    height: 640,
+    width: Math.min(1180, area.width - 40),
+    height: Math.min(780, area.height - 40),
     minWidth: 760,
     minHeight: 520,
     show: false,

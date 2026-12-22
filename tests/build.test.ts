@@ -10,7 +10,7 @@ import {
   readBuildHeader
 } from '../src/main/build/buildCode'
 import { findBuildsFolder, listLocalBuilds } from '../src/main/build/localBuilds'
-import { type BuildStatRow, dpsStatFor, formatRowDiff, impactChips } from '../src/shared/build'
+import { type BuildSheetRow, type BuildStatRow, diffSheets, dpsStatFor, formatRowDiff, formatStatValue, impactChips } from '../src/shared/build'
 import { mergeConfig } from '../src/shared/config'
 
 const XML = `<?xml version="1.0" encoding="UTF-8"?>
@@ -182,5 +182,46 @@ describe('config', () => {
     expect(mergeConfig({ buildSource: { kind: 'file', name: 'Witch' } }).buildSource).toBeNull()
     expect(mergeConfig({ buildSource: 'nope' }).buildSource).toBeNull()
     expect(mergeConfig({}).buildSource).toBeNull()
+  })
+})
+
+describe('formatStatValue', () => {
+  it('follows PoB formats', () => {
+    expect(formatStatValue(22187.24, '.1f')).toBe('22,187.2')
+    expect(formatStatValue(75, 'd%%')).toBe('75%')
+    expect(formatStatValue(0.79, '.2fs')).toBe('0.79s')
+    expect(formatStatValue(4, '.1fm')).toBe('4.0m')
+    expect(formatStatValue(-12, 'd%%', true)).toBe('−12%')
+    expect(formatStatValue(1500.5, '1.f', true)).toBe('+1,501')
+  })
+})
+
+describe('diffSheets', () => {
+  const row = (key: string, value: number, extra: Partial<BuildSheetRow> = {}): BuildSheetRow => ({
+    group: 'player',
+    key,
+    label: key,
+    value,
+    fmt: 'd',
+    ...extra
+  })
+  it('lists only stats that print differently, judged like PoB', () => {
+    const before = [row('Life', 1000), { group: 'player' as const, sep: true }, row('Mana', 500), row('Cost', 20, { lowerIsBetter: true }), row('Gone', 5)]
+    const after = [row('Life', 1000.2), row('Mana', 450), row('Cost', 15, { lowerIsBetter: true }), row('New', 3)]
+    const rows = diffSheets(before, after)
+    expect(rows.map((r) => [r.label, r.diff, r.better])).toEqual([
+      ['Mana', -50, false],
+      ['Cost', -5, true],
+      ['New', 3, true],
+      ['Gone', -5, false]
+    ])
+    expect(rows[0].percent).toBeCloseTo(-10)
+  })
+  it('keeps minion and character stats apart', () => {
+    const rows = diffSheets([row('Life', 100, { group: 'minion' })], [row('Life', 100), row('Life', 120, { group: 'minion' })])
+    expect(rows.map((r) => [r.group, r.diff])).toEqual([
+      ['player', 100],
+      ['minion', 20]
+    ])
   })
 })

@@ -1,8 +1,22 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { type BuildSummary, type LocalBuild, dpsStatFor } from '@shared/build'
+import {
+  type BuildCompareResult,
+  type BuildDetails,
+  type BuildGearSlot,
+  type BuildItemDetail,
+  type BuildRemoveResult,
+  type BuildSheetRow,
+  type BuildSummary,
+  type LocalBuild,
+  dpsStatFor,
+  impactChips
+} from '@shared/build'
 import { timeAgo } from '@shared/format'
 import type { AppState } from '@shared/types'
+import ItemCard from '../components/ItemCard.vue'
+import SlotGlyph, { type SlotKind } from '../components/SlotGlyph.vue'
+import StatChanges from '../components/StatChanges.vue'
 
 const props = defineProps<{ state: AppState }>()
 
@@ -91,7 +105,6 @@ const resists = computed(() => [
   { key: 'ChaosResist', label: 'Chaos', tone: 'chaos' }
 ])
 
-const rarityClass = (r: string): string => `r-${r.toLowerCase() === 'relic' ? 'unique' : r.toLowerCase()}`
 const identity = computed(() => {
   const x = summary.value
   if (!x) return ''
@@ -114,6 +127,165 @@ const statusLine = computed(() => {
   }
 })
 const hotkey = computed(() => props.state.config.hotkeys.priceCheck)
+
+/* ---------------------------------------------------------------- details */
+const details = ref<BuildDetails | null>(null)
+async function loadDetails(): Promise<void> {
+  details.value = b.value.status === 'none' ? null : await window.poeasy.build.details()
+}
+onMounted(() => void loadDetails())
+// Fetch again only when a new read of the build lands, not on every app update.
+watch(() => `${b.value.loadedAt}|${b.value.status}`, () => void loadDetails())
+
+type Tab = 'gear' | 'skills' | 'stats' | 'try'
+const tab = ref<Tab>('gear')
+const tabs: { id: Tab; label: string }[] = [
+  { id: 'gear', label: 'Gear' },
+  { id: 'skills', label: 'Skills' },
+  { id: 'stats', label: 'Stats' },
+  { id: 'try', label: 'Try an item' }
+]
+
+/* ------------------------------------------------------------------- gear */
+const gearBySlot = computed(() => new Map((details.value?.gear ?? []).map((g) => [g.slot, g])))
+const hasSwap = computed(() => (details.value?.gear ?? []).some((g) => g.slot.includes('Swap')))
+const weaponSet = ref<1 | 2>(1)
+
+interface Cell {
+  slot: string
+  area: string
+  kind: SlotKind
+  label: string
+}
+const doll = computed<Cell[]>(() => {
+  const swap = weaponSet.value === 2 ? ' Swap' : ''
+  return [
+    { slot: `Weapon 1${swap}`, area: 'weapon', kind: 'weapon', label: 'Weapon' },
+    { slot: `Weapon 2${swap}`, area: 'offhand', kind: 'offhand', label: 'Off hand' },
+    { slot: 'Helmet', area: 'helmet', kind: 'helmet', label: 'Helmet' },
+    { slot: 'Amulet', area: 'amulet', kind: 'amulet', label: 'Amulet' },
+    { slot: 'Body Armour', area: 'body', kind: 'body', label: 'Body armour' },
+    { slot: 'Ring 1', area: 'ring1', kind: 'ring', label: 'Left ring' },
+    { slot: 'Ring 2', area: 'ring2', kind: 'ring', label: 'Right ring' },
+    { slot: 'Gloves', area: 'gloves', kind: 'gloves', label: 'Gloves' },
+    { slot: 'Belt', area: 'belt', kind: 'belt', label: 'Belt' },
+    { slot: 'Boots', area: 'boots', kind: 'boots', label: 'Boots' }
+  ]
+})
+/** Flasks, charms and any extra ring, in a row under the figure. */
+const belt = computed<Cell[]>(() => {
+  const g = details.value?.gear ?? []
+  const cells: Cell[] = [
+    { slot: 'Flask 1', area: '', kind: 'flask', label: 'Life flask' },
+    { slot: 'Flask 2', area: '', kind: 'flask', label: 'Mana flask' }
+  ]
+  for (const x of g) {
+    if (x.slot.startsWith('Charm')) cells.push({ slot: x.slot, area: '', kind: 'charm', label: x.label })
+    if (x.slot === 'Ring 3') cells.push({ slot: x.slot, area: '', kind: 'ring', label: 'Third ring' })
+  }
+  return cells
+})
+
+const selected = ref<string | null>(null)
+const selectedLabel = ref('')
+const selectedItem = computed<BuildItemDetail | null>(() => {
+  const slot = selected.value
+  if (!slot) return null
+  return gearBySlot.value.get(slot)?.item ?? details.value?.jewels.find((j) => j.slot === slot)?.item ?? null
+})
+function pick(slot: string, label: string): void {
+  selected.value = slot
+  selectedLabel.value = label
+}
+// Start on the body armour, or the first thing worn.
+watch(details, (d) => {
+  if (!d) return
+  if (selected.value && (gearBySlot.value.has(selected.value) || d.jewels.some((j) => j.slot === selected.value))) return
+  const first: BuildGearSlot | undefined = gearBySlot.value.get('Body Armour') ?? d.gear[0]
+  if (first) pick(first.slot, first.slot === 'Body Armour' ? 'Body armour' : first.label)
+  else selected.value = null
+})
+
+/** What taking the selected item off would change, cached per load. */
+const removal = ref<{ key: string; result: BuildRemoveResult | null; error: string } | null>(null)
+const removing = ref(false)
+watch(
+  () => [selected.value, details.value?.loadedAt] as const,
+  async ([slot, at]) => {
+    if (!slot || !at) {
+      removal.value = null
+      return
+    }
+    const key = `${at}|${slot}`
+    if (removal.value?.key === key) return
+    removing.value = true
+    const answer = await window.poeasy.build.remove(slot)
+    if (selected.value !== slot) return
+    removing.value = false
+    removal.value = answer.ok ? { key, result: answer.result, error: '' } : { key, result: null, error: answer.error }
+  },
+  { immediate: true }
+)
+const removalIsToggle = computed(() => /^(Flask|Charm)/.test(selected.value ?? ''))
+const removalChips = computed(() => impactChips(removal.value?.result?.rows ?? [], dpsStat.value))
+
+const rarity = (r: string | undefined): string => {
+  const x = (r ?? 'normal').toLowerCase()
+  return `r-${x === 'relic' ? 'unique' : x}`
+}
+
+/* ------------------------------------------------------------------ stats */
+const sheetGroups = computed(() => {
+  const groups: { id: number; group: string; rows: BuildSheetRow[] }[] = []
+  let cur: BuildSheetRow[] = []
+  let group = ''
+  const flush = (): void => {
+    if (cur.length) groups.push({ id: groups.length, group, rows: cur })
+    cur = []
+  }
+  for (const r of details.value?.sheet ?? []) {
+    if (r.sep || r.group !== group) flush()
+    group = r.group
+    if (!r.sep) cur.push(r)
+  }
+  flush()
+  return groups
+})
+
+/* --------------------------------------------------------------- changes */
+const changeOpen = ref(false)
+const change = computed(() => details.value?.lastChange ?? null)
+const changeChips = computed(() => impactChips(change.value?.rows ?? [], dpsStat.value))
+
+/* ------------------------------------------------------------ try an item */
+const tryText = ref('')
+const trying = ref(false)
+const tryError = ref('')
+const tryResult = ref<BuildCompareResult | null>(null)
+const trySlot = ref(0)
+async function tryItem(): Promise<void> {
+  if (!tryText.value.trim()) return
+  trying.value = true
+  tryError.value = ''
+  const answer = await window.poeasy.build.tryItem(tryText.value)
+  trying.value = false
+  if (!answer.ok) {
+    tryResult.value = null
+    tryError.value = answer.error
+    return
+  }
+  tryResult.value = answer.result
+  trySlot.value = 0
+  if (answer.result && !answer.result.slots.length) tryError.value = 'This item does not fit any slot this build uses.'
+}
+/** PoB names granted skills by where they come from, e.g. "Tree:11641". */
+function sourceName(source: string): string {
+  if (/^Tree/i.test(source)) return 'Passive tree'
+  if (/^Item/i.test(source)) return 'From an item'
+  return source
+}
+const tryActive = computed(() => tryResult.value?.slots[trySlot.value] ?? null)
+const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat.value))
 </script>
 
 <template>
@@ -161,20 +333,226 @@ const hotkey = computed(() => props.state.config.hotkeys.priceCheck)
           </dl>
         </div>
 
-        <p class="muted how">
-          Press <kbd>{{ hotkey }}</kbd> on gear in game. The price check shows what it would change in this build,
-          worked out by Path of Building {{ b.pobVersion }}.
-        </p>
-
-        <details class="gear">
-          <summary>Equipped in this build ({{ summary.equipped.length }} items)</summary>
-          <ul>
-            <li v-for="e in summary.equipped" :key="e.slot">
-              <span class="slot">{{ e.label }}</span>
-              <span :class="rarityClass(e.item.rarity)">{{ e.item.title ?? e.item.name }}</span>
+        <!-- What moved since the build was last read -->
+        <section v-if="change && change.rows.length" class="changed" aria-live="polite">
+          <div class="changed-head">
+            <h3>Changed since the last save, {{ timeAgo(change.at) }}</h3>
+            <button class="btn btn-small" @click="changeOpen = !changeOpen">
+              {{ changeOpen ? 'Hide changes' : `Show all ${change.rows.length} changes` }}
+            </button>
+          </div>
+          <ul v-if="changeChips.length" class="chips">
+            <li v-for="c in changeChips" :key="c.key" :class="c.better ? 'up' : 'down'">
+              <span class="num">{{ c.text }}</span> {{ c.label }}
             </li>
           </ul>
-        </details>
+          <StatChanges v-if="changeOpen" :rows="change.rows" />
+        </section>
+
+        <div class="tabs" role="tablist" aria-label="Build sections">
+          <button
+            v-for="t in tabs"
+            :key="t.id"
+            role="tab"
+            :aria-selected="tab === t.id"
+            :class="{ on: tab === t.id }"
+            @click="tab = t.id"
+          >
+            {{ t.label }}
+          </button>
+        </div>
+
+        <p v-if="!details && busy && tab !== 'try'" class="muted">Path of Building is still reading the build's gear and skills.</p>
+
+        <!-- Gear -->
+        <div v-if="tab === 'gear' && details" class="gear-view">
+          <div class="figure">
+            <div v-if="hasSwap" class="sets" role="radiogroup" aria-label="Weapon set">
+              <button role="radio" :aria-checked="weaponSet === 1" :class="{ on: weaponSet === 1 }" @click="weaponSet = 1">Weapons I</button>
+              <button role="radio" :aria-checked="weaponSet === 2" :class="{ on: weaponSet === 2 }" @click="weaponSet = 2">Weapons II</button>
+            </div>
+            <div class="doll">
+              <button
+                v-for="c in doll"
+                :key="c.area"
+                class="tile"
+                :class="[`a-${c.area}`, rarity(gearBySlot.get(c.slot)?.item.rarity), { empty: !gearBySlot.get(c.slot), on: selected === c.slot }]"
+                :style="{ gridArea: c.area }"
+                :disabled="!gearBySlot.get(c.slot)"
+                :title="gearBySlot.get(c.slot) ? `${c.label}: ${gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name}` : `${c.label}: empty`"
+                @click="pick(c.slot, c.label)"
+              >
+                <SlotGlyph :kind="c.kind" class="glyph" />
+                <span v-if="gearBySlot.get(c.slot)" class="tile-name">{{ gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name }}</span>
+              </button>
+            </div>
+            <div class="belt-row">
+              <button
+                v-for="c in belt"
+                :key="c.slot"
+                class="tile small"
+                :class="[rarity(gearBySlot.get(c.slot)?.item.rarity), { empty: !gearBySlot.get(c.slot), on: selected === c.slot }]"
+                :disabled="!gearBySlot.get(c.slot)"
+                :title="gearBySlot.get(c.slot) ? `${c.label}: ${gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name}` : `${c.label}: empty`"
+                @click="pick(c.slot, c.label)"
+              >
+                <SlotGlyph :kind="c.kind" class="glyph" />
+              </button>
+            </div>
+
+            <div v-if="details.jewels.length" class="jewels">
+              <h3>Jewels in the passive tree</h3>
+              <ul>
+                <li v-for="j in details.jewels" :key="j.slot">
+                  <button class="jewel" :class="[rarity(j.item.rarity), { on: selected === j.slot }]" @click="pick(j.slot, 'a passive tree socket')">
+                    <SlotGlyph kind="jewel" class="glyph" />
+                    <span>{{ j.item.title ?? j.item.name }}</span>
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div v-if="selectedItem" class="inspect">
+            <ItemCard :item="selectedItem" :slot-label="selectedLabel" />
+            <section class="without">
+              <h3>Without this item</h3>
+              <p class="muted small">
+                {{ removalIsToggle ? 'What your build loses and gains if this is not in use.' : 'What your build loses and gains if this slot is empty.' }}
+              </p>
+              <p v-if="removing && !removal" class="muted">Working it out…</p>
+              <p v-else-if="removal?.error" class="error-text">{{ removal.error }}</p>
+              <template v-else-if="removal?.result">
+                <p v-if="!removal.result.rows.length" class="muted">
+                  {{ removalIsToggle
+                    ? "No change. Path of Building does not count it as in use; turn it on in PoB's Configuration tab to count it."
+                    : 'No change to the numbers Path of Building shows.' }}
+                </p>
+                <template v-else>
+                  <ul v-if="removalChips.length" class="chips">
+                    <li v-for="c in removalChips" :key="c.key" :class="c.better ? 'up' : 'down'">
+                      <span class="num">{{ c.text }}</span> {{ c.label }}
+                    </li>
+                  </ul>
+                  <StatChanges :rows="removal.result.rows" />
+                </template>
+              </template>
+            </section>
+          </div>
+        </div>
+
+        <!-- Skills -->
+        <div v-if="tab === 'skills' && details" class="skills">
+          <p v-if="!details.skills.length" class="muted">This build has no skills set up in Path of Building.</p>
+          <ul>
+            <li v-for="(g, i) in details.skills" :key="i" class="skill" :class="{ main: g.main, off: !g.enabled }">
+              <div class="skill-where">
+                <span v-if="g.main" class="main-tag">Main skill</span>
+                <span v-else-if="g.slot" class="muted">{{ g.slot }}</span>
+                <span v-else-if="g.source" class="muted">{{ sourceName(g.source) }}</span>
+                <span v-if="!g.enabled" class="muted">Turned off</span>
+              </div>
+              <div class="gems">
+                <template v-for="(gem, k) in g.gems" :key="k">
+                  <span v-if="!gem.support" class="gem active" :class="{ off: !gem.enabled }">
+                    {{ gem.name }}
+                    <span class="gem-level num" :title="`Level ${gem.level}${gem.quality ? `, ${gem.quality}% quality` : ''}`"
+                      >{{ gem.level }}<template v-if="gem.quality"> <span class="gem-q">+{{ gem.quality }}%</span></template></span
+                    >
+                  </span>
+                </template>
+                <span v-for="(gem, k) in g.gems.filter((x) => x.support)" :key="'s' + k" class="gem support" :class="{ off: !gem.enabled }">
+                  {{ gem.name }}<template v-if="gem.level && gem.level > 1"> <span class="gem-level num">{{ gem.level }}</span></template>
+                </span>
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Stats -->
+        <div v-if="tab === 'stats' && details" class="stats-view">
+          <aside class="stats-side">
+            <ul v-if="details.warnings.length" class="warnings">
+              <li v-for="w in details.warnings" :key="w">{{ w }}</li>
+            </ul>
+            <dl v-if="details.passives" class="passives">
+              <div><dt>Passive points</dt><dd class="num">{{ details.passives.used }}</dd></div>
+              <div><dt>Ascendancy points</dt><dd class="num">{{ details.passives.ascendancy }}</dd></div>
+              <div v-if="details.passives.keystones.length" class="keystones">
+                <dt>Keystones</dt>
+                <dd>{{ details.passives.keystones.join(', ') }}</dd>
+              </div>
+            </dl>
+            <p class="muted small">The same list as Path of Building's side bar, for the main skill {{ summary.mainSkill ?? '' }}.</p>
+          </aside>
+          <div class="sheet">
+            <dl v-for="g in sheetGroups" :key="g.id" class="sheet-group">
+              <div v-for="r in g.rows" :key="r.key" :class="{ warn: r.warn, skillrow: r.skill }">
+                <dt :style="r.color ? { color: r.color } : undefined">{{ g.group === 'minion' ? `Minion ${r.label}` : r.label }}</dt>
+                <dd class="num">{{ r.text }}</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+
+        <!-- Try an item -->
+        <div v-if="tab === 'try'" class="try">
+          <p class="muted">
+            Copy an item in game with <kbd>Ctrl</kbd>+<kbd>C</kbd> (or from the trade site) and paste it here to see
+            everything it would change. The price check key does the same in game.
+          </p>
+          <textarea
+            v-model="tryText"
+            class="field code"
+            rows="6"
+            spellcheck="false"
+            placeholder="Item Class: Rings&#10;Rarity: Rare&#10;…"
+            aria-label="Item text"
+          />
+          <div class="row">
+            <button class="btn btn-primary" :disabled="trying || !tryText.trim()" @click="tryItem">
+              {{ trying ? 'Working it out…' : 'Compare with my gear' }}
+            </button>
+          </div>
+          <p v-if="tryError" class="error-text">{{ tryError }}</p>
+          <div v-if="tryResult && tryActive" class="inspect try-result">
+            <ItemCard v-if="tryResult.detail" :item="tryResult.detail" />
+            <section class="without">
+              <div v-if="tryResult.slots.length > 1" class="sets" role="radiogroup" aria-label="Slot">
+                <button
+                  v-for="(sl, i) in tryResult.slots"
+                  :key="sl.slot"
+                  role="radio"
+                  :aria-checked="trySlot === i"
+                  :class="{ on: trySlot === i }"
+                  @click="trySlot = i"
+                >
+                  {{ sl.label }}
+                </button>
+              </div>
+              <h3>
+                {{ tryActive.toggle ? 'Using it' : `In ${tryActive.label}` }}
+              </h3>
+              <p v-if="tryActive.replacing" class="muted small">
+                Replacing <span :class="rarity(tryActive.replacing.rarity)">{{ tryActive.replacing.title ?? tryActive.replacing.name }}</span>
+              </p>
+              <p v-if="!tryActive.rows.length" class="muted">No change to the numbers Path of Building shows.</p>
+              <template v-else>
+                <ul v-if="tryChips.length" class="chips">
+                  <li v-for="c in tryChips" :key="c.key" :class="c.better ? 'up' : 'down'">
+                    <span class="num">{{ c.text }}</span> {{ c.label }}
+                  </li>
+                </ul>
+                <StatChanges :rows="tryActive.rows" />
+              </template>
+            </section>
+          </div>
+        </div>
+
+        <p class="muted how">
+          Press <kbd>{{ hotkey }}</kbd> on gear in game: the price check shows what it would change in this build,
+          worked out by Path of Building {{ b.pobVersion }}.
+        </p>
       </template>
 
       <p class="source muted">
@@ -249,7 +627,7 @@ const hotkey = computed(() => props.state.config.hotkeys.priceCheck)
 .build {
   display: grid;
   gap: var(--space-5);
-  max-width: 760px;
+  max-width: 1180px;
 }
 .current {
   display: grid;
@@ -363,30 +741,6 @@ dd {
 .how {
   margin: 0;
 }
-.gear summary {
-  cursor: pointer;
-  color: var(--bone-dim);
-}
-.gear ul {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px var(--space-5);
-  margin: var(--space-2) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.gear li {
-  display: flex;
-  gap: var(--space-2);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.slot {
-  flex: none;
-  width: 86px;
-  color: var(--bone-dim);
-}
 .r-normal { color: var(--r-normal); }
 .r-magic { color: var(--r-magic); }
 .r-rare { color: var(--r-rare); }
@@ -405,6 +759,7 @@ dd {
 .pick {
   display: grid;
   gap: var(--space-3);
+  max-width: 760px;
 }
 .pick-head {
   display: flex;
@@ -474,5 +829,451 @@ dd {
 .row {
   display: flex;
   gap: var(--space-2);
+}
+
+h3 {
+  margin: 0;
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--bone);
+}
+.btn-small {
+  height: 28px;
+  padding: 0 var(--space-3);
+  font-size: var(--t-xs);
+}
+
+/* Change summaries: the few numbers a player decides on, then the full table on request. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chips li {
+  padding: 2px var(--space-2);
+  border-radius: var(--r-control);
+  font-size: var(--t-xs);
+  font-weight: 600;
+}
+.chips .up {
+  background: color-mix(in srgb, var(--ok) 16%, transparent);
+  color: var(--ok);
+}
+.chips .down {
+  background: color-mix(in srgb, var(--bad) 16%, transparent);
+  color: var(--bad);
+}
+.changed {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--stone-line);
+  border-left: 3px solid var(--brass);
+  background: var(--stone-1);
+}
+.changed-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+/* Section tabs */
+.tabs {
+  display: flex;
+  gap: var(--space-5);
+  border-bottom: 1px solid var(--stone-line);
+}
+.tabs button {
+  position: relative;
+  padding: var(--space-2) 0;
+  border: 0;
+  background: none;
+  color: var(--bone-dim);
+  font-size: var(--t-md);
+  cursor: pointer;
+}
+.tabs button:hover {
+  color: var(--bone);
+}
+.tabs button.on {
+  color: var(--bone);
+  font-weight: 600;
+}
+.tabs button.on::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 2px;
+  background: var(--brass);
+  content: '';
+}
+.sets {
+  display: inline-flex;
+  justify-self: start;
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  overflow: hidden;
+}
+.sets button {
+  height: 28px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+.sets button.on {
+  background: var(--stone-2);
+  color: var(--bone);
+  font-weight: 600;
+}
+
+/* Gear: the character's figure on the left, the picked item on the right. */
+.gear-view,
+.try-result {
+  display: grid;
+  grid-template-columns: minmax(340px, 400px) minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.figure {
+  display: grid;
+  gap: var(--space-3);
+}
+.doll {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-auto-rows: 44px;
+  grid-template-areas:
+    'weapon weapon . helmet helmet . offhand offhand'
+    'weapon weapon . helmet helmet amulet offhand offhand'
+    'weapon weapon . body body . offhand offhand'
+    'weapon weapon ring1 body body ring2 offhand offhand'
+    'gloves gloves . body body . boots boots'
+    'gloves gloves . belt belt . boots boots';
+  gap: 6px;
+  padding: var(--space-3);
+  border: 1px solid var(--stone-line);
+  background:
+    radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--brass) 7%, transparent), transparent 70%),
+    var(--stone-1);
+}
+.tile {
+  --rc: var(--r-normal);
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: var(--space-1);
+  border: 1px solid color-mix(in srgb, var(--rc) 50%, var(--stone-line));
+  border-radius: var(--r-frame);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 14%, #121a1e), #121a1e);
+  color: color-mix(in srgb, var(--rc) 70%, var(--bone-dim));
+  cursor: pointer;
+  overflow: hidden;
+}
+.tile:hover:not(:disabled) {
+  border-color: var(--rc);
+}
+.tile.on {
+  outline: 2px solid var(--brass-hi);
+  outline-offset: 1px;
+}
+.tile.empty {
+  --rc: var(--stone-line);
+  border-style: dashed;
+  background: transparent;
+  color: color-mix(in srgb, var(--bone-dim) 45%, transparent);
+  cursor: default;
+}
+.tile .glyph {
+  width: 26px;
+  height: 26px;
+  opacity: 0.9;
+}
+.a-weapon .glyph,
+.a-offhand .glyph,
+.a-body .glyph {
+  width: 34px;
+  height: 34px;
+}
+.tile-name {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  left: 3px;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--rc);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+}
+.a-ring1 .tile-name,
+.a-ring2 .tile-name,
+.a-amulet .tile-name,
+.a-belt .tile-name {
+  display: none;
+}
+.a-belt .glyph {
+  width: 22px;
+  height: 22px;
+}
+.r-magic.tile,
+.r-magic.jewel {
+  --rc: var(--r-magic);
+}
+.r-rare.tile,
+.r-rare.jewel {
+  --rc: var(--r-rare);
+}
+.r-unique.tile,
+.r-unique.jewel {
+  --rc: var(--r-unique);
+}
+.belt-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tile.small {
+  width: 40px;
+  height: 64px;
+}
+.tile.small .glyph {
+  width: 22px;
+  height: 22px;
+}
+.jewels {
+  display: grid;
+  gap: var(--space-2);
+}
+.jewels ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.jewel {
+  --rc: var(--r-normal);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  background: var(--stone-1);
+  color: var(--rc);
+  text-align: left;
+  cursor: pointer;
+}
+.jewel:hover {
+  border-color: var(--rc);
+}
+.jewel.on {
+  outline: 2px solid var(--brass-hi);
+  outline-offset: 1px;
+}
+.jewel .glyph {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.inspect {
+  display: grid;
+  gap: var(--space-4);
+  align-content: start;
+  min-width: 0;
+}
+.gear-view .inspect {
+  grid-template-columns: minmax(0, 1fr);
+}
+.without {
+  display: grid;
+  gap: var(--space-2);
+}
+.without p {
+  margin: 0;
+}
+
+/* Skills */
+.skills ul {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--stone-line);
+}
+.skill {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--stone-line);
+}
+.skill:last-child {
+  border-bottom: 0;
+}
+.skill.main {
+  background: color-mix(in srgb, var(--brass) 9%, var(--stone-1));
+}
+.skill.off {
+  opacity: 0.55;
+}
+.skill-where {
+  display: grid;
+  align-content: start;
+  font-size: var(--t-xs);
+}
+.main-tag {
+  color: var(--brass-hi);
+  font-weight: 600;
+}
+.gems {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}
+.gem.active {
+  margin-right: var(--space-2);
+  color: var(--r-gem);
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.gem.support {
+  padding: 1px var(--space-2);
+  border: 1px solid color-mix(in srgb, var(--r-gem) 35%, var(--stone-line));
+  border-radius: var(--r-control);
+  color: color-mix(in srgb, var(--r-gem) 60%, var(--bone));
+  font-size: var(--t-xs);
+}
+.gem.off {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.gem-q {
+  color: color-mix(in srgb, var(--r-magic) 70%, var(--bone-dim));
+}
+.gem-level {
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+  font-weight: 500;
+}
+
+/* Stats: PoB's side bar as a sheet. */
+.stats-view {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: start;
+}
+.stats-side {
+  display: grid;
+  gap: var(--space-3);
+}
+.warnings {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  list-style: none;
+  border-left: 3px solid var(--bad);
+  background: color-mix(in srgb, var(--bad) 10%, var(--stone-1));
+  color: var(--bone);
+}
+.passives {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.passives div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.passives dd {
+  font-size: var(--t-md);
+  color: var(--bone);
+}
+.passives .keystones {
+  display: grid;
+}
+.passives .keystones dd {
+  font-size: var(--t-sm);
+  font-weight: 500;
+  color: var(--brass-hi);
+}
+.sheet {
+  columns: 2 260px;
+  column-gap: var(--space-5);
+}
+.sheet-group {
+  display: grid;
+  gap: 1px;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--stone-line);
+  background: var(--stone-1);
+  break-inside: avoid;
+}
+.sheet-group div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.sheet-group dt {
+  font-size: var(--t-sm);
+  color: var(--bone-dim);
+}
+.sheet-group dd {
+  font-size: var(--t-sm);
+  font-weight: 600;
+  color: var(--bone);
+  text-align: right;
+}
+.sheet-group .warn dd {
+  color: var(--bad);
+}
+.sheet-group .skillrow dt {
+  color: var(--r-gem);
+}
+
+/* Try an item */
+.try {
+  display: grid;
+  gap: var(--space-3);
+}
+.try > p {
+  margin: 0;
+  max-width: 70ch;
+}
+.try .code {
+  max-width: 760px;
+}
+
+@media (max-width: 1060px) {
+  .gear-view,
+  .try-result {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .figure {
+    max-width: 420px;
+  }
+  .stats-view {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>

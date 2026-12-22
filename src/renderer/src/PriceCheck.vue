@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { type BuildSlotCompare, formatRowDiff, impactChips } from '@shared/build'
+import { type BuildSlotCompare, impactChips } from '@shared/build'
 import { timeAgo } from '@shared/format'
 import type { CheckFilters, PriceCheckView } from '@shared/pricecheck'
 import type { AppState } from '@shared/types'
 import PriceTag from './components/PriceTag.vue'
+import StatChanges from './components/StatChanges.vue'
 
 const view = ref<PriceCheckView | null>(null)
 const app = ref<AppState | null>(null)
@@ -241,13 +242,7 @@ const kindLabel: Record<string, string> = {
             <p v-else-if="!activeSlot.rows.length" class="note">No change to this build's numbers.</p>
             <details v-if="activeSlot.rows.length" class="all-changes">
               <summary>All changes ({{ activeSlot.rows.length }})</summary>
-              <ul>
-                <li v-for="r in activeSlot.rows" :key="r.group + r.stat + r.label" :class="r.better ? 'up' : 'down'">
-                  <span class="num">{{ formatRowDiff(r) }}</span>
-                  <span>{{ r.group === 'minion' ? `Minion ${r.label}` : r.label }}</span>
-                  <span v-if="r.percent !== undefined" class="num pct">{{ r.percent > 0 ? '+' : '' }}{{ r.percent.toFixed(1) }}%</span>
-                </li>
-              </ul>
+              <StatChanges :rows="activeSlot.rows" compact />
             </details>
           </template>
         </template>
@@ -518,25 +513,8 @@ body {
   color: var(--bone-dim);
   cursor: pointer;
 }
-.all-changes ul {
-  display: grid;
-  gap: 1px;
-  margin: var(--space-1) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.all-changes li {
-  display: grid;
-  grid-template-columns: 76px 1fr auto;
-  gap: var(--space-2);
-}
-.all-changes li .num:first-child {
-  text-align: right;
-  font-weight: 600;
-  color: var(--tone);
-}
-.pct {
-  color: var(--bone-dim);
+.all-changes > :deep(.changes) {
+  margin-top: var(--space-2);
 }
 .filters {
   display: grid;

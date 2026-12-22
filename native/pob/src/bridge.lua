@@ -154,6 +154,8 @@ local function itemInfo(item)
 	}
 end
 
+local itemDetail -- defined with the build details below
+
 -- The key numbers POEasy shows for a build.
 local SUMMARY_STATS = {
 	"FullDPS", "CombinedDPS", "TotalDPS", "TotalDotDPS", "AverageHit", "Speed", "CritChance",
@@ -287,9 +289,303 @@ local function compareItem(text)
 	end
 	return {
 		item = itemInfo(item),
+		detail = itemDetail(item, 1),
 		slots = results,
 		mainSkill = mainSkillName(),
 	}
+end
+
+---------------------------------------------------------------------------------------------
+-- Build details: gear and jewels with their mods, skills, passives and PoB's stat sheet
+---------------------------------------------------------------------------------------------
+-- PoB colour codes ("^xRRGGBB" or "^1".."^9") as CSS colours.
+local SHORT_COLORS = { ["1"] = "#EB0000", ["2"] = "#00FF00", ["3"] = "#4040FF", ["4"] = "#FFFF00", ["5"] = "#AA00FF", ["6"] = "#00FFFF", ["7"] = "#FFFFFF", ["8"] = "#999999", ["9"] = "#C0C0C0" }
+local function cssColor(code)
+	if type(code) ~= "string" then return nil end
+	local hex = code:match("^%^x(%x%x%x%x%x%x)")
+	if hex then return "#" .. hex:upper() end
+	local short = code:match("^%^(%d)")
+	return short and SHORT_COLORS[short] or nil
+end
+
+local function modLines(item)
+	local out = { }
+	local kinds = { { "enchant", item.enchantModLines }, { "rune", item.runeModLines }, { "implicit", item.implicitModLines }, { "explicit", item.explicitModLines } }
+	for _, entry in ipairs(kinds) do
+		for _, modLine in ipairs(entry[2] or { }) do
+			if item:GetModLineVariantCount(modLine) > 0 then
+				local line = itemLib.formatModLine(modLine)
+				if line then
+					out[#out + 1] = {
+						kind = entry[1],
+						text = strip(line),
+						crafted = modLine.crafted or nil,
+						fractured = modLine.fractured or nil,
+						desecrated = modLine.desecrated or nil,
+						mutated = modLine.mutated or nil,
+						unsupported = (modLine.extra and true) or nil,
+					}
+				end
+			end
+		end
+	end
+	return out
+end
+
+local function prop(list, label, value, augmented)
+	list[#list + 1] = { label = label, value = value, augmented = augmented or nil }
+end
+
+local function itemProperties(item, slotNum)
+	local list = { }
+	local base = item.base
+	if item.quality and item.quality > 0 then prop(list, "Quality", string.format("+%d%%", item.quality), true) end
+	if item.spiritValue then prop(list, "Spirit", tostring(item.spiritValue), item.spiritValue ~= base.spirit) end
+	if item.charmLimit then prop(list, "Charm Slots", tostring(item.charmLimit), item.charmLimit ~= base.charmLimit) end
+	if base.weapon and item.weaponData then
+		local w = item.weaponData[slotNum or 1] or item.weaponData[1]
+		if w then
+			if w.PhysicalDPS then prop(list, "Physical Damage", string.format("%d-%d", w.PhysicalMin, w.PhysicalMax), true) end
+			for _, var in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+				if w[var .. "DPS"] then prop(list, var .. " Damage", string.format("%d-%d", w[var .. "Min"], w[var .. "Max"]), true) end
+			end
+			if w.TotalDPS then prop(list, "Total DPS", string.format("%.1f", w.TotalDPS), true) end
+			if w.CritChance then prop(list, "Critical Hit Chance", string.format("%.2f%%", w.CritChance), w.CritChance ~= base.weapon.CritChanceBase) end
+			if w.AttackRate then prop(list, "Attacks per Second", string.format("%.2f", w.AttackRate), w.AttackRate ~= base.weapon.AttackRateBase) end
+			if w.ReloadTime then prop(list, "Reload Time", string.format("%.2f", w.ReloadTime), w.ReloadTime ~= base.weapon.ReloadTimeBase) end
+		end
+	elseif base.armour and item.armourData then
+		local a = item.armourData
+		local level = build.characterLevel
+		if base.armour.BlockChance and (a.BlockChance or 0) > 0 then prop(list, "Chance to Block", string.format("%d%%", a.BlockChance), a.BlockChance ~= base.armour.BlockChance) end
+		for _, entry in ipairs({ { "Armour", "Armour" }, { "Evasion", "Evasion Rating" }, { "EnergyShield", "Energy Shield" }, { "Ward", "Runic Ward" } }) do
+			local ok, value = pcall(item.GetArmourDataValue, item, entry[1], level)
+			if ok and type(value) == "number" and value > 0 then
+				prop(list, entry[2], tostring(math.floor(value + 0.5)), value ~= a[entry[1] .. "Base"])
+			end
+		end
+	elseif base.flask and item.flaskData then
+		local f = item.flaskData
+		if f.lifeTotal then prop(list, "Recovers Life", string.format("%d over %.1fs", f.lifeTotal, f.duration or 0), true) end
+		if f.manaTotal then prop(list, "Recovers Mana", string.format("%d over %.1fs", f.manaTotal, f.duration or 0), true) end
+		if f.chargesUsed then prop(list, "Charges", string.format("%d of %d per use", f.chargesUsed, f.chargesMax or 0)) end
+	elseif base.charm and item.charmData then
+		local c = item.charmData
+		if c.duration then prop(list, "Lasts", string.format("%.2fs", c.duration), c.duration ~= base.charm.duration) end
+		if c.chargesUsed then prop(list, "Charges", string.format("%d of %d per use", c.chargesUsed, c.chargesMax or 0)) end
+	elseif item.type == "Jewel" then
+		if item.limit then prop(list, "Limited to", tostring(item.limit)) end
+		if item.jewelRadiusLabel then prop(list, "Radius", item.jewelRadiusLabel) end
+	end
+	return list
+end
+
+function itemDetail(item, slotNum)
+	if not item then return nil end
+	local info = itemInfo(item)
+	if not item.base then
+		info.unsupported = true
+		return info
+	end
+	info.baseType = item.base.weapon and build.data.weaponTypeInfo[item.base.type] and build.data.weaponTypeInfo[item.base.type].label or item.base.type
+	info.itemLevel = item.itemLevel
+	info.quality = item.quality
+	info.corrupted = item.corrupted or nil
+	info.properties = itemProperties(item, slotNum)
+	local req = item.requirements or { }
+	info.requires = {
+		level = num(req.level) and req.level > 0 and req.level or nil,
+		str = num(req.strMod or req.str), dex = num(req.dexMod or req.dex), int = num(req.intMod or req.int),
+	}
+	info.mods = modLines(item)
+	return info
+end
+
+-- PoB's left-hand stat list (Build:AddDisplayStatList), as data. Each row has the raw value so
+-- POEasy can compare two sheets.
+local function statSheet(statList, actor, group)
+	local rows = { }
+	local output = actor and actor.output
+	if not output then return rows end
+	local function sep()
+		if rows[#rows] and not rows[#rows].sep then rows[#rows + 1] = { sep = true, group = group } end
+	end
+	for _, statData in ipairs(statList) do
+		if not statData.flag or actor.mainSkill.activeEffect.statSet.skillFlags[statData.flag] then
+			if statData.stat then
+				local statVal = output[statData.stat]
+				if statVal and statData.childStat and type(statVal) == "table" then statVal = statVal[statData.childStat] end
+				if statVal and ((statData.condFunc and statData.condFunc(statVal, output)) or (not statData.condFunc and statVal ~= 0)) then
+					if statData.stat == "SkillDPS" then
+						for _, skillData in ipairs(type(statVal) == "table" and statVal or { }) do
+							local count = skillData.count or 1
+							rows[#rows + 1] = {
+								group = group, key = "SkillDPS|" .. tostring(skillData.name), stat = "SkillDPS",
+								label = (count ~= 1 and string.format("%gx ", count) or "") .. tostring(skillData.name),
+								value = num(skillData.dps * count), text = strip(build:FormatStat({ fmt = "1.f" }, skillData.dps * count)),
+								fmt = ".1f", skill = true,
+							}
+						end
+					elseif not statData.hideStat and type(statVal) == "number" then
+						local overCap = output[statData.overCapStat]
+						local text = strip(build:FormatStat(statData, statVal, overCap))
+						if statData.suffix and (not statData.suffixCondFunc or statData.suffixCondFunc(statVal, output)) then
+							local suffix = statData.suffix
+							if type(suffix) == "function" then suffix = suffix(statVal, output) end
+							if suffix then text = text .. " (" .. strip(suffix) .. ")" end
+						end
+						local warn = output[statData.stat .. "Warning"] or (statData.warnFunc and statData.warnFunc(statVal, output) and statData.warnColor)
+						rows[#rows + 1] = {
+							group = group, key = statData.stat .. "|" .. strip(statData.label), stat = statData.stat,
+							label = strip(statData.label), text = text,
+							value = num(statVal * ((statData.pc or statData.mod) and 100 or 1) - (statData.mod and 100 or 0)),
+							fmt = statData.fmt, color = cssColor(statData.color),
+							lowerIsBetter = statData.lowerIsBetter or nil, warn = warn and true or nil,
+						}
+					end
+				end
+			elseif statData.label and statData.condFunc and statData.condFunc(output) then
+				rows[#rows + 1] = {
+					group = group, key = "label|" .. strip(statData.label), label = strip(statData.label),
+					text = tostring(output[statData.labelStat]) .. "% (" .. tostring(statData.val) .. ")",
+					value = num(output[statData.labelStat]), color = cssColor(statData.color),
+				}
+			else
+				sep()
+			end
+		end
+	end
+	while rows[#rows] and rows[#rows].sep do rows[#rows] = nil end
+	return rows
+end
+
+local function warnings(statList, actor)
+	local list, seen = { }, { }
+	local output = actor and actor.output
+	if not output then return list end
+	for _, statData in ipairs(statList) do
+		if statData.stat and statData.warnFunc and (not statData.flag or actor.mainSkill.activeEffect.statSet.skillFlags[statData.flag]) then
+			local v = output[statData.stat]
+			if v and ((statData.condFunc and statData.condFunc(v, output)) or not statData.condFunc) then
+				local ok, text = pcall(statData.warnFunc, v, output)
+				if ok and type(text) == "string" and not seen[text] then
+					seen[text] = true
+					list[#list + 1] = strip(text)
+				end
+			end
+		end
+	end
+	return list
+end
+
+local function fullSheet()
+	local env = build.calcsTab.mainEnv
+	local rows = { }
+	if env.player.mainSkill and env.player.mainSkill.minion and env.minion then
+		for _, row in ipairs(statSheet(build.minionDisplayStats, env.minion, "minion")) do rows[#rows + 1] = row end
+	end
+	for _, row in ipairs(statSheet(build.displayStats, env.player, "player")) do rows[#rows + 1] = row end
+	return rows
+end
+
+local function skills()
+	local list = { }
+	local mainIndex = build.mainSocketGroup
+	for index, group in ipairs(build.skillsTab.socketGroupList or { }) do
+		local gems = { }
+		for _, gem in ipairs(group.gemList or { }) do
+			local gemData = gem.gemData
+			local name = (gemData and gemData.name) or gem.nameSpec
+			if name and name ~= "" then
+				gems[#gems + 1] = {
+					name = name,
+					level = gem.level, quality = gem.quality,
+					support = (gemData and gemData.grantedEffect and gemData.grantedEffect.support) or nil,
+					enabled = gem.enabled ~= false,
+				}
+			end
+		end
+		if #gems > 0 then
+			list[#list + 1] = {
+				label = group.label ~= "" and group.label or nil,
+				slot = group.slot, source = group.source and strip(group.source) or nil,
+				enabled = group.enabled ~= false,
+				main = index == mainIndex or nil,
+				gems = gems,
+			}
+		end
+	end
+	return list
+end
+
+local function passives()
+	local spec = build.spec
+	if not spec then return nil end
+	local used, ascUsed = spec:CountAllocNodes()
+	local keystones = { }
+	for _, node in pairs(spec.allocNodes or { }) do
+		if node.type == "Keystone" then keystones[#keystones + 1] = node.dn or node.name end
+	end
+	table.sort(keystones)
+	return { used = used, ascendancy = ascUsed, keystones = keystones }
+end
+
+local function gearAndJewels()
+	local itemsTab = build.itemsTab
+	local gear, jewels = { }, { }
+	for _, slot in ipairs(itemsTab.orderedSlots or { }) do
+		local item = itemsTab.items[slot.selItemId]
+		if item then
+			if slot.nodeId then
+				local node = build.spec and build.spec.nodes[slot.nodeId]
+				if node and build.spec.allocNodes[slot.nodeId] then
+					jewels[#jewels + 1] = { slot = slot.slotName, label = slot.label or slot.slotName, nodeId = slot.nodeId, item = itemDetail(item, 1) }
+				end
+			else
+				gear[#gear + 1] = {
+					slot = slot.slotName, label = slot.label or slot.slotName,
+					inactive = (slot.inactive and true) or nil, weaponSet = slot.weaponSet,
+					item = itemDetail(item, slot.slotNum),
+				}
+			end
+		end
+	end
+	return gear, jewels
+end
+
+local function details()
+	local gear, jewels = gearAndJewels()
+	local env = build.calcsTab.mainEnv
+	local warns = warnings(build.displayStats, env.player)
+	return {
+		gear = gear,
+		jewels = jewels,
+		skills = skills(),
+		passives = passives(),
+		sheet = fullSheet(),
+		warnings = warns,
+		weaponSet = env.weaponSet or 1,
+	}
+end
+
+-- What the build would lose and gain if the item in a slot were taken off.
+local function removeFromSlot(slotName)
+	local itemsTab = build.itemsTab
+	local slot = itemsTab.slots[slotName]
+	if not slot then error("no such slot: " .. tostring(slotName), 0) end
+	local item = itemsTab.items[slot.selItemId]
+	if not item then error("nothing is equipped in " .. tostring(slot.label or slotName), 0) end
+	itemsTab:UpdateSockets()
+	local calcFunc, calcBase = build.calcsTab:GetMiscCalculator()
+	local output
+	if item.base and item.base.flask and build.calcsTab.mainEnv.flasks[item] then
+		output = calcFunc({ toggleFlask = item })
+	elseif item.base and item.base.charm and build.calcsTab.mainEnv.charms[item] then
+		output = calcFunc({ toggleCharm = item })
+	else
+		output = calcFunc({ repSlotName = slotName, repItem = nil })
+	end
+	return { slot = slotName, label = slot.label or slotName, item = itemInfo(item), rows = compareOutputs(calcBase, output) }
 end
 
 ---------------------------------------------------------------------------------------------
@@ -318,6 +614,16 @@ end
 function handlers.summary()
 	if not loaded then error("no build loaded", 0) end
 	return summary()
+end
+
+function handlers.details()
+	if not loaded then error("no build loaded", 0) end
+	return details()
+end
+
+function handlers.remove(req)
+	if not loaded then error("no build loaded", 0) end
+	return removeFromSlot(req.slot)
 end
 
 function handlers.compare(req)

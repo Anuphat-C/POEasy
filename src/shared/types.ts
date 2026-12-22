@@ -1,4 +1,4 @@
-import type { BuildState, LocalBuildList } from './build'
+import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, LocalBuildList } from './build'
 import type { AppConfig } from './config'
 import type { CheckFilters, PriceCheckView } from './pricecheck'
 
@@ -125,6 +125,9 @@ export interface OverlayScene {
   currencyIcons: PriceSummary['currencyIcons']
 }
 
+/** A Path of Building answer: result is null when no build is loaded. */
+export type EngineAnswer<T> = { ok: true; result: T | null } | { ok: false; error: string }
+
 export interface PoeasyApi {
   getState(): Promise<AppState>
   setConfig(patch: Partial<AppConfig>): Promise<AppState>
@@ -150,6 +153,11 @@ export interface PoeasyApi {
     useCode(text: string): Promise<string | null>
     reload(): Promise<void>
     clear(): Promise<void>
+    details(): Promise<BuildDetails | null>
+    /** What taking the item out of a slot would change. */
+    remove(slot: string): Promise<EngineAnswer<BuildRemoveResult>>
+    /** What equipping a pasted item (copied in game with Ctrl+C) would change. */
+    tryItem(text: string): Promise<EngineAnswer<BuildCompareResult>>
   }
   onState(cb: (state: AppState) => void): () => void
   onOverlayScene(cb: (scene: OverlayScene) => void): () => void

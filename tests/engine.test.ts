@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { PobClient } from '../src/main/build/pobClient'
-import type { BuildCompareResult } from '../src/shared/build'
+import type { BuildCompareResult, BuildDetails, BuildRemoveResult } from '../src/shared/build'
 
 const base = resolve('native/pob')
 const paths = {
@@ -36,6 +36,25 @@ Item Level: 45
 9% increased Cast Speed
 +13 to Intelligence
 `
+
+/** The blank character wearing the ring above. */
+const WITH_RING = `<?xml version="1.0" encoding="UTF-8"?>
+<PathOfBuilding2>
+	<Build level="60" className="Warrior" ascendClassName="None" mainSocketGroup="1" viewMode="ITEMS" targetVersion="0_1"></Build>
+	<Items activeItemSet="1">
+		<Item id="1">
+Rarity: RARE
+Gale Coil
+Sapphire Ring
+Item Level: 45
+Implicits: 1
++22% to Cold Resistance
++69 to maximum Life
++13 to Intelligence
+		</Item>
+		<ItemSet id="1"><Slot name="Ring 1" itemId="1"/></ItemSet>
+	</Items>
+</PathOfBuilding2>`
 
 describe.skipIf(!ready)('build engine', () => {
   const pob = new PobClient(paths)
@@ -70,4 +89,21 @@ describe.skipIf(!ready)('build engine', () => {
       /base type|could not read/
     )
   })
+
+  it('describes worn gear and what taking it off would change', async () => {
+    await pob.request('load', { xml: WITH_RING, name: 'Ring' }, 90_000)
+    const d = await pob.request<BuildDetails>('details', {})
+    const ring = d.gear.find((g) => g.slot === 'Ring 1')!
+    expect(ring.item.title ?? ring.item.name).toContain('Gale Coil')
+    expect(ring.item.mods.map((m) => [m.kind, m.text])).toEqual([
+      ['implicit', '+22% to Cold Resistance'],
+      ['explicit', '+69 to maximum Life'],
+      ['explicit', '+13 to Intelligence']
+    ])
+    expect(d.sheet.find((r) => r.stat === 'Life')?.value).toBeGreaterThan(0)
+    const off = await pob.request<BuildRemoveResult>('remove', { slot: 'Ring 1' })
+    expect(off.rows.find((r) => r.stat === 'Life')).toMatchObject({ better: false })
+    expect(off.rows.find((r) => r.stat === 'ColdResist')?.diff).toBe(-22)
+    await expect(pob.request('remove', { slot: 'Ring 2' })).rejects.toThrow(/nothing is equipped/)
+  }, 120_000)
 })

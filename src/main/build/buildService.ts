@@ -2,12 +2,16 @@ import { EventEmitter } from 'node:events'
 import { type StatsListener, unwatchFile, watchFile } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type {
-  BuildCompareResult,
-  BuildSource,
-  BuildState,
-  BuildSummary,
-  LocalBuildList
+import {
+  type BuildCompareResult,
+  type BuildDetails,
+  type BuildItemDetail,
+  type BuildRemoveResult,
+  type BuildSource,
+  type BuildState,
+  type BuildSummary,
+  type LocalBuildList,
+  diffSheets
 } from '@shared/build'
 import { userAgent } from '../http'
 import { BuildCodeError, checkBuildXml, decodeBuildCode, parseBuildInput, readBuildHeader } from './buildCode'
@@ -33,6 +37,41 @@ function normalizeSummary(raw: Record<string, unknown>, name: string): BuildSumm
   }
 }
 
+const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
+
+/** Lua sends empty tables as [], so objects and lists are checked here. */
+export function normalizeItemDetail(raw: unknown): BuildItemDetail {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const requires = r.requires && !Array.isArray(r.requires) ? (r.requires as BuildItemDetail['requires']) : {}
+  return {
+    ...(r as unknown as BuildItemDetail),
+    name: String(r.name ?? ''),
+    rarity: String(r.rarity ?? 'NORMAL'),
+    properties: asArray(r.properties),
+    requires,
+    mods: asArray(r.mods)
+  }
+}
+
+function normalizeDetails(raw: Record<string, unknown>, loadedAt: number): BuildDetails {
+  const p = raw.passives && !Array.isArray(raw.passives) ? (raw.passives as Record<string, unknown>) : null
+  return {
+    loadedAt,
+    gear: asArray<BuildDetails['gear'][number]>(raw.gear).map((g) => ({ ...g, item: normalizeItemDetail(g.item) })),
+    jewels: asArray<BuildDetails['jewels'][number]>(raw.jewels).map((g) => ({ ...g, item: normalizeItemDetail(g.item) })),
+    skills: asArray<BuildDetails['skills'][number]>(raw.skills).map((g) => ({ ...g, gems: asArray(g.gems) })),
+    passives: p
+      ? { used: Number(p.used ?? 0), ascendancy: Number(p.ascendancy ?? 0), keystones: asArray<string>(p.keystones) }
+      : null,
+    sheet: asArray(raw.sheet),
+    warnings: asArray(raw.warnings),
+    lastChange: null
+  }
+}
+
+const sameBuild = (a: BuildSource | null | undefined, b: BuildSource): boolean =>
+  !!a && a.kind === b.kind && (a.path ?? a.link ?? a.name) === (b.path ?? b.link ?? b.name)
+
 /**
  * Holds the player's build and asks Path of Building what an item would change.
  * A build comes from a PoB file on this PC (followed as it changes) or from a pasted code.
@@ -52,6 +91,8 @@ export class BuildService extends EventEmitter {
   private loading: Promise<void> | null = null
   private run = 0
   private watched: { path: string; listener: StatsListener } | null = null
+  private detailCache: BuildDetails | null = null
+  private lastDetailSource: BuildSource | null = null
 
   constructor(
     private readonly engine: PobClient,
@@ -140,6 +181,8 @@ export class BuildService extends EventEmitter {
     this.unwatch()
     this.xml = null
     this.engineHasBuild = false
+    this.detailCache = null
+    this.lastDetailSource = null
     this.engine.dispose()
     this.remember(null)
     this.set({ status: 'none', source: null, summary: null, message: null, loadedAt: null, pobVersion: this.current.pobVersion })
@@ -150,17 +193,35 @@ export class BuildService extends EventEmitter {
     if (s) await this.restore(s)
   }
 
-  /** What equipping the item would change. Null when no build is loaded. */
-  async compare(itemText: string): Promise<BuildCompareResult | null> {
-    if (!this.xml || this.current.status === 'none') return null
+  /** Gear, jewels, skills and PoB's stat list for the loaded build. */
+  details(): BuildDetails | null {
+    return this.current.status === 'none' ? null : this.detailCache
+  }
+
+  /** Makes sure the engine holds the build. False when there is no build to give it. */
+  private async ensureEngine(): Promise<boolean> {
+    if (!this.xml || this.current.status === 'none') return false
     if (this.loading) await this.loading.catch(() => undefined)
     if (!this.engineHasBuild && this.xml && this.current.source) {
       await this.loadIntoEngine(this.current.source, this.xml, this.run)
     }
-    if (!this.engineHasBuild) return null
+    return this.engineHasBuild
+  }
+
+  /** What taking the item out of a slot would change. Null when no build is loaded. */
+  async remove(slot: string): Promise<BuildRemoveResult | null> {
+    if (!(await this.ensureEngine())) return null
+    const raw = await this.engine.request<BuildRemoveResult>('remove', { slot }, COMPARE_TIMEOUT_MS)
+    return { slot: raw.slot, label: raw.label, item: raw.item, rows: asArray(raw.rows) }
+  }
+
+  /** What equipping the item would change. Null when no build is loaded. */
+  async compare(itemText: string): Promise<BuildCompareResult | null> {
+    if (!(await this.ensureEngine())) return null
     const raw = await this.engine.request<BuildCompareResult>('compare', { item: itemText }, COMPARE_TIMEOUT_MS)
     return {
       item: raw.item,
+      detail: raw.detail ? normalizeItemDetail(raw.detail) : null,
       mainSkill: raw.mainSkill ?? null,
       slots: Array.isArray(raw.slots)
         ? raw.slots.map((s) => ({ ...s, rows: Array.isArray(s.rows) ? s.rows : [] }))
@@ -204,18 +265,43 @@ export class BuildService extends EventEmitter {
       if (run !== this.run) return
       this.engineHasBuild = true
       const summary = normalizeSummary(raw, source.name)
+      const loadedAt = Date.now()
+      await this.readDetails(source, loadedAt)
+      if (run !== this.run) return
       this.set({
         status: 'ready',
         source,
         summary,
         message: null,
-        loadedAt: Date.now(),
+        loadedAt,
         pobVersion: summary.pobVersion
       })
     } catch (err) {
       if (run !== this.run) return
       this.set({ ...this.current, status: 'error', message: this.explain(err) })
       throw err
+    }
+  }
+
+  /** Reads gear, skills and the stat list, and notes what moved since the build was last read. */
+  private async readDetails(source: BuildSource, loadedAt: number): Promise<void> {
+    const previous = this.detailCache
+    const wasSame = sameBuild(this.lastDetailSource, source)
+    try {
+      const raw = await this.engine.request<Record<string, unknown>>('details', {}, COMPARE_TIMEOUT_MS)
+      const next = normalizeDetails(raw, loadedAt)
+      if (previous && wasSame) {
+        const rows = diffSheets(previous.sheet, next.sheet)
+        // Nothing moved (e.g. the file was saved unchanged): keep the last real change on show.
+        next.lastChange = rows.length ? { at: loadedAt, rows } : previous.lastChange
+      }
+      this.detailCache = next
+      this.lastDetailSource = source
+    } catch (err) {
+      // The summary still works without the details; the Build page shows less.
+      console.error('[build] could not read build details:', err instanceof Error ? err.message : err)
+      this.detailCache = null
+      this.lastDetailSource = null
     }
   }
 

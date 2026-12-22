@@ -40,7 +40,12 @@ Phase 2 (build compare) is in progress:
 - POEasy runs Path of Building's calculation code without a window (`native/pob`, a small Rust host
   for PoB's own LuaJIT), so the numbers match PoB's "Equipping this item will give you" list
 - The price check panel shows what the item would change: DPS, effective HP, life / energy shield /
-  mana / spirit and resistances, per slot it fits (e.g. Ring 1 / Ring 2), with the full list below
+  mana / spirit and resistances, per slot it fits (e.g. Ring 1 / Ring 2), with every stat's before and
+  after below
+- The Build page shows the build like Path of Building does: worn gear on a character figure with each
+  item's properties and mods, jewels in the tree, skill gems and supports, and PoB's full stat list.
+  Picking an item shows what the build would lose without it; "Try an item" compares a pasted item;
+  saving the build again in PoB lists every stat that moved since the last save
 - No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
   the player pastes a link
 

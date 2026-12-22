@@ -16,10 +16,27 @@ class FakeEngine extends EventEmitter {
   calls: string[] = []
   running = false
   disposed = 0
-  async request(cmd: string): Promise<Record<string, unknown>> {
+  /** Life on the stat sheet the next 'details' answer reports. */
+  life = 1000
+  async request(cmd: string, payload?: Record<string, unknown>): Promise<Record<string, unknown>> {
     this.calls.push(cmd)
     this.running = true
     if (cmd === 'load') return { level: 90, className: 'Witch', ascendancy: 'Infernalist', stats: [], equipped: [], pobVersion: '0.27.0' }
+    if (cmd === 'details')
+      return {
+        gear: [{ slot: 'Ring 1', label: 'Ring 1', item: { name: 'Gale Coil', rarity: 'RARE', properties: [], requires: [], mods: [] } }],
+        jewels: [],
+        skills: [{ enabled: true, gems: [{ name: 'Spark', level: 20, enabled: true }] }],
+        passives: { used: 100, ascendancy: 6, keystones: [] },
+        sheet: [
+          { group: 'player', key: 'Life|Total Life', stat: 'Life', label: 'Total Life', value: this.life, text: String(this.life), fmt: 'd' },
+          { group: 'player', sep: true },
+          { group: 'player', key: 'Mana|Total Mana', label: 'Total Mana', value: 500, text: '500', fmt: 'd' }
+        ],
+        warnings: []
+      }
+    if (cmd === 'remove')
+      return { slot: payload?.slot, label: 'Ring 1', item: { name: 'Gale Coil', rarity: 'RARE' }, rows: [] }
     if (cmd === 'compare') return { item: { name: 'Ring', rarity: 'RARE' }, slots: [{ slot: 'Ring 1', label: 'Ring 1', rows: [] }], ms: 5 }
     throw new Error('unknown')
   }
@@ -51,7 +68,7 @@ describe('BuildService', () => {
     expect(remembered.at(-1)).toEqual({ kind: 'code', name: 'Imported Infernalist (level 90)' })
     const result = await service.compare('item')
     expect(result?.slots[0].slot).toBe('Ring 1')
-    expect(engine.calls).toEqual(['load', 'compare'])
+    expect(engine.calls).toEqual(['load', 'details', 'compare'])
   })
 
   it('reloads the build into a restarted engine before comparing', async () => {
@@ -59,7 +76,33 @@ describe('BuildService', () => {
     await service.useCode(CODE)
     engine.emit('restart')
     await service.compare('item')
-    expect(engine.calls).toEqual(['load', 'load', 'compare'])
+    expect(engine.calls).toEqual(['load', 'details', 'load', 'details', 'compare'])
+  })
+
+  it('reads gear, skills and the stat sheet after loading', async () => {
+    const { service } = setup()
+    expect(service.details()).toBeNull()
+    await service.useCode(CODE)
+    const d = service.details()!
+    expect(d.gear[0].item.requires).toEqual({})
+    expect(d.skills[0].gems[0].name).toBe('Spark')
+    expect(d.sheet).toHaveLength(3)
+    expect(d.lastChange).toBeNull()
+    expect((await service.remove('Ring 1'))?.slot).toBe('Ring 1')
+  })
+
+  it('lists what moved when the same build is read again', async () => {
+    const { engine, service } = setup()
+    await service.useCode(CODE)
+    engine.life = 1250
+    await service.reload()
+    const change = service.details()!.lastChange!
+    expect(change.rows).toEqual([
+      expect.objectContaining({ stat: 'Life', label: 'Total Life', before: 1000, after: 1250, diff: 250, better: true })
+    ])
+    // Reading it again with nothing new keeps the last real change on show.
+    await service.reload()
+    expect(service.details()!.lastChange).toEqual(change)
   })
 
   it('reports bad input without dropping the current build', async () => {

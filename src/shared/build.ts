@@ -48,9 +48,128 @@ export interface BuildSlotCompare {
 
 export interface BuildCompareResult {
   item: BuildItemRef
+  /** The item as PoB read it: properties and mods. */
+  detail?: BuildItemDetail | null
   mainSkill: string | null
   slots: BuildSlotCompare[]
   ms: number
+}
+
+/** One mod line of an item, as Path of Building shows it. */
+export interface BuildModLine {
+  kind: 'enchant' | 'rune' | 'implicit' | 'explicit'
+  text: string
+  crafted?: boolean
+  fractured?: boolean
+  desecrated?: boolean
+  mutated?: boolean
+  /** PoB does not count this mod in its numbers. */
+  unsupported?: boolean
+}
+
+export interface BuildItemProperty {
+  label: string
+  value: string
+  /** Changed from the base item by quality or mods. */
+  augmented?: boolean
+}
+
+export interface BuildItemDetail extends BuildItemRef {
+  /** Item class, e.g. "Crossbow" or "Body Armour". */
+  baseType?: string
+  itemLevel?: number
+  quality?: number
+  corrupted?: boolean
+  /** PoB does not know this item's base (it may be from an older version). */
+  unsupported?: boolean
+  properties: BuildItemProperty[]
+  requires: { level?: number; str?: number; dex?: number; int?: number }
+  mods: BuildModLine[]
+}
+
+export interface BuildGearSlot {
+  /** PoB slot name, e.g. "Weapon 1", "Weapon 1 Swap", "Ring 2", "Flask 1". */
+  slot: string
+  label: string
+  /** Weapon swap or a slot the build does not use right now. */
+  inactive?: boolean
+  weaponSet?: number
+  item: BuildItemDetail
+}
+
+export interface BuildJewel {
+  slot: string
+  label: string
+  nodeId: number
+  item: BuildItemDetail
+}
+
+export interface BuildGem {
+  name: string
+  level?: number
+  quality?: number
+  support?: boolean
+  enabled: boolean
+}
+
+export interface BuildSkillGroup {
+  label?: string
+  /** Item slot the gems are socketed in, when PoB knows it. */
+  slot?: string
+  /** Where a granted skill comes from, e.g. an item or the passive tree. */
+  source?: string
+  enabled: boolean
+  /** The skill the build's numbers are for. */
+  main?: boolean
+  gems: BuildGem[]
+}
+
+/** One line of PoB's stat list (the left side bar), or a gap between groups. */
+export interface BuildSheetRow {
+  sep?: boolean
+  group: 'player' | 'minion'
+  /** Stable id for comparing two sheets: stat name and label. */
+  key?: string
+  stat?: string
+  label?: string
+  /** The value as PoB prints it, e.g. "75% (+47%)". */
+  text?: string
+  value?: number
+  fmt?: string
+  /** CSS colour PoB uses for the label (life red, mana blue…). */
+  color?: string
+  lowerIsBetter?: boolean
+  /** PoB flags this value as a problem, e.g. a cost higher than the pool. */
+  warn?: boolean
+  /** A skill's own DPS line. */
+  skill?: boolean
+}
+
+/** Every stat that moved between two loads of the same build. */
+export interface BuildChangeLog {
+  at: number
+  rows: BuildStatRow[]
+}
+
+/** Everything the Build page shows beyond the summary. */
+export interface BuildDetails {
+  loadedAt: number
+  gear: BuildGearSlot[]
+  jewels: BuildJewel[]
+  skills: BuildSkillGroup[]
+  passives: { used: number; ascendancy: number; keystones: string[] } | null
+  sheet: BuildSheetRow[]
+  warnings: string[]
+  /** What changed since this build was last read, when it was saved again in PoB or reloaded. */
+  lastChange: BuildChangeLog | null
+}
+
+/** What taking an item off would change. */
+export interface BuildRemoveResult {
+  slot: string
+  label: string
+  item: BuildItemRef
+  rows: BuildStatRow[]
 }
 
 /** Build impact shown in the price check panel. */
@@ -187,4 +306,52 @@ export function formatRowDiff(row: BuildStatRow): string {
   const m = /\.(\d)f/.exec(row.fmt)
   const digits = m ? Number(m[1]) : 0
   return signed(row.diff, digits)
+}
+
+/** Formats a value with a PoB printf-style format: ".1f", "d%%", ".2fs", ".1fm"… */
+export function formatStatValue(value: number, fmt: string | undefined, sign = false): string {
+  const f = fmt ?? 'd'
+  const m = /(?:\.(\d))?[dfg]/.exec(f)
+  const digits = m?.[1] ? Number(m[1]) : 0
+  const suffix = m ? f.slice(m.index + m[0].length).replace('%%', '%') : ''
+  const body = sign
+    ? signed(value, digits)
+    : Number(value.toFixed(digits)).toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  return body + suffix
+}
+
+/**
+ * Every stat that differs between two PoB stat sheets, in the newer sheet's order, then stats
+ * that are gone. Values that print the same are left out.
+ */
+export function diffSheets(before: BuildSheetRow[], after: BuildSheetRow[]): BuildStatRow[] {
+  const keyed = (rows: BuildSheetRow[]): Map<string, BuildSheetRow> =>
+    new Map(rows.filter((r) => !r.sep && r.key && typeof r.value === 'number').map((r) => [`${r.group}|${r.key}`, r]))
+  const a = keyed(before)
+  const b = keyed(after)
+  const keys = [...b.keys(), ...[...a.keys()].filter((k) => !b.has(k))]
+  const out: BuildStatRow[] = []
+  for (const k of keys) {
+    const was = a.get(k)
+    const now = b.get(k)
+    const row = (now ?? was)!
+    const fmt = row.fmt ?? '.1f'
+    const x = was?.value ?? 0
+    const y = now?.value ?? 0
+    if (formatStatValue(x, fmt) === formatStatValue(y, fmt)) continue
+    const diff = y - x
+    const result: BuildStatRow = {
+      group: row.group,
+      stat: row.stat ?? row.key!,
+      label: row.label ?? row.key!,
+      diff,
+      before: x,
+      after: y,
+      fmt,
+      better: row.lowerIsBetter ? diff < 0 : diff > 0
+    }
+    if (x !== 0 && y !== 0 && !fmt.includes('%')) result.percent = (y / x) * 100 - 100
+    out.push(result)
+  }
+  return out
 }
