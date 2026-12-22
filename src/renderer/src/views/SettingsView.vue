@@ -1,0 +1,251 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { timeAgo } from '@shared/format'
+import type { AppConfig, HotkeyConfig } from '@shared/config'
+import type { AppState, League } from '@shared/types'
+import HotkeyInput from '../components/HotkeyInput.vue'
+
+const props = defineProps<{
+  state: AppState
+  update: (patch: Partial<AppConfig>) => Promise<void>
+}>()
+
+const leagues = ref<League[]>([])
+const leagueError = ref('')
+onMounted(async () => {
+  try {
+    leagues.value = await window.poeasy.listLeagues()
+  } catch {
+    leagueError.value = 'Could not load the league list from pathofexile.com. Showing the current league only.'
+  }
+})
+
+const hotkeyRows: { key: keyof HotkeyConfig; label: string }[] = [
+  { key: 'openApp', label: 'Open POEasy' },
+  { key: 'overlayCheck', label: 'Check overlay position' }
+]
+
+const u = computed(() => props.state.update)
+const updateLine = computed(() => {
+  const s = u.value
+  switch (s.status) {
+    case 'unavailable':
+      return s.message ?? 'Updates are not available in this build.'
+    case 'checking':
+      return 'Checking for a new version…'
+    case 'downloading':
+      return `Downloading version ${s.version}… ${Math.round(s.percent ?? 0)}%`
+    case 'ready':
+      return `Version ${s.version} is ready. It installs when you restart POEasy or quit it.`
+    case 'up-to-date':
+      return `You have the latest version.${s.checkedAt ? ` Checked ${timeAgo(s.checkedAt)}.` : ''}`
+    case 'error':
+      return s.message ?? 'The update check failed.'
+    default:
+      return props.state.config.autoUpdate
+        ? 'POEasy checks for new versions shortly after it starts, then every 4 hours.'
+        : 'Automatic checks are off. Use Check now to look for a new version.'
+  }
+})
+const busy = computed(() => u.value.status === 'checking' || u.value.status === 'downloading')
+const checkNow = (): Promise<void> => window.poeasy.checkForUpdates()
+const installNow = (): Promise<void> => window.poeasy.installUpdate()
+
+function setHotkey(key: keyof HotkeyConfig, combo: string): void {
+  void props.update({ hotkeys: { ...props.state.config.hotkeys, [key]: combo } })
+}
+</script>
+
+<template>
+  <div class="settings">
+    <h1>Settings</h1>
+
+    <section>
+      <h2>League</h2>
+      <label class="row">
+        <span>Prices for</span>
+        <select
+          class="field"
+          :value="state.config.league"
+          @change="update({ league: ($event.target as HTMLSelectElement).value })"
+        >
+          <option v-if="!leagues.some((l) => l.id === state.config.league)" :value="state.config.league">
+            {{ state.config.league }}
+          </option>
+          <option v-for="l in leagues" :key="l.id" :value="l.id">{{ l.text }}</option>
+        </select>
+      </label>
+      <p v-if="leagueError" class="error-text">{{ leagueError }}</p>
+    </section>
+
+    <section>
+      <h2>Small prices</h2>
+      <p class="muted">Items worth less than one divine are shown in this currency.</p>
+      <div class="choice" role="radiogroup" aria-label="Currency for small prices">
+        <label v-for="c in ['exalted', 'chaos'] as const" :key="c" :class="{ on: state.config.smallCurrency === c }">
+          <input
+            type="radio"
+            name="small"
+            :value="c"
+            :checked="state.config.smallCurrency === c"
+            @change="update({ smallCurrency: c })"
+          />
+          <img v-if="state.prices.currencyIcons[c]" :src="state.prices.currencyIcons[c]!" alt="" />
+          {{ c === 'exalted' ? 'Exalted Orb' : 'Chaos Orb' }}
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Hotkeys</h2>
+      <p class="muted">Click a key, then press the new combination. Esc cancels.</p>
+      <div v-for="h in hotkeyRows" :key="h.key" class="row">
+        <span>{{ h.label }}</span>
+        <HotkeyInput :value="state.config.hotkeys[h.key]" @change="setHotkey(h.key, $event)" />
+        <span v-if="state.hotkeys.failed[h.key]" class="error-text">{{ state.hotkeys.failed[h.key] }}</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Updates</h2>
+      <p class="current">
+        Installed version <span class="num">{{ state.version }}</span>
+      </p>
+      <label class="check">
+        <input
+          type="checkbox"
+          :checked="state.config.autoUpdate"
+          :disabled="u.status === 'unavailable'"
+          @change="update({ autoUpdate: ($event.target as HTMLInputElement).checked })"
+        />
+        Download new versions automatically
+      </label>
+      <p
+        class="update-line"
+        :class="{ 'error-text': u.status === 'error', muted: u.status !== 'error' }"
+        role="status"
+      >
+        {{ updateLine }}
+      </p>
+      <div v-if="u.status === 'downloading'" class="bar" aria-hidden="true">
+        <span :style="{ width: `${Math.round(u.percent ?? 0)}%` }" />
+      </div>
+      <div class="actions">
+        <button v-if="u.status === 'ready'" class="btn btn-primary" @click="installNow">
+          Restart to update
+        </button>
+        <button v-else class="btn" :disabled="busy || u.status === 'unavailable'" @click="checkNow">
+          {{ u.status === 'checking' ? 'Checking…' : 'Check now' }}
+        </button>
+      </div>
+      <p class="muted small">
+        Updates never restart POEasy while you play. A downloaded update waits until you restart or quit.
+      </p>
+    </section>
+
+    <section>
+      <h2>Startup</h2>
+      <label class="check">
+        <input
+          type="checkbox"
+          :checked="state.config.startMinimized"
+          @change="update({ startMinimized: ($event.target as HTMLInputElement).checked })"
+        />
+        Start in the tray without opening this window
+      </label>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.settings {
+  display: grid;
+  gap: var(--space-5);
+  max-width: 640px;
+}
+section {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--stone-line);
+}
+section p {
+  margin: 0;
+}
+.row {
+  display: grid;
+  grid-template-columns: 200px auto 1fr;
+  align-items: center;
+  gap: var(--space-3);
+}
+select.field {
+  min-width: 260px;
+}
+.choice {
+  display: flex;
+  gap: var(--space-2);
+}
+.choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 38px;
+  padding: 0 var(--space-4) 0 var(--space-2);
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  cursor: pointer;
+}
+.choice label.on {
+  border-color: var(--brass);
+  background: var(--stone-1);
+}
+.choice label:focus-within {
+  box-shadow: var(--focus);
+}
+.choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.choice img {
+  width: 24px;
+  height: 24px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+.current {
+  font-weight: 500;
+}
+.update-line {
+  max-width: 60ch;
+}
+.bar {
+  height: 4px;
+  max-width: 320px;
+  background: var(--stone-2);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.bar span {
+  display: block;
+  height: 100%;
+  background: var(--brass);
+  transition: width 200ms;
+}
+.actions {
+  display: flex;
+  gap: var(--space-2);
+}
+.small {
+  font-size: var(--t-xs);
+}
+.check input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brass);
+}
+</style>

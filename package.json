@@ -1,0 +1,43 @@
+{
+  "name": "poeasy",
+  "productName": "POEasy",
+  "version": "0.1.0",
+  "description": "Path of Exile 2 helper: price checks, panel price overlays, build compare and crafting odds.",
+  "private": true,
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "vitest run",
+    "dist": "electron-vite build && electron-builder --win --publish never",
+    "release": "electron-vite build && electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11",
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "@fontsource/barlow-semi-condensed": "^5.3.1",
+    "@types/node": "^26.6.12",
+    "@vitejs/plugin-vue": "^6.1.2",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "vue": "^3.5.48",
+    "vue-tsc": "^3.4.4"
+  },
+  "allowScripts": {
+    "electron@45.8.2": true,
+    "electron-winstaller@5.4.0": true,
+    "koffi@3.5.1": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Anuphat-C/POEasy.git"
+  }
+}

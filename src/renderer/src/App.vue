@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { useAppState } from './useAppState'
+import OverviewView from './views/OverviewView.vue'
+import PricesView from './views/PricesView.vue'
+import SettingsView from './views/SettingsView.vue'
+
+type Page = 'overview' | 'prices' | 'settings'
+const pages: { id: Page; label: string }[] = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'prices', label: 'Prices' },
+  { id: 'settings', label: 'Settings' }
+]
+const page = ref<Page>('overview')
+const { state, update } = useAppState()
+const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
+</script>
+
+<template>
+  <div class="shell">
+    <header class="titlebar">
+      <span class="brand">POEasy</span>
+      <span v-if="state" class="league">{{ state.config.league }}</span>
+      <button
+        v-if="state?.update.status === 'ready'"
+        class="update-ready"
+        @click="installUpdate"
+      >
+        Restart to update to {{ state.update.version }}
+      </button>
+    </header>
+
+    <nav class="rail" aria-label="Sections">
+      <button
+        v-for="p in pages"
+        :key="p.id"
+        class="rail-item"
+        :class="{ active: page === p.id }"
+        :aria-current="page === p.id ? 'page' : undefined"
+        @click="page = p.id"
+      >
+        {{ p.label }}
+      </button>
+      <span v-if="state" class="version num">v{{ state.version }}</span>
+    </nav>
+
+    <main class="content">
+      <template v-if="state">
+        <OverviewView v-if="page === 'overview'" :state="state" @go="page = $event" />
+        <PricesView v-else-if="page === 'prices'" :state="state" />
+        <SettingsView v-else :state="state" :update="update" />
+      </template>
+    </main>
+  </div>
+</template>
+
+<style>
+body {
+  background: var(--stone-0);
+  overflow: hidden;
+}
+</style>
+
+<style scoped>
+.shell {
+  display: grid;
+  grid-template-columns: 176px 1fr;
+  grid-template-rows: 40px 1fr;
+  height: 100vh;
+}
+.titlebar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-4);
+  -webkit-app-region: drag;
+  border-bottom: 1px solid var(--stone-line);
+}
+.brand {
+  font-size: var(--t-md);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--brass-hi);
+}
+.league {
+  color: var(--bone-dim);
+}
+.update-ready {
+  /* Sits left of the window buttons drawn by the title bar overlay. */
+  margin-left: auto;
+  margin-right: 140px;
+  height: 26px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--brass);
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--brass-hi);
+  font-weight: 600;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.update-ready:hover {
+  background: var(--brass);
+  color: var(--brass-ink);
+}
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-4) var(--space-2);
+  border-right: 1px solid var(--stone-line);
+}
+.rail-item {
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0 var(--r-control) var(--r-control) 0;
+  background: none;
+  text-align: left;
+  font-size: var(--t-md);
+  color: var(--bone-dim);
+  cursor: pointer;
+}
+.rail-item:hover {
+  background: var(--stone-1);
+  color: var(--bone);
+}
+.rail-item.active {
+  border-left-color: var(--brass);
+  background: var(--stone-1);
+  color: var(--bone);
+  font-weight: 600;
+}
+.version {
+  margin-top: auto;
+  padding: 0 var(--space-3);
+  font-size: var(--t-xs);
+  color: var(--bone-dim);
+}
+.content {
+  overflow-y: auto;
+  padding: var(--space-6) var(--space-6) var(--space-6);
+}
+</style>

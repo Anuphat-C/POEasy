@@ -1,0 +1,28 @@
+appId: app.poeasy.desktop
+productName: POEasy
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**
+  - package.json
+extraResources:
+  - from: resources
+    to: resources
+    filter: ['*.png']
+asarUnpack:
+  - node_modules/koffi/**
+win:
+  target: nsis
+  icon: resources/icon.png
+  artifactName: ${productName}-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+# Auto-update feed: the installed app reads latest.yml from this repo's GitHub Releases.
+# The repo must stay public so players can download updates without a token.
+publish:
+  provider: github
+  owner: Anuphat-C
+  repo: POEasy
+  releaseType: release

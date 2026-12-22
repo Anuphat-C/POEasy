@@ -1,0 +1,166 @@
+/*
+  POEasy design tokens.
+  Palette: a night-time stash tab. Slate-teal stone instead of black, bone-coloured
+  text, and brass for anything you can press. Currency colours follow the orbs
+  players already recognise, so a price reads at a glance mid-fight.
+*/
+@import '@fontsource/barlow-semi-condensed/400.css';
+@import '@fontsource/barlow-semi-condensed/500.css';
+@import '@fontsource/barlow-semi-condensed/600.css';
+@import '@fontsource/barlow-semi-condensed/700.css';
+
+:root {
+  --stone-0: #172024; /* window */
+  --stone-1: #1e2a2f; /* panels */
+  --stone-2: #263439; /* raised, hover */
+  --stone-line: #33444b;
+  --bone: #e8e1d0;
+  --bone-dim: #94a29f;
+  --brass: #c9a45c;
+  --brass-hi: #e0bd76;
+  --brass-ink: #241b0b;
+
+  --divine: #e7c873;
+  --exalted: #cfd6de;
+  --chaos: #c98a55;
+
+  --ok: #7bc08a;
+  --warn: #e0a64a;
+  --bad: #e26b5a;
+
+  --font: 'Barlow Semi Condensed', 'Segoe UI', sans-serif;
+
+  /* Type scale, ratio ~1.25 from 14px */
+  --t-xs: 12px;
+  --t-sm: 14px;
+  --t-md: 16px;
+  --t-lg: 20px;
+  --t-xl: 28px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+
+  /* Two radii only: controls are slightly rounded, frames are square-cut. */
+  --r-control: 4px;
+  --r-frame: 2px;
+
+  --focus: 0 0 0 2px var(--stone-0), 0 0 0 4px var(--brass-hi);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: var(--t-sm);
+  line-height: 1.45;
+  color: var(--bone);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ----- shared controls ----- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 34px;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  background: var(--stone-1);
+  font-weight: 500;
+  cursor: pointer;
+}
+.btn:hover:not(:disabled) {
+  background: var(--stone-2);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.btn-primary {
+  border-color: var(--brass);
+  background: var(--brass);
+  color: var(--brass-ink);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--brass-hi);
+}
+
+.field {
+  height: 34px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  background: var(--stone-0);
+}
+.field:hover {
+  border-color: var(--bone-dim);
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--stone-line);
+  border-bottom-width: 2px;
+  border-radius: var(--r-control);
+  background: var(--stone-1);
+  font-family: var(--font);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.2;
+}
+h1 {
+  font-size: var(--t-xl);
+}
+h2 {
+  font-size: var(--t-lg);
+}
+.muted {
+  color: var(--bone-dim);
+}
+.error-text {
+  color: var(--bad);
+}

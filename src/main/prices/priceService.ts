@@ -1,0 +1,199 @@
+import { EventEmitter } from 'node:events'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { PriceEntry, PriceSummary } from '@shared/types'
+import { getJson } from '../http'
+import { EXCHANGE_CATEGORIES, exchangeUrl, parseExchange } from './ninja'
+
+/** poe.ninja recalculates about once an hour; asking more often only adds load. */
+const REFRESH_MS = 60 * 60 * 1000
+const RETRY_MS = [60_000, 2 * 60_000, 5 * 60_000, 15 * 60_000]
+const CONCURRENCY = 3
+
+interface CacheFile {
+  league: string
+  fetchedAt: number
+  exaltedPerDivine: number | null
+  entries: PriceEntry[]
+}
+
+export class PriceService extends EventEmitter {
+  private league = ''
+  private entries: PriceEntry[] = []
+  private byName = new Map<string, PriceEntry>()
+  private summary: PriceSummary = {
+    league: '',
+    status: 'idle',
+    itemCount: 0,
+    fetchedAt: null,
+    exaltedPerDivine: null,
+    currencyIcons: { divine: null, exalted: null, chaos: null },
+    error: null
+  }
+  private timer: NodeJS.Timeout | null = null
+  private failures = 0
+  private inflight: { league: string; done: Promise<void> } | null = null
+
+  constructor(private readonly dir: string) {
+    super()
+  }
+
+  get state(): PriceSummary {
+    return this.summary
+  }
+
+  /** Switches league: shows the cached prices at once, then refreshes them if they are stale. */
+  async setLeague(league: string): Promise<void> {
+    if (league === this.league) return
+    this.league = league
+    this.clearTimer()
+    this.failures = 0
+    this.apply([], null, null)
+    this.patch({ league, status: 'idle', error: null })
+
+    const cached = await this.readCache(league)
+    if (cached && league === this.league) {
+      this.apply(cached.entries, cached.fetchedAt, cached.exaltedPerDivine)
+      this.patch({ status: 'ready' })
+    }
+    const age = cached ? Date.now() - cached.fetchedAt : Infinity
+    if (age >= REFRESH_MS) void this.refresh()
+    else this.schedule(REFRESH_MS - age)
+  }
+
+  refresh(): Promise<void> {
+    // Reuse a fetch already running for this league; a fetch for an old league is left to finish
+    // and discard its result.
+    if (this.inflight?.league === this.league) return this.inflight.done
+    const job = {
+      league: this.league,
+      done: this.fetchAll().finally(() => {
+        if (this.inflight === job) this.inflight = null
+      })
+    }
+    this.inflight = job
+    return job.done
+  }
+
+  search(query: string, limit = 50): PriceEntry[] {
+    const q = query.trim().toLowerCase()
+    const value = (e: PriceEntry): number => e.divine ?? -1
+    if (!q) return [...this.entries].sort((a, b) => value(b) - value(a)).slice(0, limit)
+    return this.entries
+      .filter((e) => e.name.toLowerCase().includes(q))
+      .sort((a, b) => {
+        const sa = a.name.toLowerCase().startsWith(q) ? 0 : 1
+        const sb = b.name.toLowerCase().startsWith(q) ? 0 : 1
+        return sa - sb || value(b) - value(a)
+      })
+      .slice(0, limit)
+  }
+
+  get(name: string): PriceEntry | undefined {
+    return this.byName.get(name.toLowerCase())
+  }
+
+  dispose(): void {
+    this.clearTimer()
+  }
+
+  private async fetchAll(): Promise<void> {
+    const league = this.league
+    this.clearTimer()
+    this.patch({ status: 'loading', error: null })
+
+    const results: PriceEntry[] = []
+    let rate: number | null = null
+    let failed = 0
+    let lastError = ''
+    const queue: string[] = [...EXCHANGE_CATEGORIES]
+    const worker = async (): Promise<void> => {
+      for (let cat = queue.shift(); cat; cat = queue.shift()) {
+        try {
+          const parsed = parseExchange(await getJson(exchangeUrl(league, cat)), cat)
+          results.push(...parsed.entries)
+          if (cat === 'Currency' && parsed.exaltedPerDivine) rate = parsed.exaltedPerDivine
+        } catch (err) {
+          failed++
+          lastError = err instanceof Error ? err.message : String(err)
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: CONCURRENCY }, worker))
+
+    if (league !== this.league) return // league changed while fetching
+
+    if (results.length === 0) {
+      this.failures++
+      this.patch({
+        status: this.entries.length ? 'ready' : 'error',
+        error: `Could not load prices from poe.ninja (${lastError || 'no data for this league'}).`
+      })
+      this.schedule(RETRY_MS[Math.min(this.failures - 1, RETRY_MS.length - 1)])
+      return
+    }
+
+    this.failures = 0
+    const fetchedAt = Date.now()
+    this.apply(results, fetchedAt, rate)
+    this.patch({
+      status: 'ready',
+      error: failed ? `${failed} of ${EXCHANGE_CATEGORIES.length} categories failed to load.` : null
+    })
+    this.schedule(REFRESH_MS)
+    await this.writeCache({ league, fetchedAt, exaltedPerDivine: rate, entries: results })
+  }
+
+  private apply(entries: PriceEntry[], fetchedAt: number | null, rate: number | null): void {
+    this.entries = entries
+    this.byName = new Map(entries.map((e) => [e.name.toLowerCase(), e]))
+    const icon = (name: string): string | null => this.byName.get(name)?.image ?? null
+    this.patch({
+      itemCount: entries.length,
+      fetchedAt,
+      exaltedPerDivine: rate,
+      currencyIcons: {
+        divine: icon('divine orb'),
+        exalted: icon('exalted orb'),
+        chaos: icon('chaos orb')
+      }
+    })
+  }
+
+  private patch(p: Partial<PriceSummary>): void {
+    this.summary = { ...this.summary, ...p }
+    this.emit('change', this.summary)
+  }
+
+  private schedule(ms: number): void {
+    this.clearTimer()
+    this.timer = setTimeout(() => void this.refresh(), ms)
+  }
+
+  private clearTimer(): void {
+    if (this.timer) clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  private cachePath(league: string): string {
+    return join(this.dir, `prices-${league.replace(/[^a-z0-9]+/gi, '_').toLowerCase()}.json`)
+  }
+
+  private async readCache(league: string): Promise<CacheFile | null> {
+    try {
+      const data = JSON.parse(await readFile(this.cachePath(league), 'utf8')) as CacheFile
+      return data.league === league && Array.isArray(data.entries) ? data : null
+    } catch {
+      return null
+    }
+  }
+
+  private async writeCache(data: CacheFile): Promise<void> {
+    try {
+      await mkdir(this.dir, { recursive: true })
+      await writeFile(this.cachePath(data.league), JSON.stringify(data))
+    } catch (err) {
+      console.error('[prices] cache write failed', err)
+    }
+  }
+}
