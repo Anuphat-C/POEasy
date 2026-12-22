@@ -6,9 +6,11 @@ import type { AppConfig } from '@shared/config'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
+import { ItemArt } from './build/itemArt'
 import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
+import { userAgent } from './http'
 import { Hotkeys } from './hotkeys'
 import { listLeagues } from './leagues'
 import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
@@ -42,6 +44,7 @@ function start(): void {
   const prices = new PriceService(join(dataDir, 'price-cache'))
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
+  const itemArt = new ItemArt(join(dataDir, 'item-art'), userAgent)
   const build = new BuildService(new PobClient(), join(dataDir, 'build'), app.getPath('documents'), (source) =>
     config.update({ buildSource: source })
   )
@@ -339,6 +342,9 @@ function start(): void {
   ipcMain.handle('poeasy:build-reload', () => build.reload())
   ipcMain.handle('poeasy:build-clear', () => build.clear())
   ipcMain.handle('poeasy:build-details', () => build.details())
+  ipcMain.handle('poeasy:item-art', (_e, names: unknown) =>
+    itemArt.pictures(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [])
+  )
   ipcMain.handle('poeasy:build-remove', async (_e, slot: string) => {
     try {
       return { ok: true, result: await build.remove(String(slot ?? '').slice(0, 100)) }

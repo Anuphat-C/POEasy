@@ -137,6 +137,31 @@ onMounted(() => void loadDetails())
 // Fetch again only when a new read of the build lands, not on every app update.
 watch(() => `${b.value.loadedAt}|${b.value.status}`, () => void loadDetails())
 
+/* ------------------------------------------------------------ item art */
+/** Item pictures by name, from the community wiki (cached on disk by the app). */
+const art = ref<Record<string, string>>({})
+/** Uniques have their own picture; everything else looks like its base item. */
+function artNames(item: { title?: string; baseName?: string; name: string; rarity: string }): string[] {
+  const unique = /unique|relic/i.test(item.rarity)
+  return [unique ? item.title : undefined, item.baseName ?? (item.title ? undefined : item.name)].filter(
+    (n): n is string => !!n
+  )
+}
+function artFor(item: { title?: string; baseName?: string; name: string; rarity: string } | null | undefined): string | null {
+  if (!item) return null
+  for (const n of artNames(item)) if (art.value[n]) return art.value[n]
+  return null
+}
+async function loadArt(items: { title?: string; baseName?: string; name: string; rarity: string }[]): Promise<void> {
+  const names = items.flatMap(artNames).filter((n) => !(n in art.value))
+  if (!names.length) return
+  const found = await window.poeasy.build.art(names)
+  art.value = { ...art.value, ...found }
+}
+watch(details, (d) => {
+  if (d) void loadArt([...d.gear.map((g) => g.item), ...d.jewels.map((j) => j.item)])
+})
+
 type Tab = 'gear' | 'skills' | 'stats' | 'try'
 const tab = ref<Tab>('gear')
 const tabs: { id: Tab; label: string }[] = [
@@ -276,6 +301,7 @@ async function tryItem(): Promise<void> {
   }
   tryResult.value = answer.result
   trySlot.value = 0
+  if (answer.result?.detail) void loadArt([answer.result.detail])
   if (answer.result && !answer.result.slots.length) tryError.value = 'This item does not fit any slot this build uses.'
 }
 /** PoB names granted skills by where they come from, e.g. "Tree:11641". */
@@ -382,7 +408,8 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                 :title="gearBySlot.get(c.slot) ? `${c.label}: ${gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name}` : `${c.label}: empty`"
                 @click="pick(c.slot, c.label)"
               >
-                <SlotGlyph :kind="c.kind" class="glyph" />
+                <img v-if="artFor(gearBySlot.get(c.slot)?.item)" :src="artFor(gearBySlot.get(c.slot)?.item)!" alt="" class="art" />
+                <SlotGlyph v-else :kind="c.kind" class="glyph" />
                 <span v-if="gearBySlot.get(c.slot)" class="tile-name">{{ gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name }}</span>
               </button>
             </div>
@@ -396,7 +423,8 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                 :title="gearBySlot.get(c.slot) ? `${c.label}: ${gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name}` : `${c.label}: empty`"
                 @click="pick(c.slot, c.label)"
               >
-                <SlotGlyph :kind="c.kind" class="glyph" />
+                <img v-if="artFor(gearBySlot.get(c.slot)?.item)" :src="artFor(gearBySlot.get(c.slot)?.item)!" alt="" class="art" />
+                <SlotGlyph v-else :kind="c.kind" class="glyph" />
               </button>
             </div>
 
@@ -405,7 +433,8 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
               <ul>
                 <li v-for="j in details.jewels" :key="j.slot">
                   <button class="jewel" :class="[rarity(j.item.rarity), { on: selected === j.slot }]" @click="pick(j.slot, 'a passive tree socket')">
-                    <SlotGlyph kind="jewel" class="glyph" />
+                    <img v-if="artFor(j.item)" :src="artFor(j.item)!" alt="" class="jewel-art" />
+                    <SlotGlyph v-else kind="jewel" class="glyph" />
                     <span>{{ j.item.title ?? j.item.name }}</span>
                   </button>
                 </li>
@@ -414,7 +443,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
           </div>
 
           <div v-if="selectedItem" class="inspect">
-            <ItemCard :item="selectedItem" :slot-label="selectedLabel" />
+            <ItemCard :item="selectedItem" :slot-label="selectedLabel" :image="artFor(selectedItem)" />
             <section class="without">
               <h3>Without this item</h3>
               <p class="muted small">
@@ -516,7 +545,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
           </div>
           <p v-if="tryError" class="error-text">{{ tryError }}</p>
           <div v-if="tryResult && tryActive" class="inspect try-result">
-            <ItemCard v-if="tryResult.detail" :item="tryResult.detail" />
+            <ItemCard v-if="tryResult.detail" :item="tryResult.detail" :image="artFor(tryResult.detail)" />
             <section class="without">
               <div v-if="tryResult.slots.length > 1" class="sets" role="radiogroup" aria-label="Slot">
                 <button
@@ -550,6 +579,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
         </div>
 
         <p class="muted how">
+          <template v-if="Object.keys(art).length">Item pictures from the community wiki, poe2wiki.net. </template>
           Press <kbd>{{ hotkey }}</kbd> on gear in game: the price check shows what it would change in this build,
           worked out by Path of Building {{ b.pobVersion }}.
         </p>
@@ -991,6 +1021,33 @@ h3 {
   background: transparent;
   color: color-mix(in srgb, var(--bone-dim) 45%, transparent);
   cursor: default;
+}
+.tile .art {
+  position: absolute;
+  inset: 4px 4px 16px;
+  width: calc(100% - 8px);
+  height: calc(100% - 20px);
+  object-fit: contain;
+  filter: drop-shadow(0 2px 4px rgb(0 0 0 / 55%));
+}
+.a-ring1 .art,
+.a-ring2 .art,
+.a-amulet .art,
+.a-belt .art,
+.tile.small .art {
+  inset: 3px;
+  width: calc(100% - 6px);
+  height: calc(100% - 6px);
+}
+.tile-name {
+  z-index: 1;
+  text-shadow: 0 1px 2px #000, 0 0 6px #000;
+}
+.jewel-art {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
 }
 .tile .glyph {
   width: 26px;

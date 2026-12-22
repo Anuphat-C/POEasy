@@ -46,6 +46,9 @@ Phase 2 (build compare) is in progress:
   item's properties and mods, jewels in the tree, skill gems and supports, and PoB's full stat list.
   Picking an item shows what the build would lose without it; "Try an item" compares a pasted item;
   saving the build again in PoB lists every stat that moved since the last save
+- Item pictures come from the community wiki (poe2wiki.net): one lookup per build, each picture
+  downloaded once and kept in the app's data folder. Items the wiki has no picture for show a drawn
+  slot icon
 - No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
   the player pastes a link
 

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import type { BuildItemDetail, BuildModLine } from '@shared/build'
 
 /** An item laid out the way the game's tooltip reads: name, properties, requirements, mods. */
-const props = defineProps<{ item: BuildItemDetail; slotLabel?: string }>()
+const props = defineProps<{ item: BuildItemDetail; slotLabel?: string; image?: string | null }>()
 
 const rarity = computed(() => {
   const r = props.item.rarity.toLowerCase()
@@ -43,6 +43,7 @@ const hasUnsupported = computed(() => props.item.mods.some((m) => m.unsupported)
 <template>
   <article class="card" :class="`r-${rarity}`">
     <header class="head">
+      <img v-if="image" :src="image" alt="" class="art" />
       <span v-if="title" class="name">{{ title }}</span>
       <span class="name" :class="{ base: !!title }">{{ base }}</span>
     </header>
@@ -88,6 +89,13 @@ const hasUnsupported = computed(() => props.item.mods.some((m) => m.unsupported)
   background: linear-gradient(180deg, color-mix(in srgb, var(--rc) 22%, #141c20), color-mix(in srgb, var(--rc) 8%, #141c20));
   border-bottom: 1px solid color-mix(in srgb, var(--rc) 40%, var(--stone-line));
   text-align: center;
+}
+.art {
+  max-width: 132px;
+  max-height: 150px;
+  margin: var(--space-1) 0 var(--space-2);
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgb(0 0 0 / 60%));
 }
 .name {
   color: var(--rc);

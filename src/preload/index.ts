@@ -33,7 +33,8 @@ const api: PoeasyApi = {
     clear: () => ipcRenderer.invoke('poeasy:build-clear'),
     details: () => ipcRenderer.invoke('poeasy:build-details'),
     remove: (slot) => ipcRenderer.invoke('poeasy:build-remove', slot),
-    tryItem: (text) => ipcRenderer.invoke('poeasy:build-try-item', text)
+    tryItem: (text) => ipcRenderer.invoke('poeasy:build-try-item', text),
+    art: (names) => ipcRenderer.invoke('poeasy:item-art', names)
   },
   onState: (cb) => listen<AppState>('poeasy:state', cb),
   onOverlayScene: (cb) => listen<OverlayScene>('poeasy:overlay-scene', cb)

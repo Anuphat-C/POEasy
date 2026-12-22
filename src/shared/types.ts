@@ -158,6 +158,8 @@ export interface PoeasyApi {
     remove(slot: string): Promise<EngineAnswer<BuildRemoveResult>>
     /** What equipping a pasted item (copied in game with Ctrl+C) would change. */
     tryItem(text: string): Promise<EngineAnswer<BuildCompareResult>>
+    /** Item pictures (data: URLs) by item name; names with no picture are left out. */
+    art(names: string[]): Promise<Record<string, string>>
   }
   onState(cb: (state: AppState) => void): () => void
   onOverlayScene(cb: (scene: OverlayScene) => void): () => void
