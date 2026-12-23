@@ -85,7 +85,8 @@ export function gridMatches(res: GridResult, items: ReadonlyMap<string, PriceEnt
       confidence: c.score >= SURE_SCORE && gap >= SURE_GAP && entries.length === 1 ? 'sure' : 'unsure',
       box,
       text: entry.name,
-      place: 'cell'
+      place: 'cell',
+      cell: { col: c.col, row: c.row }
     })
   }
   return out

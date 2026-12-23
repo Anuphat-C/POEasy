@@ -30,6 +30,8 @@ export interface PanelMatch {
   text: string
   /** 'cell': a picture in a grid (box is the cell); the label goes on the cell, not after a name. */
   place?: 'cell'
+  /** Column and row in the grid, for grid pictures: keeps the tag in place between reads. */
+  cell?: { col: number; row: number }
 }
 
 interface CatalogItem {

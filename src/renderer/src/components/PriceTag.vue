@@ -16,6 +16,8 @@ const props = withDefaults(
     quantity?: number
     confidence?: 'sure' | 'unsure' | 'unknown'
     best?: boolean
+    /** Small tag, for pictures in a grid. */
+    compact?: boolean
   }>(),
   { quantity: 1, confidence: 'sure', best: false }
 )
@@ -33,7 +35,7 @@ const label = computed(() =>
 <template>
   <span
     class="tag"
-    :class="[`is-${confidence}`, { 'is-best': best }, shown ? `cur-${shown.currency}` : 'cur-none']"
+    :class="[`is-${confidence}`, { 'is-best': best, compact }, shown ? `cur-${shown.currency}` : 'cur-none']"
     :aria-label="label"
   >
     <template v-if="shown">
@@ -86,6 +88,22 @@ const label = computed(() =>
 .each {
   font-size: var(--t-xs);
   color: var(--bone-dim);
+}
+.compact {
+  gap: 3px;
+  height: 18px;
+  padding: 0 4px 0 3px;
+  border-left-width: 2px;
+}
+.compact .orb {
+  width: 13px;
+  height: 13px;
+}
+.compact .amount {
+  font-size: 12px;
+}
+.compact .each {
+  display: none;
 }
 .is-unsure {
   opacity: 0.62;

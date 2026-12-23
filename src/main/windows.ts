@@ -1,3 +1,4 @@
+import { release } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, screen, shell } from 'electron'
 import type { Rect } from '@shared/types'
@@ -56,6 +57,10 @@ export function createOverlayWindow(): BrowserWindow {
   win.setAlwaysOnTop(true, 'screen-saver')
   win.setIgnoreMouseEvents(true)
   win.setVisibleOnAllWorkspaces(true)
+  // Keep the tags out of screen copies, POEasy's own included: otherwise the next read of a Ritual
+  // grid sees a tag over the picture, loses the match and the tag blinks. Windows 10 2004 (build
+  // 19041) and later leave the window out; older versions would copy it as black, so not there.
+  if (process.platform === 'win32' && Number(release().split('.')[2] ?? 0) >= 19041) win.setContentProtection(true)
   load(win, 'overlay')
   return win
 }

@@ -56,6 +56,7 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
         :key="l.key"
         class="label"
         :class="{ centered: l.centered }"
+        :compact="l.centered"
         :style="{ left: `${l.x}px`, top: `${l.y}px` }"
         :entry="l.entry"
         :icons="scene.currencyIcons"

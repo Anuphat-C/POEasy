@@ -122,3 +122,35 @@ describe('PanelScanner on the Ritual window', () => {
     expect(got.matches.map((m) => [m.entry.name, m.place, m.box.y])).toEqual([['Omen of Greater Exaltation', 'cell', 266 + 9 * 52.6]])
   })
 })
+
+describe('PanelScanner fast Ritual reads', () => {
+  it('reads only the grid once the window is found, and lets the tags go after two empty reads', async () => {
+    const lines = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
+    const hit = { x: 307, y: 266, cell: 52.6, cells: [{ col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 }] }
+    const empty = { x: 307, y: 266, cell: 52.6, cells: [] }
+    const grids = [hit, hit, hit, empty, empty]
+    const read = vi.fn(async () => ({ changed: true, fingerprint: 'a', lines, ms: 5 }))
+    const grid = vi.fn(async () => grids.shift() ?? empty)
+    const ocr = { unavailable: null, read, grid } as unknown as OcrClient
+    const scanner = new PanelScanner(ocr, {
+      area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+      catalog: () => buildCatalog([entry('Divine Orb', 1)]),
+      gridItems: () => new Map([['Art/G', [entry('Omen of Greater Exaltation', 0.2)]]])
+    })
+    const shown: number[] = []
+    const cleared = new Promise<void>((resolve) =>
+      scanner.on('labels', (l: PanelLabels) => {
+        shown.push(l.matches.length)
+        if (!l.matches.length) resolve()
+      })
+    )
+    scanner.setActive(true, true)
+    await cleared
+    scanner.dispose()
+    // A full read found the window; then the grid alone (2 hits, 2 misses, tags kept); then a full
+    // read confirmed it gone. The tags were sent once (unchanged reads are not resent), cleared once.
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(grid).toHaveBeenCalledTimes(6)
+    expect(shown).toEqual([1, 0])
+  })
+})

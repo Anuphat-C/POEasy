@@ -68,6 +68,13 @@ export class OcrClient {
     this.iconsSent = false
   }
 
+  /** Loads the icons into the reader now, so the first Ritual window does not wait for them. */
+  async warmIcons(): Promise<void> {
+    if (this.iconsSent || !this.icons.length) return
+    await this.request({ cmd: 'icons', items: this.icons }, 30_000)
+    this.iconsSent = true
+  }
+
   get iconCount(): number {
     return this.icons.length
   }
@@ -76,7 +83,7 @@ export class OcrClient {
    * Matches the pictures in a grid on screen (or in a saved screenshot, `path`) against the icons.
    * `guess` may be a few pixels off; the reader lines it up with the grid's own lines.
    */
-  async grid(guess: GridGuess, path?: string): Promise<GridResult> {
+  async grid(guess: GridGuess, path?: string, reach = Math.max(4, Math.round(guess.cell * 0.2))): Promise<GridResult> {
     if (!this.iconsSent) {
       await this.request({ cmd: 'icons', items: this.icons }, 30_000)
       this.iconsSent = true
@@ -84,7 +91,7 @@ export class OcrClient {
     const res = await this.request({
       cmd: 'grid',
       ...guess,
-      reach: Math.max(4, Math.round(guess.cell * 0.2)),
+      reach,
       min: 0.6,
       ...(path ? { path } : {})
     })

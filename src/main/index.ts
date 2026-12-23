@@ -107,6 +107,7 @@ function start(): void {
       ocr.setIcons(icons)
       gridItems = items
       gridItemsFor = key
+      if (config.config.panelPrices) await ocr.warmIcons()
     })()
       .catch((err) => console.warn('[scan] grid pictures:', err instanceof Error ? err.message : err))
       .finally(() => {
@@ -247,7 +248,8 @@ function start(): void {
         ? screen.screenToDipPoint({ x: m.box.x + m.box.w / 2, y: m.box.y + m.box.h * 0.78 })
         : screen.screenToDipPoint({ x: m.box.x + m.box.w, y: m.box.y + m.box.h / 2 })
       return {
-        key: `${m.entry.id}:${Math.round(m.box.y)}:${cell ? Math.round(m.box.x) : ''}`,
+        // Grid tags are keyed by their cell, so a pixel of drift between reads does not redraw them.
+        key: m.cell ? `${m.entry.id}:cell:${m.cell.col},${m.cell.row}` : `${m.entry.id}:${Math.round(m.box.y)}`,
         x: Math.round(anchor.x - b.x + (cell ? 0 : 10)),
         y: Math.round(anchor.y - b.y),
         ...(cell ? { centered: true } : {}),
@@ -268,6 +270,12 @@ function start(): void {
     })
   )
   scanner.on('state', () => broadcast())
+  // Have the Ritual pictures ready before the window opens: when prices load and pictures land.
+  prices.on('change', () => refreshGridItems())
+  itemArt.on('state', (s: { status: string }) => {
+    if (s.status === 'done') refreshGridItems()
+  })
+  setTimeout(() => refreshGridItems(), 5000)
   const syncScanner = (): void => scanner.setActive(game.state.foreground, config.config.panelPrices)
 
   // ----- price check -----

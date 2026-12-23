@@ -61,7 +61,11 @@ Phase 1B (panel prices) is in progress:
   pictures of every priced item (poe.ninja's ~600 stackables, saved with the other pictures), a few
   pixels either way. Only clear matches get a tag, on the cell; parts of gear pictures never come
   close. Stack counts the OCR reads in a cell's corner multiply the price. Gear shows no price
-  (its mods are not visible)
+  (its mods are not visible), nor do greyed-out pictures yet
+- Once the Favours window is found, only its grid is read (about 0.2 s, four times a second) with
+  a full read every 3 s; tags stay on their cell and survive one empty read. The overlay is left
+  out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots
+  and streams do not show them either
 
 Phase 2 (build compare) is in progress:
 
