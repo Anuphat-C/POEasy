@@ -52,7 +52,12 @@ Phase 1B (panel prices) is in progress:
   get none
 - Price tags are pinned next to each name, with the total for stacks and the most valuable row
   highlighted; unchanged pictures skip OCR, and reads slow down when nothing is found
-- Not yet: Ritual's icon-only reward grid (needs icon matching and real screenshots)
+- Ritual's picture grid (no names): the 12 x 10 grid is found under the "Favours" title and lined
+  up with its own grid lines; each cell is shrunk to a 16 x 16 thumbnail and compared with the saved
+  pictures of every priced item (poe.ninja's ~600 stackables, saved with the other pictures), a few
+  pixels either way. Only clear matches get a tag, on the cell; parts of gear pictures never come
+  close. Stack counts the OCR reads in a cell's corner multiply the price. Gear shows no price
+  (its mods are not visible)
 
 Phase 2 (build compare) is in progress:
 
@@ -153,6 +158,10 @@ npx electron tools/mock-game
 ```powershell
 $env:POEASY_TARGET_CLASS = 'none'; $env:POEASY_TARGET_TITLE = 'POEasy Mock Game'; $env:POEASY_ASSUME_ACTIVE = '1'; npm run dev
 ```
+
+`MOCK_SHOT` makes the mock game window show a saved screenshot instead (for example a Ritual
+favours window): `$env:MOCK_SHOT = 'C:\path\shot.png'; npx electron tools/mock-game`.
+Screenshots kept in `tests/local/` (not committed: the pictures are GGG's art) run extra tests.
 
 For screenshots of the price check panel while developing, set `POEASY_CAPTURE_DIR` to a folder;
 each step of a check is saved there as a PNG.

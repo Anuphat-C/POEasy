@@ -259,6 +259,25 @@ export class ItemArt extends EventEmitter {
     }
   }
 
+  /**
+   * Saved pictures for these names, grouped by picture: art path → the names drawn with it and
+   * the file on disk. Nothing is fetched.
+   */
+  async savedFiles(names: string[]): Promise<Map<string, { names: string[]; path: string }>> {
+    const catalog = await this.loadCatalog()
+    const index = await this.loadIndex()
+    const out = new Map<string, { names: string[]; path: string }>()
+    for (const n of names) {
+      const p = this.pathOf(n, catalog)
+      const file = p && index[p]?.file
+      if (!p || !file) continue
+      const group = out.get(p) ?? { names: [], path: join(this.dir, file) }
+      group.names.push(n)
+      out.set(p, group)
+    }
+    return out
+  }
+
   /** Total size of the saved pictures. */
   async bytesOnDisk(): Promise<number> {
     const index = await this.loadIndex()

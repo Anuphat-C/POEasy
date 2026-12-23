@@ -28,6 +28,8 @@ export interface PanelMatch {
   /** Where the item name (and quantity) sits, in the same coordinates as the OCR words. */
   box: Box
   text: string
+  /** 'cell': a picture in a grid (box is the cell); the label goes on the cell, not after a name. */
+  place?: 'cell'
 }
 
 interface CatalogItem {

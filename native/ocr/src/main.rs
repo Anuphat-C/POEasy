@@ -9,7 +9,16 @@
 //! Word boxes are in screen pixels (read) or image pixels (read-file).
 //! "read" also returns a fingerprint of the picture; pass it back as "since" and an
 //! unchanged picture replies {"changed":false} without running OCR.
+//!
+//! Item grids without names (Ritual favours) are matched by picture:
+//!   {"id":4,"cmd":"icons","items":[{"key":"Art/...","path":"C:\\...webp"}]}   loads the pictures
+//!   {"id":5,"cmd":"grid","x":307,"y":266,"cell":52.6,"cols":12,"rows":10,"reach":8,"min":0.35}
+//! "grid" copies the grid from the screen (or "path", a saved screenshot), lines the guess up with
+//! the grid's own lines and replies {"x","y","cell","cells":[{"col","row","key","score","second"}]}.
 
+mod icons;
+
+use std::cell::RefCell;
 use std::io::{BufRead, Write};
 use std::time::Instant;
 
@@ -195,6 +204,7 @@ fn lines_json(result: &OcrResult, scale: f64, ox: f64, oy: f64) -> Result<Value>
 
 struct Reader {
     engine: OcrEngine,
+    icons: RefCell<Vec<icons::Icon>>,
 }
 
 impl Reader {
@@ -206,7 +216,7 @@ impl Reader {
         } else {
             OcrEngine::TryCreateFromUserProfileLanguages()?
         };
-        Ok(Reader { engine })
+        Ok(Reader { engine, icons: RefCell::new(Vec::new()) })
     }
 
     fn recognize(&self, bitmap: &SoftwareBitmap) -> Result<OcrResult> {
@@ -247,6 +257,49 @@ impl Reader {
                 })()
                 .map_err(|e| e.to_string())
             }
+            "icons" => {
+                let mut loaded = Vec::new();
+                let mut failed = 0;
+                for item in req["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+                    let (Some(key), Some(path)) = (item["key"].as_str(), item["path"].as_str()) else { continue };
+                    match icons::load_icon(key, path) {
+                        Ok(icon) => loaded.push(icon),
+                        Err(_) => failed += 1,
+                    }
+                }
+                let count = loaded.len();
+                *self.icons.borrow_mut() = loaded;
+                Ok(json!({ "loaded": count, "failed": failed }))
+            }
+            "grid" => (|| -> std::result::Result<Value, String> {
+                let num = |k: &str| req[k].as_f64().unwrap_or(0.0);
+                let (cols, rows) = (num("cols").clamp(1.0, 40.0) as u32, num("rows").clamp(1.0, 40.0) as u32);
+                let cell = num("cell");
+                if cell < 8.0 {
+                    return Err("cell too small".into());
+                }
+                let reach = num("reach").clamp(0.0, 40.0) as i32;
+                let min = req["min"].as_f64().unwrap_or(0.35) as f32;
+                // Copy a little more than the guess so the grid can be nudged onto its lines.
+                let margin = (reach + 3) as f64;
+                let (frame, ox, oy, gx, gy) = if let Some(path) = req["path"].as_str() {
+                    (icons::load_frame(path)?, 0.0, 0.0, num("x"), num("y"))
+                } else {
+                    let x = (num("x") - margin).round();
+                    let y = (num("y") - margin).round();
+                    let w = (cell * cols as f64 + 2.0 * margin).round() as i32;
+                    let h = (cell * rows as f64 + 2.0 * margin).round() as i32;
+                    (capture(x as i32, y as i32, w, h, 1.0)?, x, y, num("x") - x, num("y") - y)
+                };
+                let guess = icons::Grid { x: gx, y: gy, cell, cols, rows };
+                let grid = icons::refine(&frame, &guess, reach);
+                let found = icons::match_cells(&frame, &grid, &self.icons.borrow(), min);
+                let cells: Vec<Value> = found
+                    .iter()
+                    .map(|m| json!({ "col": m.col, "row": m.row, "key": m.key, "score": (m.score * 1000.0).round() / 1000.0, "second": (m.second * 1000.0).round() / 1000.0 }))
+                    .collect();
+                Ok(json!({ "x": grid.x + ox, "y": grid.y + oy, "cell": grid.cell, "cells": cells }))
+            })(),
             other => Err(format!("unknown command '{other}'")),
         };
         let ms = started.elapsed().as_millis() as u64;

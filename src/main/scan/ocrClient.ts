@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import type { OcrLine } from './matcher'
+import type { GridGuess, GridResult } from './ritualGrid'
 
 export interface ReadResult {
   changed: boolean
@@ -13,7 +14,7 @@ export interface ReadResult {
 }
 
 interface Pending {
-  resolve: (v: ReadResult) => void
+  resolve: (v: Record<string, unknown>) => void
   reject: (e: Error) => void
   timer: NodeJS.Timeout
 }
@@ -39,6 +40,9 @@ export class OcrClient {
   private retryAt = 0
   /** Set when the reader cannot run at all on this PC (missing file, no OCR language). */
   unavailable: string | null = null
+  /** Item pictures for grid matching; sent again whenever the reader restarts. */
+  private icons: { key: string; path: string }[] = []
+  private iconsSent = false
 
   constructor(private readonly exe = ocrExecutable()) {}
 
@@ -58,6 +62,35 @@ export class OcrClient {
     return this.send({ cmd: 'read-file', path, scale })
   }
 
+  /** The pictures grid cells are compared with: key (art path) and the saved file. */
+  setIcons(icons: { key: string; path: string }[]): void {
+    this.icons = icons
+    this.iconsSent = false
+  }
+
+  get iconCount(): number {
+    return this.icons.length
+  }
+
+  /**
+   * Matches the pictures in a grid on screen (or in a saved screenshot, `path`) against the icons.
+   * `guess` may be a few pixels off; the reader lines it up with the grid's own lines.
+   */
+  async grid(guess: GridGuess, path?: string): Promise<GridResult> {
+    if (!this.iconsSent) {
+      await this.request({ cmd: 'icons', items: this.icons }, 30_000)
+      this.iconsSent = true
+    }
+    const res = await this.request({
+      cmd: 'grid',
+      ...guess,
+      reach: Math.max(4, Math.round(guess.cell * 0.2)),
+      min: 0.6,
+      ...(path ? { path } : {})
+    })
+    return { x: Number(res.x), y: Number(res.y), cell: Number(res.cell), cells: (res.cells as GridResult['cells']) ?? [] }
+  }
+
   dispose(): void {
     this.child?.kill()
     this.child = null
@@ -75,6 +108,7 @@ export class OcrClient {
 
     const child = spawn(this.exe, [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     this.child = child
+    this.iconsSent = false
     createInterface({ input: child.stdout }).on('line', (line) => this.onLine(line))
     child.stderr.on('data', (d) => console.error('[ocr]', String(d).trim()))
     child.on('exit', (code) => {
@@ -90,7 +124,17 @@ export class OcrClient {
     return child
   }
 
-  private send(req: Record<string, unknown>): Promise<ReadResult> {
+  private async send(req: Record<string, unknown>): Promise<ReadResult> {
+    const msg = await this.request(req)
+    return {
+      changed: msg.changed as boolean,
+      fingerprint: msg.fingerprint as string | undefined,
+      lines: msg.lines as OcrLine[] | undefined,
+      ms: msg.ms as number
+    }
+  }
+
+  private request(req: Record<string, unknown>, timeoutMs = TIMEOUT_MS): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
       let child: ChildProcessWithoutNullStreams
       try {
@@ -103,14 +147,14 @@ export class OcrClient {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error('Screen reader timed out'))
-      }, TIMEOUT_MS)
+      }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
       child.stdin.write(`${JSON.stringify({ id, ...req })}\n`)
     })
   }
 
   private onLine(line: string): void {
-    let msg: { id: number | null; ok: boolean; error?: string; fatal?: boolean } & ReadResult
+    let msg: { id: number | null; ok: boolean; error?: string; fatal?: boolean } & Record<string, unknown>
     try {
       msg = JSON.parse(line)
     } catch {
@@ -124,7 +168,7 @@ export class OcrClient {
     clearTimeout(p.timer)
     if (msg.ok) {
       this.failures = 0
-      p.resolve({ changed: msg.changed, fingerprint: msg.fingerprint, lines: msg.lines, ms: msg.ms })
+      p.resolve(msg)
     } else {
       p.reject(new Error(msg.error ?? 'Screen reader error'))
     }

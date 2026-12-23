@@ -7,3 +7,4 @@ dist/
 native/ocr/target
 native/pob/target
 native/pob/upstream
+tests/local/

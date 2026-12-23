@@ -1,7 +1,8 @@
 import { EventEmitter } from 'node:events'
-import type { PanelScanState, Rect } from '@shared/types'
+import type { PanelScanState, PriceEntry, Rect } from '@shared/types'
 import { type Catalog, type PanelMatch, bestMatch, matchLines, panelKind } from './matcher'
 import type { OcrClient } from './ocrClient'
+import { gridMatches, ritualGridGuess } from './ritualGrid'
 
 /** Ritual and Expedition panels open on the left of the game picture; the right half is the inventory. */
 const REGION_WIDTH = 0.55
@@ -19,6 +20,8 @@ export interface ScanContext {
   /** Game client area in physical screen pixels, or null when it cannot be read now. */
   area: () => Rect | null
   catalog: () => Catalog | null
+  /** Priced items by the art path of their picture, for the Ritual grid; null until pictures are ready. */
+  gridItems: () => ReadonlyMap<string, PriceEntry[]> | null
 }
 
 /**
@@ -95,7 +98,19 @@ export class PanelScanner extends EventEmitter {
       if (res.changed) {
         // Only the Ritual favours window and the Expedition vendors get prices.
         const lines = res.lines ?? []
-        const matches = panelKind(lines) ? matchLines(lines, catalog) : []
+        const kind = panelKind(lines)
+        const matches = kind ? matchLines(lines, catalog) : []
+        // The Ritual favours window shows pictures, not names: match those too.
+        const items = kind === 'ritual' ? this.ctx.gridItems() : null
+        const guess = items?.size ? ritualGridGuess(lines, area.height) : null
+        if (guess && items) {
+          try {
+            matches.push(...gridMatches(await this.ocr.grid(guess), items, lines))
+          } catch (err) {
+            console.warn('[scan] ritual grid:', err instanceof Error ? err.message : err)
+          }
+          if (!this.running) return
+        }
         if (matches.length) this.lastFoundAt = Date.now()
         if (matches.length || this.shown) {
           this.shown = matches.length > 0

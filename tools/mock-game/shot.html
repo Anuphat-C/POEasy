@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8" /><title>POEasy Mock Game</title></head>
+<body style="margin: 0; overflow: hidden; background: #000">
+  <img id="shot" alt="" style="width: 100vw; height: 100vh; display: block" />
+  <script>
+    document.getElementById('shot').src = new URLSearchParams(location.search).get('src') || ''
+  </script>
+</body>
+</html>

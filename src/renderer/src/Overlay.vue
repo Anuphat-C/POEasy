@@ -55,6 +55,7 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
         v-for="l in scene.labels"
         :key="l.key"
         class="label"
+        :class="{ centered: l.centered }"
         :style="{ left: `${l.x}px`, top: `${l.y}px` }"
         :entry="l.entry"
         :icons="scene.currencyIcons"
@@ -154,6 +155,9 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
   position: absolute;
   transform: translateY(-50%);
   animation: appear 120ms ease-out;
+}
+.label.centered {
+  transform: translate(-50%, -50%);
 }
 .toast {
   position: fixed;

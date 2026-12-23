@@ -87,6 +87,32 @@ function start(): void {
   const ocr = new OcrClient()
   let catalog: Catalog | null = null
   let catalogFor: number | null = null
+  /** Priced items by picture, for the Ritual grid; rebuilt when prices or saved pictures change. */
+  let gridItems: Map<string, PriceEntry[]> | null = null
+  let gridItemsJob: Promise<void> | null = null
+  let gridItemsFor = ''
+  function refreshGridItems(): void {
+    const key = `${prices.state.fetchedAt}:${itemArt.state.found}`
+    if (gridItemsJob || key === gridItemsFor || !prices.all().length) return
+    gridItemsJob = (async () => {
+      const entries = prices.all()
+      const byName = new Map(entries.map((e) => [e.name, e]))
+      const saved = await itemArt.savedFiles(entries.map((e) => e.name))
+      const items = new Map<string, PriceEntry[]>()
+      const icons: { key: string; path: string }[] = []
+      for (const [art, group] of saved) {
+        items.set(art, group.names.map((n) => byName.get(n)!).filter(Boolean))
+        icons.push({ key: art, path: group.path })
+      }
+      ocr.setIcons(icons)
+      gridItems = items
+      gridItemsFor = key
+    })()
+      .catch((err) => console.warn('[scan] grid pictures:', err instanceof Error ? err.message : err))
+      .finally(() => {
+        gridItemsJob = null
+      })
+  }
   const scanner = new PanelScanner(ocr, {
     area: () => game.physicalBounds,
     catalog: () => {
@@ -97,6 +123,10 @@ function start(): void {
         catalogFor = fetchedAt
       }
       return catalog
+    },
+    gridItems: () => {
+      refreshGridItems()
+      return gridItems
     }
   })
 
@@ -211,11 +241,16 @@ function start(): void {
     const b = game.state.bounds
     if (!b) return []
     return matches.map((m, i) => {
-      const anchor = screen.screenToDipPoint({ x: m.box.x + m.box.w, y: m.box.y + m.box.h / 2 })
+      // Grid pictures get their tag on the lower part of the cell; names get it after the name.
+      const cell = m.place === 'cell'
+      const anchor = cell
+        ? screen.screenToDipPoint({ x: m.box.x + m.box.w / 2, y: m.box.y + m.box.h * 0.78 })
+        : screen.screenToDipPoint({ x: m.box.x + m.box.w, y: m.box.y + m.box.h / 2 })
       return {
-        key: `${m.entry.id}:${Math.round(m.box.y)}`,
-        x: Math.round(anchor.x - b.x + 10),
+        key: `${m.entry.id}:${Math.round(m.box.y)}:${cell ? Math.round(m.box.x) : ''}`,
+        x: Math.round(anchor.x - b.x + (cell ? 0 : 10)),
         y: Math.round(anchor.y - b.y),
+        ...(cell ? { centered: true } : {}),
         entry: m.entry,
         quantity: m.quantity,
         confidence: m.confidence,
@@ -462,7 +497,9 @@ function start(): void {
     const { gems, uniques } = await itemArt.groups()
     const tree = await pob.request<{ icons?: string[] }>('treeicons', {}, 60_000).catch(() => null)
     const passives = (Array.isArray(tree?.icons) ? tree.icons : []).map(passiveArtKey)
-    await itemArt.download([...bases, ...gems, ...uniques, ...passives])
+    // Priced stackables first: the Ritual window is recognised by their pictures.
+    const priced = prices.all().map((e) => e.name)
+    await itemArt.download([...priced, ...bases, ...gems, ...uniques, ...passives])
   }
   setTimeout(() => void saveAllArt().catch(() => undefined), ART_START_MS)
   ipcMain.handle('poeasy:art-download', () => {

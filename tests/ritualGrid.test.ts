@@ -1,0 +1,124 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '' } }))
+import type { PriceEntry } from '../src/shared/types'
+import type { OcrLine } from '../src/main/scan/matcher'
+import { type GridResult, gridMatches, ritualGridGuess } from '../src/main/scan/ritualGrid'
+import { OcrClient } from '../src/main/scan/ocrClient'
+import { PanelScanner, type PanelLabels } from '../src/main/scan/panelScanner'
+import { buildCatalog } from '../src/main/scan/matcher'
+
+const entry = (name: string, divine: number): PriceEntry => ({
+  id: name.toLowerCase().replace(/\W+/g, '-'),
+  name,
+  category: 'Ritual',
+  image: null,
+  divine,
+  exalted: divine * 300,
+  chaos: null,
+  volume: null,
+  change7d: null
+})
+const word = (text: string, x: number, y: number, w = 10, h = 12): OcrLine => ({ text, words: [{ text, x, y, w, h }] })
+
+describe('ritualGridGuess', () => {
+  it('places the grid under the FAVOURS title, scaled to the game height', () => {
+    const g = ritualGridGuess([word('FAVOURS', 576, 143, 94, 19)], 1080)!
+    expect(g.cols).toBe(12)
+    expect(g.rows).toBe(10)
+    expect(g.x).toBeCloseTo(307.4, 0)
+    expect(g.y).toBe(266)
+    const small = ritualGridGuess([word('Favours', 500, 100, 70, 14)], 720)!
+    expect(small.cell).toBeCloseTo(35.07, 1)
+  })
+  it('needs the title', () => {
+    expect(ritualGridGuess([word('TRIBUTE', 600, 220)], 1080)).toBeNull()
+  })
+})
+
+describe('gridMatches', () => {
+  const items = new Map([
+    ['Art/A', [entry('Omen of Amelioration', 0.5)]],
+    ['Art/B', [entry('Omen of Light', 2), entry('Omen of Dark', 1)]]
+  ])
+  const res = (cells: GridResult['cells']): GridResult => ({ x: 300, y: 200, cell: 50, cells })
+  it('labels clear matches on their cell and reads the stack count', () => {
+    const got = gridMatches(res([{ col: 1, row: 2, key: 'Art/A', score: 0.93, second: 0.8 }]), items, [word('3', 352, 302)])
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ quantity: 3, confidence: 'sure', place: 'cell', box: { x: 350, y: 300, w: 50, h: 50 } })
+  })
+  it('drops weak or close calls', () => {
+    expect(gridMatches(res([{ col: 0, row: 0, key: 'Art/A', score: 0.7, second: 0.4 }]), items, [])).toEqual([])
+    expect(gridMatches(res([{ col: 0, row: 0, key: 'Art/A', score: 0.9, second: 0.89 }]), items, [])).toEqual([])
+  })
+  it('shows the cheaper of two items sharing a picture, as unsure', () => {
+    const [m] = gridMatches(res([{ col: 0, row: 0, key: 'Art/B', score: 0.95, second: 0.6 }]), items, [])
+    expect(m.entry.name).toBe('Omen of Dark')
+    expect(m.confidence).toBe('unsure')
+  })
+})
+
+// Runs only where a real screenshot and omen pictures sit in tests/local (not committed: the
+// pictures are GGG's art) and the screen reader has been built.
+const exe = join(__dirname, '../native/ocr/target/release/poeasy-ocr.exe')
+const shot = join(__dirname, 'local/ritual-1.webp')
+const art = join(__dirname, 'local/art')
+const local = existsSync(exe) && existsSync(shot) && existsSync(join(art, 'index.json'))
+describe.skipIf(!local)('Ritual grid on a real screenshot', () => {
+  it('goes through the client the app uses', async () => {
+    const index = JSON.parse(readFileSync(join(art, 'index.json'), 'utf8')) as Record<string, string>
+    const client = new OcrClient(exe)
+    client.setIcons(Object.entries(index).map(([key, file]) => ({ key, path: join(art, file) })))
+    try {
+      const res = await client.grid(ritualGridGuess([word('FAVOURS', 576, 143, 94, 19)], 1079)!, shot)
+      expect(res.cells.filter((c) => c.score >= 0.78).map((c) => [c.col, c.row, c.key])).toEqual([
+        [0, 0, 'Omen of Amelioration'],
+        [0, 2, 'Omen of Dextral Crystallisation'],
+        [0, 3, 'Omen of Amelioration'],
+        [0, 9, 'Omen of Greater Exaltation']
+      ])
+    } finally {
+      client.dispose()
+    }
+  })
+  it('finds the omens and nothing on the gear', () => {
+    const index = JSON.parse(readFileSync(join(art, 'index.json'), 'utf8')) as Record<string, string>
+    const items = new Map(Object.entries(index).map(([name, file]) => [name, [entry(name, 1)]]))
+    const guess = ritualGridGuess([word('FAVOURS', 576, 143, 94, 19)], 1079)!
+    const reqs = [
+      { id: 1, cmd: 'icons', items: Object.entries(index).map(([key, file]) => ({ key, path: join(art, file) })) },
+      { id: 2, cmd: 'grid', ...guess, reach: 10, min: 0.6, path: shot }
+    ]
+    const out = spawnSync(exe, [], { input: reqs.map((r) => JSON.stringify(r)).join('\n') + '\n', encoding: 'utf8' })
+    const reply = out.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.id === 2)
+    const got = gridMatches(reply as GridResult, items, [])
+    expect(got.map((m) => [Math.round((m.box.x - reply.x) / reply.cell), Math.round((m.box.y - reply.y) / reply.cell), m.entry.name])).toEqual([
+      [0, 0, 'Omen of Amelioration'],
+      [0, 2, 'Omen of Dextral Crystallisation'],
+      [0, 3, 'Omen of Amelioration'],
+      [0, 9, 'Omen of Greater Exaltation']
+    ])
+  })
+})
+
+describe('PanelScanner on the Ritual window', () => {
+  it('asks for the grid under the title and labels what it matches', async () => {
+    const lines = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
+    const grid = vi.fn(async () => ({ x: 307, y: 266, cell: 52.6, cells: [{ col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 }] }))
+    const ocr = { unavailable: null, read: async () => ({ changed: true, fingerprint: 'a', lines, ms: 5 }), grid } as unknown as OcrClient
+    const scanner = new PanelScanner(ocr, {
+      area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+      catalog: () => buildCatalog([entry('Divine Orb', 1)]),
+      gridItems: () => new Map([['Art/G', [entry('Omen of Greater Exaltation', 0.2)]]])
+    })
+    const labels = new Promise<PanelLabels>((resolve) => scanner.once('labels', resolve))
+    scanner.setActive(true, true)
+    const got = await labels
+    scanner.dispose()
+    expect(grid).toHaveBeenCalledWith(expect.objectContaining({ cols: 12, rows: 10, y: 266 }))
+    expect(got.matches.map((m) => [m.entry.name, m.place, m.box.y])).toEqual([['Omen of Greater Exaltation', 'cell', 266 + 9 * 52.6]])
+  })
+})

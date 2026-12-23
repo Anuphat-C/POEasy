@@ -120,9 +120,11 @@ export interface League {
 /** A price pinned next to an item name on a game panel, in overlay window coordinates (DIP). */
 export interface OverlayLabel {
   key: string
-  /** Left edge of the tag and the vertical centre of the item name. */
+  /** Left edge of the tag (its middle when centered) and the vertical centre of the item name. */
   x: number
   y: number
+  /** Tag centred on x: for pictures in a grid. */
+  centered?: boolean
   entry: PriceEntry
   quantity: number
   confidence: 'sure' | 'unsure'
