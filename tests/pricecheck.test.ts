@@ -179,6 +179,87 @@ describe('advanced descriptions', () => {
   })
 })
 
+describe('mods the game writes differently from the trade site', () => {
+  const legacyBelt = (line: string): string =>
+    `Item Class: Belts\nRarity: Rare\nSorrow Shackle\nHeavy Belt\n--------\nItem Level: 80\n--------\n${line}\n{ Prefix Modifier "Fecund" (Tier: 1) — Life }\n+161(150-174) to maximum Life\n`
+  const entry = (id: string, text: string) => ({ id, text, type: id.split('.')[0] })
+  const index = new StatIndex({
+    result: [
+      {
+        id: 'explicit',
+        entries: [
+          entry('explicit.life', '# to maximum Life'),
+          entry('explicit.nova', 'Trigger Blood Nova when you use a Life Flask'),
+          entry('explicit.spread', 'Ignites you inflict spread to other Enemies that\nstay within # metres for # seconds')
+        ]
+      },
+      { id: 'fractured', entries: [entry('fractured.legacy|14', 'Legacy of Topaz')] }
+    ]
+  })
+  const idsOf = (text: string) => index.matchAll(parseItemText(text)!.mods, false).map((m) => m.match?.stat.id)
+
+  it('finds a Mageblood legacy on a rare belt, however the item was copied', () => {
+    const header = '{ Fractured Suffix Modifier "of Blood" (Tier: 1) }\n'
+    for (const line of [
+      header + 'Legacy of Topaz(...) — Unscalable Value',
+      header + 'Legacy of Topaz(Amethyst-Topaz)',
+      'Legacy of Topaz (fractured)',
+      'Legacy of Topaz(...) — Unscalable Value (fractured)'
+    ])
+      expect(idsOf(legacyBelt(line)), line).toEqual(['fractured.legacy|14', 'explicit.life'])
+  })
+
+  it('looks among explicit stats for a fractured mod the site lists only there', () => {
+    expect(idsOf(legacyBelt('Trigger Blood Nova when you use a Life Flask (fractured)'))).toEqual(['explicit.nova', 'explicit.life'])
+  })
+
+  it('knows the ways the site words a line differently', () => {
+    const site = new StatIndex({
+      result: [
+        {
+          id: 'explicit',
+          entries: [
+            entry('explicit.arrows', 'Bow Attacks fire # additional Arrows'),
+            entry('explicit.bolt', 'Loads an additional bolt'),
+            entry('explicit.leech', 'Leech Life #% faster'),
+            entry('explicit.stat_3146310524', 'Dazes on Hit'),
+            entry('explicit.mana', 'Recover #% of maximum Mana on Kill'),
+            entry('explicit.manaJewel', 'Recover #% of maximum Mana on Kill (Jewel)'),
+            entry('explicit.spirit1', '#% increased Spirit'),
+            entry('explicit.spirit2', '#% increased Spirit')
+          ]
+        },
+        { id: 'skill', entries: [entry('skill.spark', 'Grants Skill: Level # Spark')] }
+      ]
+    })
+    const find = (text: string, kind: 'explicit' | 'implicit' = 'explicit', variant = '') => {
+      const m = site.match({ text, kind, values: (text.match(/\d+/g) ?? []).map(Number) }, false, variant)
+      return m && [m.stat.id, m.value, ...m.others]
+    }
+    expect(find('Bow Attacks fire an additional Arrow')).toEqual(['explicit.arrows', 1])
+    expect(find('Loads 2 additional bolts')).toEqual(['explicit.bolt', 2])
+    expect(find('Leech Life 20% slower')).toEqual(['explicit.leech', -20])
+    expect(find('15% chance to Daze on Hit')).toEqual(['explicit.stat_3146310524', 15])
+    expect(find('Recover 2% of maximum Mana on Kill')).toEqual(['explicit.mana', 2])
+    expect(find('Recover 2% of maximum Mana on Kill', 'explicit', 'jewel')).toEqual(['explicit.manaJewel', 2])
+    expect(find('10% increased Spirit')).toEqual(['explicit.spirit1', 10, 'explicit.spirit2'])
+    expect(find('Grants Skill: Level 18 Spark', 'implicit')).toEqual(['skill.spark', 18])
+  })
+
+  it('reads the skill a base grants as an implicit', () => {
+    const wand = parseItemText('Item Class: Wands\nRarity: Rare\nX\nY\n--------\nItem Level: 80\n--------\nGrants Skill: Level 18 Spark\n--------\n+10 to maximum Mana')!
+    expect(wand.mods.map((m) => [m.kind, m.text])).toEqual([
+      ['implicit', 'Grants Skill: Level 18 Spark'],
+      ['explicit', '+10 to maximum Mana']
+    ])
+  })
+
+  it('joins the lines of one mod', () => {
+    const lines = 'Ignites you inflict spread to other Enemies that\nstay within 1.5 metres for 0.5 seconds'
+    expect(idsOf(legacyBelt(lines))).toEqual(['explicit.spread', 'explicit.life'])
+  })
+})
+
 describe('priceCheckBounds', () => {
   const screen = { x: 0, y: 0, width: 1920, height: 1080 }
   it('opens beside the mouse, on the side with more room', () => {

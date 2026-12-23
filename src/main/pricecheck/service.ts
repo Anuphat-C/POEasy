@@ -6,7 +6,7 @@ import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
-import { hasLocalMods } from './stats'
+import { hasLocalMods, statVariant } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
 import { pseudoTotals } from './pseudo'
@@ -92,13 +92,16 @@ export class PriceCheckService extends EventEmitter {
     const category = tradeCategory(item.itemClass)
     const local = hasLocalMods(item.itemClass)
 
-    const statFilters: StatFilter[] = item.mods
-      .map((mod, i) => {
-        const match = stats?.match(mod, local) ?? null
+    const statFilters: StatFilter[] = (stats?.matchAll(item.mods, local, statVariant(item.itemClass)) ?? item.mods.map((mod, line) => ({ mod, line, match: null })))
+      // Lines with no numbers and no trade stat are lore or hints, not worth a row, unless the game
+      // itself says they are mods: then the panel lists them as not searchable.
+      .filter(({ mod, match }) => match || mod.values.length || mod.headed || mod.kind !== 'explicit')
+      .map(({ mod, line, match }) => {
         const value = match?.value ?? null
         return {
-          key: `${i}:${mod.text}`,
+          key: `${line}:${mod.text}`,
           statId: match?.stat.id ?? null,
+          ...(match?.others.length ? { others: match.others } : {}),
           text: mod.text,
           kind: mod.kind,
           value,
@@ -107,8 +110,6 @@ export class PriceCheckService extends EventEmitter {
           max: null
         }
       })
-      // Lines with no numbers and no trade stat are lore or hints, not worth a row.
-      .filter((f) => f.statId || f.value !== null)
 
     // Totals (elemental resistance, life, ...) go first and replace the lines they add up.
     if (stats && item.rarity !== 'Unique') {

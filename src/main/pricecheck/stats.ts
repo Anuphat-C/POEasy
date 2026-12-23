@@ -11,6 +11,8 @@ export interface StatMatch {
   stat: TradeStat
   /** Value to search with: the single number, or the average of a range like "Adds 5 to 10". */
   value: number | null
+  /** Other stats with the very same words (the site has a few twice); a search takes any of them. */
+  others: string[]
 }
 
 /** Trade stat categories as named in /data/stats, keyed by the item text tag. */
@@ -34,14 +36,36 @@ export function template(text: string): string {
     .toLowerCase()
 }
 
-/** The same line with every word in the singular: the game writes "2 Charm Slots", the site "# Charm Slot". */
-const singular = (key: string): string => key.replace(/([a-z]{3,})s\b/g, '$1')
+/**
+ * The same line without the small differences between the game and the site: every word in the
+ * singular ("2 Charm Slots", "# Charm Slot") and "an additional Arrow" as "# additional Arrow".
+ */
+const loose = (key: string): string => key.replace(/\ban additional\b/g, '# additional').replace(/([a-z]{3,})s\b/g, '$1')
+
+/** Lines the site words in its own way, by the number of the stat they are. */
+const ALIASES: Record<string, string> = {
+  '#% chance to daze on hit': '3146310524',
+  'small passive skills in radius also grant #% chance to daze on hit': '4258000627',
+  '#% chance for attack hits to apply incision': '300723956',
+  'small passive skills in radius also grant #% chance for attack hits to apply incision': '318092306',
+  'always poison on hit with attacks': '3954735777',
+  'always poison on hit with this weapon': '3885634897',
+  'ambushing hits inflict corrupted blood equal to #% of damage': '2530234429',
+  '#% increased spirit reservation efficiency': '53386210',
+  '#% to amount of damage prevented by deflection': '3552135623',
+  '#% of damage blocked is recouped as mana': '2875218423',
+  'intimidate enemies in your presence on kill': '3645995347',
+  'curse enemies with enfeeble on block': '3830953767'
+}
+
+/** The most lines one trade stat has. */
+const MAX_LINES = 5
 
 export class StatIndex {
   /** category → template → stats */
   private readonly byCategory = new Map<string, Map<string, TradeStat[]>>()
-  /** category → singular template → its first template, for lines that differ only in a plural */
-  private readonly singulars = new Map<string, Map<string, string>>()
+  /** category → loose template → its first template, for lines worded a little differently */
+  private readonly looseKeys = new Map<string, Map<string, string>>()
 
   constructor(statsJson: unknown) {
     const groups = ((statsJson as { result?: unknown[] })?.result ?? []) as {
@@ -57,9 +81,9 @@ export class StatIndex {
         map.set(key, list)
       }
       this.byCategory.set(g.id, map)
-      const bySingular = new Map<string, string>()
-      for (const key of map.keys()) if (!bySingular.has(singular(key))) bySingular.set(singular(key), key)
-      this.singulars.set(g.id, bySingular)
+      const byLoose = new Map<string, string>()
+      for (const key of map.keys()) if (!byLoose.has(loose(key))) byLoose.set(loose(key), key)
+      this.looseKeys.set(g.id, byLoose)
     }
   }
 
@@ -77,50 +101,104 @@ export class StatIndex {
   }
 
   /**
-   * Finds the trade stat for a mod line. `local` prefers the "(Local)" variants that
-   * weapons and armour use for their own defences and damage.
+   * Finds the trade stat of every mod line. Some mods take several lines in the game's text and are
+   * one stat on the trade site, so the longest run of lines that is a stat wins.
    */
-  match(mod: Pick<ParsedMod, 'text' | 'kind' | 'values'>, local: boolean): StatMatch | null {
-    const map = this.byCategory.get(CATEGORY[mod.kind])
+  matchAll(mods: ParsedMod[], local: boolean, variant = ''): { mod: ParsedMod; line: number; match: StatMatch | null }[] {
+    const out: { mod: ParsedMod; line: number; match: StatMatch | null }[] = []
+    for (let i = 0; i < mods.length; i++) {
+      let mod = mods[i]
+      let match: StatMatch | null = null
+      let taken = 1
+      for (let n = Math.min(MAX_LINES, mods.length - i); n > 1 && !match; n--) {
+        const run = mods.slice(i, i + n)
+        if (run.some((m) => m.kind !== mod.kind)) continue
+        const joined = { ...mod, text: run.map((m) => m.text).join(' '), values: run.flatMap((m) => m.values) }
+        match = this.match(joined, local, variant)
+        if (match) {
+          mod = joined
+          taken = n
+        }
+      }
+      out.push({ mod, line: i, match: match ?? this.match(mod, local, variant) })
+      i += taken - 1
+    }
+    return out
+  }
+
+  /**
+   * Finds the trade stat for a mod line. `local` prefers the "(Local)" variants that weapons and
+   * armour use for their own defences and damage, `variant` the ones for a kind of item, such as
+   * "(Jewel)". Fractured mods the site lists only among the explicit ones are searched there; it
+   * finds fractured items too. Granted skills have a list of their own.
+   */
+  match(mod: Pick<ParsedMod, 'text' | 'kind' | 'values'>, local: boolean, variant = ''): StatMatch | null {
+    const own = this.matchIn(CATEGORY[mod.kind], mod, local, variant)
+    if (own) return own
+    if (/^grants skill:/i.test(mod.text)) return this.matchIn('skill', mod, false, '')
+    return mod.kind === 'fractured' ? this.matchIn(CATEGORY.explicit, mod, local, variant) : null
+  }
+
+  private matchIn(category: string, mod: Pick<ParsedMod, 'text' | 'values'>, local: boolean, variant: string): StatMatch | null {
+    const map = this.byCategory.get(category)
     if (!map) return null
     const key = template(mod.text)
-    const average = (vals: number[]): number | null =>
-      vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null
+    const vals = mod.values
+    const value = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null
 
-    const pick = (k: string): TradeStat | null => {
-      if (local) {
-        const l = map.get(`${k} (local)`)
-        if (l?.length) return l[0]
+    const pick = (k: string): TradeStat[] | null => {
+      const names = [...(local ? [' (local)'] : []), ...(variant ? [` (${variant})`] : []), '', ' (global)']
+      for (const n of names) {
+        const list = map.get(k + n)
+        if (list?.length) return list
       }
-      const list = map.get(k)
-      return list?.length ? list[0] : null
+      return null
     }
+    const found = (list: TradeStat[], v: number | null): StatMatch => ({
+      stat: list[0],
+      value: v,
+      others: list.slice(1).map((s) => s.id)
+    })
 
     const direct = pick(key)
-    if (direct) return { stat: direct, value: average(mod.values) }
+    if (direct) return found(direct, value)
 
-    // The trade site lists most "reduced"/"less" stats under their "increased"/"more" form
-    // with a negative value.
+    // The trade site lists most "reduced"/"less"/"slower" stats under their "increased"/"more"/
+    // "faster" form with a negative value.
     const flips: [RegExp, string][] = [
       [/\breduced\b/, 'increased'],
       [/\bincreased\b/, 'reduced'],
       [/\bless\b/, 'more'],
-      [/\bmore\b/, 'less']
+      [/\bmore\b/, 'less'],
+      [/\bslower\b/, 'faster'],
+      [/\bfaster\b/, 'slower'],
+      [/^lose\b/, 'gain'],
+      [/^lose\b/, 'recover']
     ]
     for (const [from, to] of flips) {
       if (!from.test(key)) continue
       const flipped = pick(key.replace(from, to))
-      if (flipped) {
-        const v = average(mod.values)
-        return { stat: flipped, value: v === null ? null : -v }
-      }
+      if (flipped) return found(flipped, value === null ? null : -value)
     }
 
-    const other = this.singulars.get(CATEGORY[mod.kind])?.get(singular(key))
-    const plural = other ? pick(other) : null
-    if (plural) return { stat: plural, value: average(mod.values) }
+    const near = this.looseKeys.get(category)?.get(loose(key))
+    const list = near ? pick(near) : null
+    // "an additional Arrow" is one.
+    if (list) return found(list, value ?? (/\ban additional\b/.test(key) ? 1 : null))
+
+    const id = ALIASES[key] && `${category}.stat_${ALIASES[key]}`
+    if (id) for (const l of map.values()) for (const stat of l) if (stat.id === id) return found([stat], value)
     return null
   }
+}
+
+/** The kind of item in the names of trade stats that differ by it, e.g. "... on Kill (Jewel)". */
+export function statVariant(itemClass: string): string {
+  if (/jewel/i.test(itemClass) && !/jewellery/i.test(itemClass)) return 'jewel'
+  if (/charm/i.test(itemClass)) return 'charm'
+  if (/flask/i.test(itemClass)) return 'flask'
+  if (/tablet/i.test(itemClass)) return 'tablets'
+  return ''
 }
 
 /** Whether an item class has local defence/damage mods. */

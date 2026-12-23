@@ -18,6 +18,8 @@ export interface ParsedMod {
   /** Prefix / suffix and tier, when the item was copied with advanced descriptions. */
   affix?: 'prefix' | 'suffix'
   tier?: number
+  /** The game's detailed description names this line a mod. */
+  headed?: boolean
 }
 
 export interface ParsedItem {

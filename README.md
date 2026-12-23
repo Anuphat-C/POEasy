@@ -44,6 +44,8 @@ Phase 1A (price check) is in progress:
   the same search for three minutes
 - Mods are listed by type like the game's tooltip: enchants, implicits and runes first, then totals and
   the rolled modifiers
+- Matches the game's wording to the trade site's: rolls that are words (Mageblood legacies), mods over
+  several lines, plurals, granted skills; lines the site cannot search are listed as such
 - The panel opens right beside the mouse, next to the item
 - Stackable items show the poe.ninja exchange price straight away
 - Waystones: the trade site's map numbers (tier, Waystone Drop Chance, Item Rarity, Monster Rarity,

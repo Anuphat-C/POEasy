@@ -36,10 +36,11 @@ function firstNumber(text: string | undefined): number | null {
 
 /**
  * Removes the roll ranges advanced descriptions add after each number, e.g.
- * "+69(60-79) to maximum Life" becomes "+69 to maximum Life".
+ * "+69(60-79) to maximum Life" becomes "+69 to maximum Life". Rolls that are a word have their
+ * choices there instead: "Legacy of Topaz(...)" becomes "Legacy of Topaz".
  */
 function stripRanges(line: string): string {
-  return line.replace(/(\d)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '$1')
+  return line.replace(/(\d)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '$1').replace(/([a-z])\([^()]*\)/gi, '$1')
 }
 
 export function modValues(text: string): number[] {
@@ -47,11 +48,11 @@ export function modValues(text: string): number[] {
 }
 
 /** What an advanced description says about the lines under it. */
-type ModHeader = Pick<ParsedMod, 'affix' | 'tier' | 'kind'>
+type ModHeader = Pick<ParsedMod, 'affix' | 'tier' | 'kind' | 'headed'>
 
 /** Parses one mod line; returns null for lines that are clearly not mods. */
 function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
-  let line = stripRanges(raw.trim()).replace(/ — Unscalable Value$/, '')
+  let line = stripRanges(raw.trim()).replace(/ — Unscalable Value\b/, '')
   let kind: ModKind = header?.kind ?? 'explicit'
   const tag = line.match(/\s\((implicit|rune|augment|enchant|desecrated|fractured|crafted)\)$/)
   if (tag) {
@@ -59,6 +60,8 @@ function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
     line = line.slice(0, tag.index).trim()
   }
   if (!line) return null
+  // A skill the base grants stands on its own, without a tag.
+  if (!tag && !header && line.startsWith('Grants Skill:')) kind = 'implicit'
   return { text: line, values: modValues(line), ...(header ?? {}), kind }
 }
 
@@ -74,7 +77,7 @@ function parseAdvancedHeader(line: string): ModHeader | null {
   const word = words.match(/\b(Implicit|Rune|Augment|Enchant|Desecrated|Fractured|Crafted)/i)
   const affix = /Prefix/.test(line) ? 'prefix' : /Suffix/.test(line) ? 'suffix' : undefined
   const tier = line.match(/Tier: (\d+)/)
-  return { affix, tier: tier ? Number(tier[1]) : undefined, kind: word ? TAGS[word[1].toLowerCase()] : 'explicit' }
+  return { affix, tier: tier ? Number(tier[1]) : undefined, kind: word ? TAGS[word[1].toLowerCase()] : 'explicit', headed: true }
 }
 
 export function parseItemText(text: string): ParsedItem | null {
@@ -109,6 +112,7 @@ export function parseItemText(text: string): ParsedItem | null {
   }
 
   const isPropertySection = (s: string[]): boolean =>
+    !s.some((l) => l.startsWith('Grants Skill:')) &&
     s.every((l) => PROPERTY.test(l) || /^(Requires|Requirements)/.test(l) || l.endsWith('(augmented)')) &&
     s.some((l) => PROPERTY.test(l))
 

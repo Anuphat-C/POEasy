@@ -62,15 +62,18 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
     if (Object.keys(range).length) (e.id.startsWith('map_') ? mapFilters : equipmentFilters)[e.id] = range
   }
 
-  const stats = filters.stats
-    .filter((s) => s.enabled && s.statId)
-    .map((s) => {
-      const value: Record<string, number> = {}
-      if (s.min !== null) value.min = s.min
-      if (s.max !== null) value.max = s.max
-      return { id: s.statId!, ...(Object.keys(value).length ? { value } : {}) }
-    })
-  query.stats = [{ type: 'and', filters: stats }]
+  const stats: unknown[] = []
+  const anyOf: unknown[] = []
+  for (const s of filters.stats) {
+    if (!s.enabled || !s.statId) continue
+    const value: Record<string, number> = {}
+    if (s.min !== null) value.min = s.min
+    if (s.max !== null) value.max = s.max
+    const filter = (id: string): unknown => ({ id, ...(Object.keys(value).length ? { value } : {}) })
+    if (s.others?.length) anyOf.push({ type: 'count', value: { min: 1 }, filters: [s.statId, ...s.others].map(filter) })
+    else stats.push(filter(s.statId))
+  }
+  query.stats = [{ type: 'and', filters: stats }, ...anyOf]
 
   const groups: Record<string, unknown> = {}
   if (Object.keys(typeFilters).length) groups.type_filters = { filters: typeFilters }

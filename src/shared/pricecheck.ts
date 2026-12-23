@@ -6,6 +6,8 @@ export interface StatFilter {
   key: string
   /** Trade stat id, e.g. explicit.stat_3299347043. Null when the line has no trade stat. */
   statId: string | null
+  /** More trade stats with the very same words; the search takes an item with any of them. */
+  others?: string[]
   text: string
   /** Where the line comes from; 'pseudo' is a total the trade site adds up over several lines. */
   kind: ModKind | 'pseudo'
