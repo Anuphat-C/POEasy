@@ -20,7 +20,7 @@ const round = (v: number, places = 1): number => Math.round(v * 10 ** places) / 
  */
 function lower(id: EquipmentStatId, value: number, percent: number): number {
   if (id === 'aps' || id === 'crit') return round(value * (1 - percent / 200), 2)
-  if (id === 'rune_sockets' || percent <= 0) return value
+  if (id === 'rune_sockets' || id === 'map_tier' || percent <= 0) return value
   return Math.floor(value * (1 - percent / 100))
 }
 
@@ -37,6 +37,19 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
   const add = (id: EquipmentStatId, label: string, value: number | null, enabled = false): void => {
     if (value === null || !(value > 0)) return
     out.push({ id, label, value, enabled, min: lower(id, value, fillPercent), max: null })
+  }
+
+  if (isWaystone(item)) {
+    // Waystones sell on their numbers, not their mods: the same tier, then drop chance and rarity.
+    const tier = num(p['Waystone Tier']) ?? num(item.typeLine.match(/Tier (\d+)/)?.[0])
+    if (tier) out.push({ id: 'map_tier', label: 'Waystone Tier', value: tier, enabled: true, min: tier, max: tier })
+    add('map_bonus', 'Waystone Drop Chance (%)', num(p['Waystone Drop Chance']), true)
+    add('map_iir', 'Item Rarity (%)', num(p['Item Rarity']), true)
+    add('map_rare_monsters', 'Monster Rarity (%)', num(p['Monster Rarity'] ?? p['Rare Monsters']))
+    add('map_magic_monsters', 'Monster Effectiveness (%)', num(p['Monster Effectiveness'] ?? p['Magic Monsters']))
+    add('map_packsize', 'Pack Size (%)', num(p['Pack Size']))
+    add('map_revives', 'Revives', num(p['Revives Available']))
+    return out
   }
 
   const aps = num(p['Attacks per Second'])
@@ -58,6 +71,10 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
   add('spirit', 'Spirit', num(p['Spirit']))
   add('rune_sockets', 'Rune sockets', item.runeSockets || null)
   return out
+}
+
+export function isWaystone(item: Pick<ParsedItem, 'itemClass'>): boolean {
+  return /^waystones?$/i.test(item.itemClass)
 }
 
 /**

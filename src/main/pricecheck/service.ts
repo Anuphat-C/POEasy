@@ -8,7 +8,7 @@ import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { hasLocalMods } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
-import { equipmentStats, isLocalDamageMod } from './itemStats'
+import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
 import { pseudoTotals } from './pseudo'
 import { SEARCH_QUEUE_MS, buildQuery, searchTrade, searchWaitSeconds, tradeSearchLink } from './tradeApi'
 
@@ -132,6 +132,8 @@ export class PriceCheckService extends EventEmitter {
 
     const allEquipment = equipmentStats(item, this.fillPercent())
     const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: false })) : allEquipment
+    // Waystones are searched by tier, drop chance and rarity; their mods stay listed, unticked.
+    if (isWaystone(item)) for (const s of statFilters) s.enabled = false
     // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
     if (equipment.some((e) => e.id === 'dps' && e.enabled))
       for (const s of statFilters) if (isLocalDamageMod(s.text)) s.enabled = false

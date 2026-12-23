@@ -36,6 +36,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   const typeFilters: Record<string, unknown> = {}
   const miscFilters: Record<string, unknown> = {}
   const equipmentFilters: Record<string, unknown> = {}
+  const mapFilters: Record<string, unknown> = {}
 
   if (item.rarity === 'Unique' && item.name) {
     query.name = item.name
@@ -58,7 +59,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
     const range: Record<string, number> = {}
     if (e.min !== null) range.min = e.min
     if (e.max !== null) range.max = e.max
-    if (Object.keys(range).length) equipmentFilters[e.id] = range
+    if (Object.keys(range).length) (e.id.startsWith('map_') ? mapFilters : equipmentFilters)[e.id] = range
   }
 
   const stats = filters.stats
@@ -74,6 +75,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   const groups: Record<string, unknown> = {}
   if (Object.keys(typeFilters).length) groups.type_filters = { filters: typeFilters }
   if (Object.keys(equipmentFilters).length) groups.equipment_filters = { filters: equipmentFilters }
+  if (Object.keys(mapFilters).length) groups.map_filters = { filters: mapFilters }
   if (Object.keys(miscFilters).length) groups.misc_filters = { filters: miscFilters }
   if (Object.keys(groups).length) query.filters = groups
 

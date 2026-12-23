@@ -17,7 +17,26 @@ export interface StatFilter {
 }
 
 /** Trade site equipment filters POEasy works out from the item's own numbers. */
-export type EquipmentStatId = 'dps' | 'pdps' | 'edps' | 'aps' | 'crit' | 'ar' | 'ev' | 'es' | 'block' | 'spirit' | 'rune_sockets'
+export type EquipmentStatId =
+  | 'dps'
+  | 'pdps'
+  | 'edps'
+  | 'aps'
+  | 'crit'
+  | 'ar'
+  | 'ev'
+  | 'es'
+  | 'block'
+  | 'spirit'
+  | 'rune_sockets'
+  // Waystone numbers (trade site map_filters).
+  | 'map_tier'
+  | 'map_bonus'
+  | 'map_iir'
+  | 'map_rare_monsters'
+  | 'map_magic_monsters'
+  | 'map_packsize'
+  | 'map_revives'
 
 /** One weapon or armour number (Total DPS, Armour, ...) that can be searched with a range. */
 export interface EquipmentFilter {

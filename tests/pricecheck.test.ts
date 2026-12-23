@@ -333,3 +333,43 @@ describe('search minimums', () => {
     expect(mergeConfig({ statFillPercent: 'x' }).statFillPercent).toBe(10)
   })
 })
+
+describe('waystones', () => {
+  const WAYSTONE = `Item Class: Waystones
+Rarity: Rare
+Forsaken Progression
+Waystone (Tier 15)
+--------
+Waystone Tier: 15
+Revives Available: 0
+Waystone Drop Chance: +90% (augmented)
+Item Rarity: +55% (augmented)
+Monster Rarity: +23% (augmented)
+Monster Effectiveness: +16% (augmented)
+--------
+Item Level: 81
+--------
+20% more Monster Life
+Monsters deal 19% of Damage as Extra Fire`
+  it('are searched by tier, drop chance and rarity, not by mods', () => {
+    const got = equipmentStats(parseItemText(WAYSTONE)!)
+    expect(got.map((e) => [e.id, e.value, e.enabled, e.min, e.max])).toEqual([
+      ['map_tier', 15, true, 15, 15],
+      ['map_bonus', 90, true, 81, null],
+      ['map_iir', 55, true, 49, null],
+      ['map_rare_monsters', 23, false, 20, null],
+      ['map_magic_monsters', 16, false, 14, null]
+    ])
+  })
+  it('put those numbers in the map filters', () => {
+    const item = parseItemText(WAYSTONE)!
+    const q = buildQuery({
+      item,
+      baseType: 'Waystone (Tier 15)',
+      category: 'map.waystone',
+      filters: { status: 'securable', useBaseType: true, useItemLevel: false, itemLevelMin: 81, corrupted: false, equipment: equipmentStats(item), stats: [] }
+    }) as any
+    expect(q.query.filters.map_filters.filters).toEqual({ map_tier: { min: 15, max: 15 }, map_bonus: { min: 81 }, map_iir: { min: 49 } })
+    expect(q.query.filters.equipment_filters).toBeUndefined()
+  })
+})
