@@ -3,7 +3,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { PriceEntry, PriceSummary } from '@shared/types'
 import { getJson } from '../http'
-import { EXCHANGE_CATEGORIES, exchangeUrl, parseExchange } from './ninja'
+import {
+  EXCHANGE_CATEGORIES,
+  UNIQUE_CATEGORIES,
+  type UniqueEntry,
+  exchangeUrl,
+  parseExchange,
+  parseUniques,
+  uniqueUrl
+} from './ninja'
 
 /** poe.ninja recalculates about once an hour; asking more often only adds load. */
 const REFRESH_MS = 60 * 60 * 1000
@@ -15,11 +23,14 @@ interface CacheFile {
   fetchedAt: number
   exaltedPerDivine: number | null
   entries: PriceEntry[]
+  /** Missing in files saved before unique prices were added. */
+  uniques?: UniqueEntry[]
 }
 
 export class PriceService extends EventEmitter {
   private league = ''
   private entries: PriceEntry[] = []
+  private uniqueEntries: UniqueEntry[] = []
   private byName = new Map<string, PriceEntry>()
   private byId = new Map<string, PriceEntry>()
   private summary: PriceSummary = {
@@ -50,16 +61,17 @@ export class PriceService extends EventEmitter {
     this.league = league
     this.clearTimer()
     this.failures = 0
-    this.apply([], null, null)
+    this.apply([], [], null, null)
     this.patch({ league, status: 'idle', error: null })
 
     const cached = await this.readCache(league)
     if (cached && league === this.league) {
-      this.apply(cached.entries, cached.fetchedAt, cached.exaltedPerDivine)
+      this.apply(cached.entries, cached.uniques ?? [], cached.fetchedAt, cached.exaltedPerDivine)
       this.patch({ status: 'ready' })
     }
-    // A saved list without Currency has no exchange rates (an older version saved partial lists).
-    const complete = !!cached?.entries.some((e) => e.category === 'Currency')
+    // A saved list without Currency has no exchange rates (an older version saved partial lists),
+    // and one from before unique prices has none of those.
+    const complete = !!cached?.uniques && cached.entries.some((e) => e.category === 'Currency')
     const age = cached && complete ? Date.now() - cached.fetchedAt : Infinity
     if (age >= REFRESH_MS) void this.refresh()
     else this.schedule(REFRESH_MS - age)
@@ -103,6 +115,11 @@ export class PriceService extends EventEmitter {
     return this.entries
   }
 
+  /** Priced unique items, for the Ritual grid (kept apart: the price list is what trades in bulk). */
+  uniques(): readonly UniqueEntry[] {
+    return this.uniqueEntries
+  }
+
   getById(id: string): PriceEntry | undefined {
     return this.byId.get(id)
   }
@@ -124,13 +141,19 @@ export class PriceService extends EventEmitter {
     this.patch({ status: 'loading', error: null })
 
     const results: PriceEntry[] = []
+    const uniqueResults: UniqueEntry[] = []
     let rate: number | null = null
     const failedCats = new Set<string>()
     let lastError = ''
-    const queue: string[] = [...EXCHANGE_CATEGORIES]
+    const uniqueCats = new Set<string>(UNIQUE_CATEGORIES)
+    const queue: string[] = [...EXCHANGE_CATEGORIES, ...UNIQUE_CATEGORIES]
     const worker = async (): Promise<void> => {
       for (let cat = queue.shift(); cat; cat = queue.shift()) {
         try {
+          if (uniqueCats.has(cat)) {
+            uniqueResults.push(...parseUniques(await getJson(uniqueUrl(league, cat)), cat))
+            continue
+          }
           const parsed = parseExchange(await getJson(exchangeUrl(league, cat)), cat)
           results.push(...parsed.entries)
           if (cat === 'Currency' && parsed.exaltedPerDivine) rate = parsed.exaltedPerDivine
@@ -157,23 +180,27 @@ export class PriceService extends EventEmitter {
     // A category that failed this time keeps its last prices (Currency carries the exchange rates
     // every other price needs), and the whole list is tried again soon instead of in an hour.
     const failed = failedCats.size
-    const entries = failed ? [...results, ...this.entries.filter((e) => failedCats.has(e.category))] : results
+    const keep = <T extends PriceEntry>(fresh: T[], old: T[]): T[] =>
+      failed ? [...fresh, ...old.filter((e) => failedCats.has(e.category))] : fresh
+    const entries = keep(results, this.entries)
+    const uniques = keep(uniqueResults, this.uniqueEntries)
     if (failedCats.has('Currency')) rate ??= this.summary.exaltedPerDivine
     if (failed) this.failures++
     else this.failures = 0
     const fetchedAt = Date.now()
-    this.apply(entries, fetchedAt, rate)
+    this.apply(entries, uniques, fetchedAt, rate)
     this.patch({
       status: 'ready',
-      error: failed ? `${failed} of ${EXCHANGE_CATEGORIES.length} categories failed to load; trying again shortly.` : null
+      error: failed ? `${failed} of ${EXCHANGE_CATEGORIES.length + UNIQUE_CATEGORIES.length} categories failed to load; trying again shortly.` : null
     })
     this.schedule(failed ? RETRY_MS[Math.min(this.failures - 1, RETRY_MS.length - 1)] : REFRESH_MS)
     // An incomplete list is not saved, so a restart does not keep the gap for an hour.
-    if (!failed) await this.writeCache({ league, fetchedAt, exaltedPerDivine: rate, entries })
+    if (!failed) await this.writeCache({ league, fetchedAt, exaltedPerDivine: rate, entries, uniques })
   }
 
-  private apply(entries: PriceEntry[], fetchedAt: number | null, rate: number | null): void {
+  private apply(entries: PriceEntry[], uniques: UniqueEntry[], fetchedAt: number | null, rate: number | null): void {
     this.entries = entries
+    this.uniqueEntries = uniques
     this.byName = new Map(entries.map((e) => [e.name.toLowerCase(), e]))
     this.byId = new Map()
     for (const e of entries) if (!this.byId.has(e.id)) this.byId.set(e.id, e)

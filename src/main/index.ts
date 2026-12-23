@@ -21,6 +21,7 @@ import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
 import { PriceCheckService } from './pricecheck/service'
 import { TradeData } from './pricecheck/tradeData'
 import { PriceService } from './prices/priceService'
+import { gridPictures } from './scan/gridItems'
 import { type Catalog, buildCatalog } from './scan/matcher'
 import { OcrClient } from './scan/ocrClient'
 import { type PanelLabels, PanelScanner } from './scan/panelScanner'
@@ -95,15 +96,7 @@ function start(): void {
     const key = `${prices.state.fetchedAt}:${itemArt.state.found}`
     if (gridItemsJob || key === gridItemsFor || !prices.all().length) return
     gridItemsJob = (async () => {
-      const entries = prices.all()
-      const byName = new Map(entries.map((e) => [e.name, e]))
-      const saved = await itemArt.savedFiles(entries.map((e) => e.name))
-      const items = new Map<string, PriceEntry[]>()
-      const icons: { key: string; path: string }[] = []
-      for (const [art, group] of saved) {
-        items.set(art, group.names.map((n) => byName.get(n)!).filter(Boolean))
-        icons.push({ key: art, path: group.path })
-      }
+      const { items, icons } = await gridPictures(prices.all(), prices.uniques(), itemArt)
       ocr.setIcons(icons)
       gridItems = items
       gridItemsFor = key
@@ -242,10 +235,10 @@ function start(): void {
     const b = game.state.bounds
     if (!b) return []
     return matches.map((m, i) => {
-      // Grid pictures get their tag on the lower part of the cell; names get it after the name.
+      // Grid pictures get their tag on the lower part of their last row; names get it after the name.
       const cell = m.place === 'cell'
       const anchor = cell
-        ? screen.screenToDipPoint({ x: m.box.x + m.box.w / 2, y: m.box.y + m.box.h * 0.78 })
+        ? screen.screenToDipPoint({ x: m.box.x + m.box.w / 2, y: m.box.y + m.box.h - (m.cell?.size ?? m.box.h) * 0.22 })
         : screen.screenToDipPoint({ x: m.box.x + m.box.w, y: m.box.y + m.box.h / 2 })
       return {
         // Grid tags are keyed by their cell, so a pixel of drift between reads does not redraw them.
@@ -507,8 +500,8 @@ function start(): void {
     const { gems, uniques } = await itemArt.groups()
     const tree = await pob.request<{ icons?: string[] }>('treeicons', {}, 60_000).catch(() => null)
     const passives = (Array.isArray(tree?.icons) ? tree.icons : []).map(passiveArtKey)
-    // Priced stackables first: the Ritual window is recognised by their pictures.
-    const priced = prices.all().map((e) => e.name)
+    // Priced items first: the Ritual window is recognised by their pictures.
+    const priced = [...prices.all(), ...prices.uniques()].map((e) => e.name)
     await itemArt.download([...priced, ...bases, ...gems, ...uniques, ...passives])
   }
   setTimeout(() => void saveAllArt().catch(() => undefined), ART_START_MS)

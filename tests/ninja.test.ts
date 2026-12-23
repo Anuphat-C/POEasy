@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseExchange } from '../src/main/prices/ninja'
+import { parseExchange, parseUniques, pictureInfo } from '../src/main/prices/ninja'
 
 const sample = {
   core: { primary: 'divine', rates: { exalted: 300, chaos: 25 } },
@@ -42,5 +42,34 @@ describe('parseExchange', () => {
   it('survives garbage', () => {
     expect(parseExchange(null, 'X').entries).toEqual([])
     expect(parseExchange({ lines: 'nope' }, 'X').entries).toEqual([])
+  })
+})
+
+describe('parseUniques', () => {
+  const icon = (info: unknown): string =>
+    `https://web.poecdn.com/gen/image/${Buffer.from(JSON.stringify([25, 14, info])).toString('base64url')}/69db/x.png`
+  const belt = icon({ f: '2DItems/Belts/Uniques/CowardsLegacy', w: 2, h: 1, scale: 1 })
+  it('reads the art path and size from the picture address', () => {
+    expect(pictureInfo(belt)).toEqual({ art: 'Art/2DItems/Belts/Uniques/CowardsLegacy', w: 2, h: 1 })
+    expect(pictureInfo(icon({ f: 'x', w: 0, h: 1 }))).toBeNull()
+    expect(pictureInfo('https://web.poecdn.com/gen/image/@@/x.png')).toBeNull()
+    expect(pictureInfo(undefined)).toBeNull()
+  })
+  it('converts prices and drops lines without a price or picture', () => {
+    const got = parseUniques(
+      {
+        core: { primary: 'divine', rates: { exalted: 300, chaos: 25 } },
+        lines: [
+          { name: "Coward's Legacy", detailsId: 'cowards-legacy-mail-belt', icon: belt, primaryValue: 0.1, listingCount: 40 },
+          { name: 'No price', icon: belt, primaryValue: null },
+          { name: 'No picture', icon: null, primaryValue: 1 }
+        ]
+      },
+      'UniqueAccessories'
+    )
+    expect(got).toHaveLength(1)
+    expect(got[0]).toMatchObject({ id: 'unique:cowards-legacy-mail-belt', divine: 0.1, volume: 40, w: 2, h: 1 })
+    expect(got[0].exalted).toBeCloseTo(30)
+    expect(got[0].chaos).toBeCloseTo(2.5)
   })
 })

@@ -278,6 +278,17 @@ export class ItemArt extends EventEmitter {
     return out
   }
 
+  /** The saved file for each of these art paths that has one. Nothing is fetched. */
+  async savedArt(paths: string[]): Promise<Map<string, string>> {
+    const index = await this.loadIndex()
+    const out = new Map<string, string>()
+    for (const p of paths) {
+      const file = index[p]?.file
+      if (file) out.set(p, join(this.dir, file))
+    }
+    return out
+  }
+
   /** Total size of the saved pictures. */
   async bytesOnDisk(): Promise<number> {
     const index = await this.loadIndex()

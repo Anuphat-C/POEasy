@@ -108,6 +108,10 @@ const label = computed(() =>
 .is-unsure {
   opacity: 0.62;
 }
+/* Over a picture a see-through tag is hard to read; the ~ says it is approximate. */
+.compact.is-unsure {
+  opacity: 0.9;
+}
 .is-unsure .amount::before {
   content: '~';
   margin-right: 1px;

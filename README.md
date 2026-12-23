@@ -57,11 +57,14 @@ Phase 1B (panel prices) is in progress:
 - Price tags are pinned next to each name, with the total for stacks and the most valuable row
   highlighted; unchanged pictures skip OCR, and reads slow down when nothing is found
 - Ritual's picture grid (no names): the 12 x 10 grid is found under the "Favours" title and lined
-  up with its own grid lines; each cell is shrunk to a 16 x 16 thumbnail and compared with the saved
-  pictures of every priced item (poe.ninja's ~600 stackables, saved with the other pictures), a few
-  pixels either way. Only clear matches get a tag, on the cell; parts of gear pictures never come
-  close. Stack counts the OCR reads in a cell's corner multiply the price. Gear shows no price
-  (its mods are not visible), nor do greyed-out pictures yet
+  up with its own grid lines; every spot is compared, over all the cells an item covers, with the
+  saved pictures of every priced item (poe.ninja's ~600 stackables and ~500 uniques), a few pixels
+  either way. Only clear matches get a tag. Greyed-out items (not affordable or usable yet) are
+  matched by brightness alone, so they get a tag too. Stack counts the OCR reads in a cell's corner
+  multiply the price
+- Unique prices come from poe.ninja's listings and always show as approximate (~): the rolls are
+  not visible in the grid. Where a picture has several bases, the cheapest is shown. Rare and magic
+  gear shows no price
 - Once the Favours window is found, only its grid is read (about 0.2 s, four times a second) with
   a full read every 3 s; tags stay on their cell and survive one empty read. The overlay is left
   out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots

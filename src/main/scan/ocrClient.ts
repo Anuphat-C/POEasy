@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import type { OcrLine } from './matcher'
-import type { GridGuess, GridResult } from './ritualGrid'
+import type { GridGuess, GridIcon, GridResult } from './ritualGrid'
 
 export interface ReadResult {
   changed: boolean
@@ -41,7 +41,7 @@ export class OcrClient {
   /** Set when the reader cannot run at all on this PC (missing file, no OCR language). */
   unavailable: string | null = null
   /** Item pictures for grid matching; sent again whenever the reader restarts. */
-  private icons: { key: string; path: string }[] = []
+  private icons: GridIcon[] = []
   private iconsSent = false
 
   constructor(private readonly exe = ocrExecutable()) {}
@@ -62,8 +62,8 @@ export class OcrClient {
     return this.send({ cmd: 'read-file', path, scale })
   }
 
-  /** The pictures grid cells are compared with: key (art path) and the saved file. */
-  setIcons(icons: { key: string; path: string }[]): void {
+  /** The pictures the grid is compared with. */
+  setIcons(icons: GridIcon[]): void {
     this.icons = icons
     this.iconsSent = false
   }

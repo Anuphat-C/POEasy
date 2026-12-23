@@ -1,6 +1,6 @@
 import type { PriceEntry } from '@shared/types'
 
-/** poe.ninja PoE2 exchange categories. Uniques come from a different endpoint (Phase 1B). */
+/** poe.ninja PoE2 exchange categories. Uniques come from a different endpoint, below. */
 export const EXCHANGE_CATEGORIES = [
   'Currency',
   'Fragments',
@@ -23,6 +23,29 @@ export type ExchangeCategory = (typeof EXCHANGE_CATEGORIES)[number]
 export function exchangeUrl(league: string, category: string): string {
   const q = new URLSearchParams({ league, type: category })
   return `https://poe.ninja/poe2/api/economy/exchange/current/overview?${q}`
+}
+
+/** Unique items poe.ninja prices from trade listings, for the kinds Ritual can offer. */
+export const UNIQUE_CATEGORIES = [
+  'UniqueWeapons',
+  'UniqueArmours',
+  'UniqueAccessories',
+  'UniqueFlasks',
+  'UniqueCharms',
+  'UniqueJewels'
+] as const
+
+export function uniqueUrl(league: string, category: string): string {
+  const q = new URLSearchParams({ league, type: category })
+  return `https://poe.ninja/poe2/api/economy/stash/current/item/overview?${q}`
+}
+
+/** A priced unique item, with the picture the game draws for it and the cells it covers. */
+export interface UniqueEntry extends PriceEntry {
+  /** Art path as in the game files, without extension. */
+  art: string
+  w: number
+  h: number
 }
 
 export interface ParsedExchange {
@@ -84,4 +107,54 @@ export function parseExchange(json: unknown, category: string): ParsedExchange {
     entries,
     exaltedPerDivine: divRate && exRate !== null ? exRate / divRate : null
   }
+}
+
+/**
+ * The art path and size in cells from an item picture's address: poecdn.com puts them in the
+ * address as base64 JSON, e.g. [25,14,{"f":"2DItems/Belts/Uniques/CowardsLegacy","w":2,"h":1}].
+ */
+export function pictureInfo(url: unknown): { art: string; w: number; h: number } | null {
+  const code = typeof url === 'string' ? /\/gen\/image\/([\w-]+)\//.exec(url)?.[1] : undefined
+  if (!code) return null
+  try {
+    const parts = JSON.parse(Buffer.from(code, 'base64url').toString('utf8')) as unknown
+    const info = (Array.isArray(parts) ? parts[2] : null) as { f?: unknown; w?: unknown; h?: unknown } | null
+    const size = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 8
+    if (typeof info?.f !== 'string' || !size(info.w) || !size(info.h)) return null
+    return { art: `Art/${info.f}`, w: info.w, h: info.h }
+  } catch {
+    return null
+  }
+}
+
+/** Parses poe.ninja's unique item overview; prices are quoted in `core.primary` as above. */
+export function parseUniques(json: unknown, category: string): UniqueEntry[] {
+  const root = (json ?? {}) as Record<string, unknown>
+  const core = (root.core ?? {}) as Record<string, unknown>
+  const primary = typeof core.primary === 'string' ? core.primary : 'divine'
+  const rates = (core.rates ?? {}) as Record<string, unknown>
+  const out: UniqueEntry[] = []
+  for (const line of Array.isArray(root.lines) ? root.lines : []) {
+    const l = line as Record<string, unknown>
+    const picture = pictureInfo(l.icon)
+    const pv = num(l.primaryValue)
+    if (typeof l.name !== 'string' || !picture || pv === null) continue
+    const value = (key: string): number | null => {
+      const rate = key === primary ? 1 : num(rates[key])
+      return rate === null ? null : pv * rate
+    }
+    out.push({
+      id: `unique:${typeof l.detailsId === 'string' ? l.detailsId : l.name}`,
+      name: l.name,
+      category,
+      image: l.icon as string,
+      divine: value('divine'),
+      exalted: value('exalted'),
+      chaos: value('chaos'),
+      volume: num(l.listingCount),
+      change7d: num(((l.sparkLine ?? {}) as Record<string, unknown>).totalChange),
+      ...picture
+    })
+  }
+  return out
 }

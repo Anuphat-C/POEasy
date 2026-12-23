@@ -61,6 +61,17 @@ describe('gridMatches', () => {
   })
 })
 
+describe('gridMatches with uniques', () => {
+  it('covers all the cells of the item, takes the plain base and stays approximate', () => {
+    const unique = (name: string, base: string, divine: number): PriceEntry => ({ ...entry(name, divine), id: `unique:${base}` })
+    const items = new Map([['Art/V', [unique('Bristleboar', 'runemastered-leather-vest', 0.03), unique('Bristleboar', 'leather-vest', 0.002)]]])
+    const cells = [{ col: 0, row: 5, w: 2, h: 3, key: 'Art/V', score: 0.94, second: 0.6 }]
+    const [m] = gridMatches({ x: 300, y: 200, cell: 50, cells }, items, [word('7', 302, 452)])
+    expect(m).toMatchObject({ quantity: 1, confidence: 'unsure', box: { x: 300, y: 450, w: 100, h: 150 }, cell: { size: 50 } })
+    expect(m.entry.id).toBe('unique:leather-vest')
+  })
+})
+
 // Runs only where a real screenshot and omen pictures sit in tests/local (not committed: the
 // pictures are GGG's art) and the screen reader has been built.
 const exe = join(__dirname, '../native/ocr/target/release/poeasy-ocr.exe')
@@ -74,7 +85,7 @@ describe.skipIf(!local)('Ritual grid on a real screenshot', () => {
     client.setIcons(Object.entries(index).map(([key, file]) => ({ key, path: join(art, file) })))
     try {
       const res = await client.grid(ritualGridGuess([word('FAVOURS', 576, 143, 94, 19)], 1079)!, shot)
-      expect(res.cells.filter((c) => c.score >= 0.78).map((c) => [c.col, c.row, c.key])).toEqual([
+      expect(res.cells.filter((c) => c.score >= 0.84).sort((a, b) => a.row - b.row).map((c) => [c.col, c.row, c.key])).toEqual([
         [0, 0, 'Omen of Amelioration'],
         [0, 2, 'Omen of Dextral Crystallisation'],
         [0, 3, 'Omen of Amelioration'],
@@ -94,7 +105,7 @@ describe.skipIf(!local)('Ritual grid on a real screenshot', () => {
     ]
     const out = spawnSync(exe, [], { input: reqs.map((r) => JSON.stringify(r)).join('\n') + '\n', encoding: 'utf8' })
     const reply = out.stdout.split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.id === 2)
-    const got = gridMatches(reply as GridResult, items, [])
+    const got = gridMatches(reply as GridResult, items, []).sort((a, b) => a.box.y - b.box.y)
     expect(got.map((m) => [Math.round((m.box.x - reply.x) / reply.cell), Math.round((m.box.y - reply.y) / reply.cell), m.entry.name])).toEqual([
       [0, 0, 'Omen of Amelioration'],
       [0, 2, 'Omen of Dextral Crystallisation'],
@@ -152,5 +163,45 @@ describe('PanelScanner fast Ritual reads', () => {
     expect(read).toHaveBeenCalledTimes(2)
     expect(grid).toHaveBeenCalledTimes(6)
     expect(shown).toEqual([1, 0])
+  })
+})
+
+// Every priced picture against three real windows, greyed-out items included. The items in the
+// second one were named by the user; its omen is partly covered by another tool's price tag.
+const grid = join(__dirname, 'local/grid')
+const shots = [1, 2, 3].map((n) => join(__dirname, `local/ritual-${n}.webp`))
+const localGrid = existsSync(exe) && existsSync(join(grid, 'index.json')) && shots.every((s) => existsSync(s))
+describe.skipIf(!localGrid)('Uniques and greyed-out items on real screenshots', () => {
+  it('names every item and nothing else', async () => {
+    const index = JSON.parse(readFileSync(join(grid, 'index.json'), 'utf8')) as { key: string; file: string; w?: number; h?: number }[]
+    const client = new OcrClient(exe)
+    client.setIcons(index.map(({ file, ...i }) => ({ ...i, path: join(grid, file) })))
+    const items = new Map(index.map((i) => [i.key, [entry(i.key, 1)]]))
+    const named = async (path: string, x: number, y: number): Promise<string[]> => {
+      const res = await client.grid({ x, y, cell: 52.6, cols: 12, rows: 10 }, path)
+      return gridMatches(res, items, []).map((m) => `${String.fromCharCode(65 + m.cell!.col)}${m.cell!.row + 1} ${m.entry.name}`).sort()
+    }
+    try {
+      expect(await named(shots[0], 307, 266)).toEqual(
+        [
+          'A1 Omen of Amelioration', 'A2 Yoke of Suffering', 'A3 Omen of Dextral Crystallisation', 'A4 Omen of Amelioration',
+          'A5 Blood Price', 'A7 Nascent Hope', 'A8 Aurseize', 'A10 Omen of Greater Exaltation', 'B1 Wanderlust', 'B3 Birth of Fury',
+          "C5 Obern's Bastion", 'C7 Bramblejack', "D1 Edyrn's Tusks", 'E4 Bushwhack'
+        ].sort()
+      )
+      expect(await named(shots[1], 78, 182)).toEqual(
+        ["A1 Coward's Legacy", "A2 Painter's Servant", "A4 Atsak's Sight", 'A6 Bristleboar', 'C1 Wandering Reliquary', 'C4 Deathrattle'].sort()
+      )
+      expect(await named(shots[2], 307, 266)).toEqual(
+        [
+          'A1 Omen of Amelioration', 'A2 Yoke of Suffering', 'A3 Omen of Dextral Crystallisation', 'A4 Omen of Dextral Crystallisation',
+          'A5 Nascent Hope', 'A6 Omen of Amelioration', 'A7 Blood Price', 'A9 Omen of Sinistral Annulment', 'A10 Gifts from Above',
+          'B1 Vis Mortis', 'B4 Cursecarver', 'B9 Beacon of Azis', 'B10 Omen of Sinistral Exaltation', 'C4 Hoghunt',
+          'C8 Lochtonial Caress', 'C10 Omen of Resurgence', "D1 Doedre's Tenure"
+        ].sort()
+      )
+    } finally {
+      client.dispose()
+    }
   })
 })

@@ -11,10 +11,11 @@
 //! unchanged picture replies {"changed":false} without running OCR.
 //!
 //! Item grids without names (Ritual favours) are matched by picture:
-//!   {"id":4,"cmd":"icons","items":[{"key":"Art/...","path":"C:\\...webp"}]}   loads the pictures
+//!   {"id":4,"cmd":"icons","items":[{"key":"Art/...","path":"C:\\...webp","w":2,"h":3}]}   loads the pictures
 //!   {"id":5,"cmd":"grid","x":307,"y":266,"cell":52.6,"cols":12,"rows":10,"reach":8,"min":0.35}
 //! "grid" copies the grid from the screen (or "path", a saved screenshot), lines the guess up with
-//! the grid's own lines and replies {"x","y","cell","cells":[{"col","row","key","score","second"}]}.
+//! the grid's own lines and replies {"x","y","cell","cells":[{"col","row","w","h","grey","key",
+//! "score","second"}]}. w and h are the grid cells the item covers (1 when left out).
 
 mod icons;
 
@@ -258,15 +259,16 @@ impl Reader {
                 .map_err(|e| e.to_string())
             }
             "icons" => {
-                let mut loaded = Vec::new();
-                let mut failed = 0;
-                for item in req["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
-                    let (Some(key), Some(path)) = (item["key"].as_str(), item["path"].as_str()) else { continue };
-                    match icons::load_icon(key, path) {
-                        Ok(icon) => loaded.push(icon),
-                        Err(_) => failed += 1,
-                    }
-                }
+                let cells = |v: &Value| v.as_u64().unwrap_or(1).clamp(1, 8) as u32;
+                let items: Vec<_> = req["items"]
+                    .as_array()
+                    .map(|a| a.as_slice())
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|i| Some((i["key"].as_str()?.to_string(), i["path"].as_str()?.to_string(), cells(&i["w"]), cells(&i["h"]))))
+                    .collect();
+                let loaded = icons::load_icons(&items);
+                let failed = items.len() - loaded.len();
                 let count = loaded.len();
                 *self.icons.borrow_mut() = loaded;
                 Ok(json!({ "loaded": count, "failed": failed }))
@@ -296,7 +298,7 @@ impl Reader {
                 let found = icons::match_cells(&frame, &grid, &self.icons.borrow(), min);
                 let cells: Vec<Value> = found
                     .iter()
-                    .map(|m| json!({ "col": m.col, "row": m.row, "key": m.key, "score": (m.score * 1000.0).round() / 1000.0, "second": (m.second * 1000.0).round() / 1000.0 }))
+                    .map(|m| json!({ "col": m.col, "row": m.row, "w": m.w, "h": m.h, "grey": m.grey, "key": m.key, "score": (m.score * 1000.0).round() / 1000.0, "second": (m.second * 1000.0).round() / 1000.0 }))
                     .collect();
                 Ok(json!({ "x": grid.x + ox, "y": grid.y + oy, "cell": grid.cell, "cells": cells }))
             })(),

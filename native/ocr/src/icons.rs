@@ -1,46 +1,83 @@
 //! Icon matching for item grids that show pictures and no names (the Ritual favours window).
 //!
-//! Every grid cell and every known item picture is shrunk to a 16x16 colour thumbnail; a cell is
-//! the item whose thumbnail it correlates with best. The top-left corner (stack count) and the
-//! bottom-right corner (Ritual's tribute mark) are left out of the comparison, because the game
-//! draws over the picture there.
+//! Every known item picture is shrunk to a thumbnail of 16x16 pixels per grid cell it covers
+//! (a body armour is 2x3 cells, so 32x48), and so is every spot of the grid it could sit on; an
+//! item is the picture its spot correlates with best. The top-left corner (stack count) and the
+//! bottom-right corner (Ritual's tribute mark) are left out, because the game draws over them.
+//!
+//! The game greys out what the player cannot afford or use: the same picture, darker and without
+//! colour. Correlation ignores the darkening, so comparing brightness alone still finds it. Items
+//! larger than a cell are always compared that way (their shapes are distinct); single cells use
+//! colour, which tells same-shaped omens apart, unless the cell itself is grey.
 
 use crate::Frame;
 
 const N: usize = 16;
-const LEN: usize = N * N * 3;
 /// Background the game draws behind item pictures in this grid (dark navy), for pictures'
 /// transparent parts.
 const BACKGROUND: [f32; 3] = [12.0, 14.0, 38.0];
-/// Each cell's frame is skipped: this share of the cell on every side.
+/// The frame around an item is skipped: this share of a cell on every side.
 const INSET: f64 = 0.10;
-/// Item pictures have empty margins; this share of each side is cropped off before comparing.
-const PICTURE_CROP: f64 = 0.10;
-/// Cells are compared a few pixels either way (the grid is only placed to the nearest pixel and the
+/// Spots are compared a few pixels either way (the grid is only placed to the nearest pixel and the
 /// game centres each picture itself): these offsets, as a share of the cell.
 const NUDGES: [f64; 5] = [-0.057, -0.028, 0.0, 0.028, 0.057];
 /// Pictures kept from the quick first pass for the nudged second pass.
 const SHORTLIST: usize = 24;
-/// A cell this flat (standard deviation of its thumbnail) is empty.
+/// A cell this flat (standard deviation of its thumbnail) is empty, unless it is tinted.
 const MIN_SPREAD: f32 = 10.0;
+/// Cells under an item are navy or dark red; empty ones are neutral.
+const MIN_TINT: f32 = 10.0;
+/// A larger item is taken at this score; its cells are then not tried for smaller ones.
+const LARGE_SCORE: f32 = 0.78;
+/// Large items whose first pass scores below this are not worth nudging.
+const LARGE_FIRST: f32 = 0.4;
+/// Below this average colourfulness, the lit part of a cell is a greyed-out picture.
+const GREY_CHROMA: f32 = 13.0;
 
-fn used(x: usize, y: usize) -> bool {
+struct Thumb {
+    w: usize,
+    h: usize,
+    px: Vec<[f32; 3]>,
+}
+
+fn used(x: usize, y: usize, w: usize, h: usize) -> bool {
     let count = y < 5 && x < 6;
-    let mark = y >= 9 && x >= 9;
+    let mark = y >= h - 7 && x >= w - 7;
     !(count || mark)
 }
 
-/// Zero-mean, unit-length thumbnail over the compared pixels, or None for a flat picture.
-fn normalise(thumb: &[f32; LEN]) -> Option<(Vec<f32>, f32)> {
-    let mut vals = Vec::with_capacity(LEN);
-    for y in 0..N {
-        for x in 0..N {
-            if used(x, y) {
-                let i = (y * N + x) * 3;
-                vals.extend_from_slice(&thumb[i..i + 3]);
+fn luma(p: &[f32; 3]) -> f32 {
+    0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]
+}
+
+impl Thumb {
+    fn compared(&self) -> impl Iterator<Item = &[f32; 3]> {
+        self.px.iter().enumerate().filter(|(i, _)| used(i % self.w, i / self.w, self.w, self.h)).map(|(_, p)| p)
+    }
+    fn colour(&self) -> Option<(Vec<f32>, f32)> {
+        normalise(self.compared().flatten().copied().collect())
+    }
+    fn grey(&self) -> Option<(Vec<f32>, f32)> {
+        normalise(self.compared().map(luma).collect())
+    }
+    /// Whether the lit part of the picture has no colour. The navy or red behind it is not lit in
+    /// all three channels, so it does not count.
+    fn is_grey(&self) -> bool {
+        let mut sum = 0f32;
+        let mut n = 0f32;
+        for p in self.compared() {
+            let low = p[0].min(p[1]).min(p[2]);
+            if low > 30.0 {
+                sum += p[0].max(p[1]).max(p[2]) - low;
+                n += 1.0;
             }
         }
+        n >= 6.0 && sum / n < GREY_CHROMA
     }
+}
+
+/// Zero-mean, unit-length values and their standard deviation, or None for a flat picture.
+fn normalise(mut vals: Vec<f32>) -> Option<(Vec<f32>, f32)> {
     let n = vals.len() as f32;
     let mean = vals.iter().sum::<f32>() / n;
     let var = vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / n;
@@ -49,59 +86,99 @@ fn normalise(thumb: &[f32; LEN]) -> Option<(Vec<f32>, f32)> {
         return None;
     }
     let norm = (var * n).sqrt();
-    Some((vals.iter().map(|v| (v - mean) / norm).collect(), spread))
+    vals.iter_mut().for_each(|v| *v = (*v - mean) / norm);
+    Some((vals, spread))
 }
 
-/// Box-averaged thumbnail of a rectangle of an RGB(A) picture, given by a pixel reader.
-fn thumbnail(x0: f64, y0: f64, w: f64, h: f64, px: impl Fn(u32, u32) -> [f32; 3]) -> [f32; LEN] {
-    let mut out = [0f32; LEN];
-    for ty in 0..N {
-        let sy0 = (y0 + h * ty as f64 / N as f64).floor() as u32;
-        let sy1 = ((y0 + h * (ty + 1) as f64 / N as f64).ceil() as u32).max(sy0 + 1);
-        for tx in 0..N {
-            let sx0 = (x0 + w * tx as f64 / N as f64).floor() as u32;
-            let sx1 = ((x0 + w * (tx + 1) as f64 / N as f64).ceil() as u32).max(sx0 + 1);
+/// Correlation of two normalised pictures, summed in lanes so the compiler can vectorise it.
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    let mut lanes = [0f32; 8];
+    let (ca, cb) = (a.chunks_exact(8), b.chunks_exact(8));
+    let rest: f32 = ca.remainder().iter().zip(cb.remainder()).map(|(x, y)| x * y).sum();
+    for (x, y) in ca.zip(cb) {
+        for i in 0..8 {
+            lanes[i] += x[i] * y[i];
+        }
+    }
+    lanes.iter().sum::<f32>() + rest
+}
+
+/// Box-averaged thumbnail of `cols` x `rows` cells: the rectangle x0, y0, w, h of a picture, given
+/// by a pixel reader.
+fn thumbnail(area: [f64; 4], cols: u32, rows: u32, px: impl Fn(i64, i64) -> [f32; 3]) -> Thumb {
+    let [x0, y0, w, h] = area;
+    let (tw, th) = (N * cols as usize, N * rows as usize);
+    let mut out = Vec::with_capacity(tw * th);
+    for ty in 0..th {
+        let sy0 = (y0 + h * ty as f64 / th as f64).floor() as i64;
+        let sy1 = ((y0 + h * (ty + 1) as f64 / th as f64).ceil() as i64).max(sy0 + 1);
+        for tx in 0..tw {
+            let sx0 = (x0 + w * tx as f64 / tw as f64).floor() as i64;
+            let sx1 = ((x0 + w * (tx + 1) as f64 / tw as f64).ceil() as i64).max(sx0 + 1);
             let mut sum = [0f32; 3];
-            let mut n = 0f32;
             for sy in sy0..sy1 {
                 for sx in sx0..sx1 {
                     let p = px(sx, sy);
-                    sum[0] += p[0];
-                    sum[1] += p[1];
-                    sum[2] += p[2];
-                    n += 1.0;
+                    for c in 0..3 {
+                        sum[c] += p[c];
+                    }
                 }
             }
-            let i = (ty * N + tx) * 3;
-            out[i] = sum[0] / n;
-            out[i + 1] = sum[1] / n;
-            out[i + 2] = sum[2] / n;
+            let n = ((sy1 - sy0) * (sx1 - sx0)) as f32;
+            out.push(sum.map(|v| v / n));
         }
     }
-    out
+    Thumb { w: tw, h: th, px: out }
 }
 
 pub struct Icon {
     pub key: String,
-    feature: Vec<f32>,
+    /// Grid cells the item covers.
+    pub w: u32,
+    pub h: u32,
+    /// Only for single cells: larger items are compared by brightness.
+    colour: Vec<f32>,
+    grey: Vec<f32>,
 }
 
-/// Loads an item picture (webp or png) as a thumbnail over the grid background.
-pub fn load_icon(key: &str, path: &str) -> Result<Icon, String> {
+/// Loads an item picture (webp or png) as a thumbnail over the grid background. The game draws it
+/// at its own proportions, centred on the cells the item covers.
+pub fn load_icon(key: &str, path: &str, w: u32, h: u32) -> Result<Icon, String> {
     let img = image::open(path).map_err(|e| e.to_string())?.to_rgba8();
-    let (w, h) = img.dimensions();
-    let (cw, ch) = (w as f64 * PICTURE_CROP, h as f64 * PICTURE_CROP);
-    let thumb = thumbnail(cw, ch, w as f64 - 2.0 * cw, h as f64 - 2.0 * ch, |x, y| {
-        let p = img.get_pixel(x.min(w - 1), y.min(h - 1)).0;
+    let (iw, ih) = img.dimensions();
+    let cell = (iw as f64 / w as f64).max(ih as f64 / h as f64);
+    let (left, top) = ((w as f64 * cell - iw as f64) / 2.0, (h as f64 * cell - ih as f64) / 2.0);
+    let edge = INSET * cell;
+    let area = [edge - left, edge - top, w as f64 * cell - 2.0 * edge, h as f64 * cell - 2.0 * edge];
+    let thumb = thumbnail(area, w, h, |x, y| {
+        if x < 0 || y < 0 || x >= iw as i64 || y >= ih as i64 {
+            return BACKGROUND;
+        }
+        let p = img.get_pixel(x as u32, y as u32).0;
         let a = p[3] as f32 / 255.0;
-        [
-            p[0] as f32 * a + BACKGROUND[0] * (1.0 - a),
-            p[1] as f32 * a + BACKGROUND[1] * (1.0 - a),
-            p[2] as f32 * a + BACKGROUND[2] * (1.0 - a),
-        ]
+        [0, 1, 2].map(|c| p[c] as f32 * a + BACKGROUND[c] * (1.0 - a))
     });
-    let (feature, _) = normalise(&thumb).ok_or("blank picture")?;
-    Ok(Icon { key: key.to_string(), feature })
+    let (grey, _) = thumb.grey().ok_or("blank picture")?;
+    let colour = if w * h == 1 { thumb.colour().ok_or("blank picture")?.0 } else { Vec::new() };
+    Ok(Icon { key: key.to_string(), w, h, colour, grey })
+}
+
+/// Loads many pictures at once, on a few threads; failed ones are left out.
+pub fn load_icons(items: &[(String, String, u32, u32)]) -> Vec<Icon> {
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(1, 4);
+    let size = items.len().div_ceil(threads).max(1);
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = items
+            .chunks(size)
+            .map(|part| {
+                scope.spawn(move || {
+                    let load = |(k, p, w, h): &(String, String, u32, u32)| load_icon(k, p, *w, *h).ok();
+                    part.iter().filter_map(load).collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        jobs.into_iter().flat_map(|j| j.join().unwrap_or_default()).collect()
+    })
 }
 
 /// Reads a picture file into a frame (for tests with saved screenshots).
@@ -196,52 +273,96 @@ pub fn refine(frame: &Frame, guess: &Grid, reach: i32) -> Grid {
 pub struct CellMatch {
     pub col: u32,
     pub row: u32,
+    /// Cells the item covers.
+    pub w: u32,
+    pub h: u32,
     pub key: String,
     pub score: f32,
-    /// Best score of any other picture: a small gap means the cell could be either.
+    /// Best score of any other picture: a small gap means the spot could be either.
     pub second: f32,
+    /// Greyed out in the game, so matched without colour.
+    pub grey: bool,
 }
 
-/// Best picture for every cell that is not empty, when it scores at least `min`.
+/// Best picture for every spot of the grid that is not empty, when it scores at least `min`.
+/// Large items first: their cells are then settled, and parts of them cannot pass for small ones.
 pub fn match_cells(frame: &Frame, grid: &Grid, icons: &[Icon], min: f32) -> Vec<CellMatch> {
-    let mut out = Vec::new();
-    if icons.is_empty() {
-        return out;
-    }
+    let view = |col: u32, row: u32, w: u32, h: u32, dx: f64, dy: f64| -> Thumb {
+        let x = grid.x + (col as f64 + INSET + dx) * grid.cell;
+        let y = grid.y + (row as f64 + INSET + dy) * grid.cell;
+        let area = [x, y, (w as f64 - 2.0 * INSET) * grid.cell, (h as f64 - 2.0 * INSET) * grid.cell];
+        thumbnail(area, w, h, |px, py| rgb(frame, px.max(0) as u32, py.max(0) as u32))
+    };
+    let at = |col: u32, row: u32| (row * grid.cols + col) as usize;
+    // Cells with something in them, and not yet part of an item found.
+    let mut open = vec![false; (grid.cols * grid.rows) as usize];
     for row in 0..grid.rows {
         for col in 0..grid.cols {
-            let side = grid.cell * (1.0 - 2.0 * INSET);
-            let at = |dx: f64, dy: f64| -> Option<(Vec<f32>, f32)> {
-                let x = grid.x + col as f64 * grid.cell + grid.cell * (INSET + dx);
-                let y = grid.y + row as f64 * grid.cell + grid.cell * (INSET + dy);
-                normalise(&thumbnail(x, y, side, side, |px, py| rgb(frame, px, py)))
-            };
-            let Some((feature, spread)) = at(0.0, 0.0) else { continue };
-            if spread < MIN_SPREAD {
-                continue;
-            }
-            let dot = |a: &[f32], b: &[f32]| -> f32 { a.iter().zip(b).map(|(x, y)| x * y).sum() };
-            // Quick pass over every picture, then the best few again with the cell nudged about.
-            let mut first: Vec<(f32, usize)> = icons.iter().enumerate().map(|(i, icon)| (dot(&feature, &icon.feature), i)).collect();
-            first.sort_by(|a, b| b.0.total_cmp(&a.0));
-            first.truncate(SHORTLIST);
-            let mut scores: Vec<(f32, usize)> = first.clone();
-            for dy in NUDGES {
-                for dx in NUDGES {
-                    if dx == 0.0 && dy == 0.0 {
-                        continue;
-                    }
-                    let Some((f, _)) = at(dx, dy) else { continue };
-                    for s in scores.iter_mut() {
-                        s.0 = s.0.max(dot(&f, &icons[s.1].feature));
+            let t = view(col, row, 1, 1, 0.0, 0.0);
+            let median = [0, 1, 2].map(|c| {
+                let mut v: Vec<f32> = t.px.iter().map(|p| p[c]).collect();
+                v.sort_by(f32::total_cmp);
+                v[v.len() / 2]
+            });
+            let tint = median.iter().copied().fold(f32::MIN, f32::max) - median.iter().copied().fold(f32::MAX, f32::min);
+            open[at(col, row)] = tint > MIN_TINT || t.colour().is_some_and(|(_, spread)| spread >= MIN_SPREAD);
+        }
+    }
+
+    let mut sizes: Vec<(u32, u32)> = icons.iter().map(|i| (i.w, i.h)).collect();
+    sizes.sort_by_key(|&(w, h)| (std::cmp::Reverse(w * h), w));
+    sizes.dedup();
+    let mut out = Vec::new();
+    for (w, h) in sizes {
+        if w > grid.cols || h > grid.rows {
+            continue;
+        }
+        let group: Vec<&Icon> = icons.iter().filter(|i| (i.w, i.h) == (w, h)).collect();
+        let single = w * h == 1;
+        let mut found: Vec<CellMatch> = Vec::new();
+        for row in 0..=grid.rows - h {
+            for col in 0..=grid.cols - w {
+                if !(row..row + h).all(|r| (col..col + w).all(|c| open[at(c, r)])) {
+                    continue;
+                }
+                let first = view(col, row, w, h, 0.0, 0.0);
+                let grey = first.is_grey();
+                let by_grey = grey || !single;
+                let feature = |t: &Thumb| if by_grey { t.grey() } else { t.colour() };
+                let of = |icon: &'_ Icon, f: &[f32]| dot(f, if by_grey { &icon.grey } else { &icon.colour });
+                let Some((f, _)) = feature(&first) else { continue };
+                // Quick pass over every picture, then the best few again with the spot nudged about.
+                let mut scores: Vec<(f32, usize)> = group.iter().enumerate().map(|(i, icon)| (of(icon, &f), i)).collect();
+                scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+                scores.truncate(SHORTLIST);
+                if !single && scores[0].0 < LARGE_FIRST {
+                    continue;
+                }
+                for dy in NUDGES {
+                    for dx in NUDGES {
+                        if dx == 0.0 && dy == 0.0 {
+                            continue;
+                        }
+                        let Some((f, _)) = feature(&view(col, row, w, h, dx, dy)) else { continue };
+                        for s in scores.iter_mut() {
+                            s.0 = s.0.max(of(group[s.1], &f));
+                        }
                     }
                 }
+                scores.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let second = scores.get(1).map_or(0.0, |s| s.0.max(0.0));
+                let (score, i) = scores[0];
+                if score >= min && (single || score >= LARGE_SCORE) {
+                    found.push(CellMatch { col, row, w, h, key: group[i].key.clone(), score, second, grey });
+                }
             }
-            scores.sort_by(|a, b| b.0.total_cmp(&a.0));
-            let best = scores[0];
-            let second = scores.get(1).map(|s| s.0).unwrap_or(0.0);
-            if best.0 >= min {
-                out.push(CellMatch { col, row, key: icons[best.1].key.clone(), score: best.0, second: second.max(0.0) });
+        }
+        found.sort_by(|a, b| b.score.total_cmp(&a.score));
+        for m in found {
+            let mut cells = (m.row..m.row + h).flat_map(|r| (m.col..m.col + w).map(move |c| (c, r)));
+            if cells.clone().all(|(c, r)| open[at(c, r)]) {
+                cells.by_ref().for_each(|(c, r)| open[at(c, r)] = false);
+                out.push(m);
             }
         }
     }
