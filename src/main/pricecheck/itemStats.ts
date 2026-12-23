@@ -40,14 +40,14 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
   }
 
   if (isWaystone(item)) {
-    // Waystones sell on their numbers, not their mods: the same tier, then drop chance and rarity.
+    // Waystones sell on their numbers, not their mods. All start unticked: the player picks.
     const tier = num(p['Waystone Tier']) ?? num(item.typeLine.match(/Tier (\d+)/)?.[0])
-    if (tier) out.push({ id: 'map_tier', label: 'Waystone Tier', value: tier, enabled: true, min: tier, max: tier })
-    add('map_bonus', 'Waystone Drop Chance (%)', num(p['Waystone Drop Chance']), true)
-    add('map_iir', 'Item Rarity (%)', num(p['Item Rarity']), true)
+    if (tier) out.push({ id: 'map_tier', label: 'Waystone Tier', value: tier, enabled: false, min: tier, max: tier })
+    add('map_bonus', 'Waystone Drop Chance (%)', num(p['Waystone Drop Chance']))
+    add('map_iir', 'Item Rarity (%)', num(p['Item Rarity']))
     add('map_rare_monsters', 'Monster Rarity (%)', num(p['Monster Rarity'] ?? p['Rare Monsters']))
     add('map_magic_monsters', 'Monster Effectiveness (%)', num(p['Monster Effectiveness'] ?? p['Magic Monsters']))
-    add('map_packsize', 'Pack Size (%)', num(p['Pack Size']))
+    add('map_packsize', 'Monster Pack Size (%)', num(p['Monster Pack Size'] ?? p['Pack Size']))
     add('map_revives', 'Revives', num(p['Revives Available']))
     return out
   }

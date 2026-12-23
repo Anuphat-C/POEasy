@@ -318,7 +318,9 @@ function start(): void {
   if (testItemFile && !app.isPackaged) {
     setTimeout(async () => {
       try {
-        if (await priceCheck.open(readFileSync(testItemFile, 'utf8'))) showPriceCheck()
+        // POEASY_TEST_ITEM_QUIET=1 keeps the panel hidden (read it with DevTools), e.g. over a game.
+        if ((await priceCheck.open(readFileSync(testItemFile, 'utf8'))) && process.env.POEASY_TEST_ITEM_QUIET !== '1')
+          showPriceCheck()
       } catch (err) {
         console.warn('POEASY_TEST_ITEM_FILE:', err)
       }

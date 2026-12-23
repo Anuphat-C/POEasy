@@ -39,9 +39,10 @@ Phase 1A (price check) is in progress:
   trade tools share it), waits up to a minute in line instead of failing, and reuses a result for
   the same search for three minutes
 - Stackable items show the poe.ninja exchange price straight away
-- Waystones are searched like the trade site's map filters: same tier, Waystone Drop Chance and
-  Item Rarity ticked, Monster Rarity, Monster Effectiveness, Pack Size and Revives offered; their mods
-  stay listed but unticked
+- Waystones: the trade site's map numbers (tier, Waystone Drop Chance, Item Rarity, Monster Rarity,
+  Monster Effectiveness, Monster Pack Size, Revives) and the number of modifiers, all unticked so the
+  player picks; searched in the Waystone category (the trade site's item box has no "Waystone (Tier
+  15)"). The mods are folded away behind an eye button
 - Tray / Overview: price check item text already on the clipboard
 
 Phase 1B (panel prices) is in progress:

@@ -12,12 +12,15 @@ const app = ref<AppState | null>(null)
 /** Local, editable copy of the filters; sent with each search. */
 const filters = ref<CheckFilters | null>(null)
 const searchedWith = ref('')
+/** Waystone mods are folded away behind the eye button; they do not decide the price. */
+const modsShown = ref(false)
 
 void window.poeasy.getState().then((s) => (app.value = s))
 const offState = window.poeasy.onState((s) => (app.value = s))
 const offView = window.poeasy.priceCheck.onView((v) => {
   const newItem = v.item !== view.value?.item
   view.value = v
+  if (newItem) modsShown.value = false
   if (newItem || !filters.value) {
     filters.value = v.filters ? structuredClone(v.filters) : null
     // The filters as opened count as searched: only a change made here searches again.
@@ -64,9 +67,22 @@ function fromDivine(divine: number | null) {
 const typical = computed(() => fromDivine(view.value?.result?.typicalDivine ?? null))
 const searchable = computed(() => filters.value?.stats.filter((s) => s.statId) ?? [])
 const unsearchable = computed(() => filters.value?.stats.filter((s) => !s.statId) ?? [])
+/** The item's own mod lines; totals (pseudo) stay visible when the mods are folded. */
+const modLines = computed(() => filters.value?.stats.filter((s) => s.kind !== 'pseudo') ?? [])
+const foldMods = computed(() => /^waystones?$/i.test(item.value?.itemClass ?? '') && modLines.value.length > 0)
+const hideMods = computed(() => foldMods.value && !modsShown.value)
+/** Folded mods that are still ticked still count in the search, so the button says so. */
+const hiddenTicked = computed(() => modLines.value.filter((s) => s.enabled && s.statId).length)
+const shownStats = computed(() => (hideMods.value ? searchable.value.filter((s) => s.kind === 'pseudo') : searchable.value))
 
 /** Gear can be searched as its exact base or as any item of its class; uniques name their base. */
-const hasBaseChoice = computed(() => !!view.value?.category && ['Rare', 'Magic', 'Normal'].includes(item.value?.rarity ?? ''))
+const hasBaseChoice = computed(
+  () =>
+    !!view.value?.category &&
+    ['Rare', 'Magic', 'Normal'].includes(item.value?.rarity ?? '') &&
+    // Waystones are searched by category and tier; their "base" names the tier only.
+    !/^waystones?$/i.test(item.value?.itemClass ?? '')
+)
 
 const closePanel = (): Promise<void> => window.poeasy.priceCheck.close()
 /**
@@ -365,7 +381,7 @@ const kindLabel: Record<string, string> = {
           />
         </li>
         <li
-          v-for="s in searchable"
+          v-for="s in shownStats"
           :key="s.key"
           :class="{ off: !s.enabled, pseudo: s.kind === 'pseudo' }"
           :title="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : undefined"
@@ -394,8 +410,29 @@ const kindLabel: Record<string, string> = {
             @input="s.max = numberOrNull(($event.target as HTMLInputElement).value); s.enabled = true"
           />
         </li>
+        <li v-if="foldMods" class="fold">
+          <button
+            type="button"
+            class="eye"
+            :aria-expanded="modsShown"
+            :title="modsShown ? 'Hide the mods' : 'Show the mods'"
+            @click="modsShown = !modsShown"
+          >
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path v-if="!modsShown" d="M4 20 20 4" stroke="currentColor" stroke-width="1.8" />
+            </svg>
+            <span>
+              {{ modLines.length }} {{ modLines.length === 1 ? 'mod' : 'mods' }}{{ modsShown ? '' : ' hidden' }}<template
+                v-if="hideMods && hiddenTicked"
+                >, {{ hiddenTicked }} ticked</template
+              >
+            </span>
+          </button>
+        </li>
       </ul>
-      <details v-if="unsearchable.length" class="unsearchable">
+      <details v-if="unsearchable.length && !hideMods" class="unsearchable">
         <summary>{{ unsearchable.length }} {{ unsearchable.length === 1 ? 'line' : 'lines' }} the trade site cannot search</summary>
         <ul>
           <li v-for="s in unsearchable" :key="s.key">{{ s.text }}</li>
@@ -745,6 +782,31 @@ input[type='checkbox'] {
 }
 .mods li.pseudo + li:not(.pseudo) {
   border-top: 1px dashed var(--stone-line);
+}
+.mods li.fold {
+  display: block;
+  border-bottom: 0;
+}
+.eye {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--bone-dim);
+  font: inherit;
+  cursor: pointer;
+}
+.eye:hover,
+.eye:focus-visible {
+  color: var(--bone);
+  background: rgb(255 255 255 / 0.04);
+  outline: none;
+}
+.eye[aria-expanded='true'] {
+  color: var(--brass);
 }
 .unsearchable {
   color: var(--bone-dim);

@@ -346,30 +346,44 @@ Waystone Drop Chance: +90% (augmented)
 Item Rarity: +55% (augmented)
 Monster Rarity: +23% (augmented)
 Monster Effectiveness: +16% (augmented)
+Monster Pack Size: +36% (augmented)
 --------
 Item Level: 81
 --------
 20% more Monster Life
 Monsters deal 19% of Damage as Extra Fire`
-  it('are searched by tier, drop chance and rarity, not by mods', () => {
+  it('offer tier, drop chance and rarity instead of mods, all unticked', () => {
     const got = equipmentStats(parseItemText(WAYSTONE)!)
     expect(got.map((e) => [e.id, e.value, e.enabled, e.min, e.max])).toEqual([
-      ['map_tier', 15, true, 15, 15],
-      ['map_bonus', 90, true, 81, null],
-      ['map_iir', 55, true, 49, null],
+      ['map_tier', 15, false, 15, 15],
+      ['map_bonus', 90, false, 81, null],
+      ['map_iir', 55, false, 49, null],
       ['map_rare_monsters', 23, false, 20, null],
-      ['map_magic_monsters', 16, false, 14, null]
+      ['map_magic_monsters', 16, false, 14, null],
+      ['map_packsize', 36, false, 32, null]
     ])
   })
-  it('put those numbers in the map filters', () => {
+  it('put ticked numbers in the map filters', () => {
+    const item = parseItemText(WAYSTONE)!
+    const ticked = equipmentStats(item).map((e) => ({ ...e, enabled: ['map_tier', 'map_bonus', 'map_iir'].includes(e.id) }))
+    const q = buildQuery({
+      item,
+      baseType: 'Waystone (Tier 15)',
+      category: 'map.waystone',
+      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: 81, corrupted: false, equipment: ticked, stats: [] }
+    }) as any
+    expect(q.query.filters.map_filters.filters).toEqual({ map_tier: { min: 15, max: 15 }, map_bonus: { min: 81 }, map_iir: { min: 49 } })
+    expect(q.query.filters.equipment_filters).toBeUndefined()
+  })
+  it('use the Waystone category, not the "Waystone (Tier 15)" name the trade site cannot find', () => {
     const item = parseItemText(WAYSTONE)!
     const q = buildQuery({
       item,
       baseType: 'Waystone (Tier 15)',
       category: 'map.waystone',
-      filters: { status: 'securable', useBaseType: true, useItemLevel: false, itemLevelMin: 81, corrupted: false, equipment: equipmentStats(item), stats: [] }
+      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: 81, corrupted: false, equipment: equipmentStats(item), stats: [] }
     }) as any
-    expect(q.query.filters.map_filters.filters).toEqual({ map_tier: { min: 15, max: 15 }, map_bonus: { min: 81 }, map_iir: { min: 49 } })
-    expect(q.query.filters.equipment_filters).toBeUndefined()
+    expect(q.query.type).toBeUndefined()
+    expect(q.query.filters.type_filters.filters.category).toEqual({ option: 'map.waystone' })
   })
 })

@@ -132,15 +132,24 @@ export class PriceCheckService extends EventEmitter {
 
     const allEquipment = equipmentStats(item, this.fillPercent())
     const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: false })) : allEquipment
-    // Waystones are searched by tier, drop chance and rarity; their mods stay listed, unticked.
-    if (isWaystone(item)) for (const s of statFilters) s.enabled = false
+    // Waystones are searched by their numbers; their mods stay listed, unticked, and the number of
+    // mods is offered as the trade site's "# Modifiers" total.
+    if (isWaystone(item)) {
+      for (const s of statFilters) s.enabled = false
+      const count = item.mods.filter((m) => m.kind === 'explicit' || m.kind === 'desecrated' || m.kind === 'fractured').length
+      const id = 'pseudo.pseudo_number_of_affix_mods'
+      if (count && stats?.has(id))
+        statFilters.unshift({ key: `pseudo:${id}`, statId: id, text: `${count} Modifiers`, kind: 'pseudo', value: count, enabled: false, min: count, max: null })
+    }
     // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
     if (equipment.some((e) => e.id === 'dps' && e.enabled))
       for (const s of statFilters) if (isLocalDamageMod(s.text)) s.enabled = false
 
     const filters: CheckFilters = {
       status: 'securable',
-      useBaseType: item.rarity !== 'Rare' || !isEquipment(category),
+      // Waystones: the trade site's item box has no "Waystone (Tier 15)"; the Waystone category and
+      // the tier filter find them instead.
+      useBaseType: !isWaystone(item) && (item.rarity !== 'Rare' || !isEquipment(category)),
       // Bases are bought for their item level; rares and uniques by their mods (tick it to add it).
       useItemLevel: (item.rarity === 'Normal' || item.rarity === 'Magic') && !!item.itemLevel,
       itemLevelMin: item.itemLevel ?? null,
