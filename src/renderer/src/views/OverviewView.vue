@@ -33,6 +33,7 @@ const rate = computed(() =>
 )
 const hotkeys = computed(() => [
   { key: 'priceCheck' as const, label: 'Price check the item under the mouse', combo: props.state.config.hotkeys.priceCheck },
+  { key: 'hideout' as const, label: 'Go to your hideout', combo: props.state.config.hotkeys.hideout },
   { key: 'openApp' as const, label: 'Open POEasy', combo: props.state.config.hotkeys.openApp },
   { key: 'overlayCheck' as const, label: 'Check overlay position', combo: props.state.config.hotkeys.overlayCheck }
 ])

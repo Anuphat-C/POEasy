@@ -6,8 +6,8 @@ export type HotkeyActions = Record<keyof HotkeyConfig, () => void>
 
 /**
  * Registers hotkeys only while the game is the active window, so POEasy never steals
- * the same keys from the browser or other apps. Each hotkey runs one POEasy action and
- * sends nothing to the game.
+ * the same keys from the browser or other apps. Each press runs one action, and sends the game
+ * one copy or one chat command at most.
  */
 export class Hotkeys {
   private active = false

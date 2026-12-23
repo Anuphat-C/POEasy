@@ -3,6 +3,8 @@ import type { BuildSource } from './build'
 export interface HotkeyConfig {
   /** Copies the hovered item and opens the price check. */
   priceCheck: string
+  /** Types /hideout in the game's chat. */
+  hideout: string
   /** Opens the POEasy window. */
   openApp: string
   /** Shows sample price tags over the game for a few seconds to check overlay alignment. */
@@ -32,6 +34,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   league: 'Standard',
   hotkeys: {
     priceCheck: 'Ctrl+D',
+    hideout: 'F5',
     openApp: 'Alt+Shift+P',
     overlayCheck: 'Alt+Shift+O'
   },
@@ -53,6 +56,7 @@ export function mergeConfig(stored: unknown): AppConfig {
     league: str(s.league, DEFAULT_CONFIG.league),
     hotkeys: {
       priceCheck: str(hk.priceCheck, DEFAULT_CONFIG.hotkeys.priceCheck),
+      hideout: str(hk.hideout, DEFAULT_CONFIG.hotkeys.hideout),
       openApp: str(hk.openApp, DEFAULT_CONFIG.hotkeys.openApp),
       overlayCheck: str(hk.overlayCheck, DEFAULT_CONFIG.hotkeys.overlayCheck)
     },

@@ -10,6 +10,7 @@ Phase 0 (foundation) is done:
 
 - Finds the game window and lays a click-through overlay exactly over the game picture
 - Hotkeys that are active only while the game is the active window
+- `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard
 - Tray icon, settings (league, small-price currency, hotkeys, start in tray, updates)
 - Layout adapts from a 520 px wide window to wide screens
 - Automatic updates from GitHub Releases
@@ -201,6 +202,7 @@ The installer is not code-signed yet, so Windows SmartScreen warns on first inst
 | `src/main/gameWatcher.ts`, `win32.ts` | Finds the game window and tracks its position (read-only Win32 calls) |
 | `src/main/windows.ts` | Main window and the transparent overlay window |
 | `src/main/hotkeys.ts` | Global hotkeys, registered only while the game is active |
+| `src/main/input.ts`, `chatCommand.ts` | The key presses sent to the game: one copy, or one chat command |
 | `src/main/updater.ts` | Background updates from GitHub Releases (electron-updater) |
 | `src/main/prices/` | poe.ninja exchange prices: parsing, cache, refresh schedule |
 | `src/main/pricecheck/` | Copy item, parse item text, match trade stats, search the trade site |

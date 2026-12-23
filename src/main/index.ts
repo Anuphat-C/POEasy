@@ -15,6 +15,7 @@ import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
 import { userAgent } from './http'
+import { ChatCommands, HIDEOUT } from './chatCommand'
 import { Hotkeys } from './hotkeys'
 import { listLeagues } from './leagues'
 import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
@@ -141,10 +142,14 @@ function start(): void {
     quitting = true
   })
 
+  const chat = new ChatCommands()
   const hotkeys = new Hotkeys(
     config.config.hotkeys,
     {
       priceCheck: () => void priceCheckFromGame(),
+      hideout: () => {
+        if (game.state.foreground) chat.run(HIDEOUT)
+      },
       openApp: () => showMainWindow(),
       overlayCheck: () => runOverlayCheck()
     },
