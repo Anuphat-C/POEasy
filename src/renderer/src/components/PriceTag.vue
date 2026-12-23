@@ -18,6 +18,8 @@ const props = withDefaults(
     best?: boolean
     /** Small tag, for pictures in a grid. */
     compact?: boolean
+    /** Writes the currency's name after the number. */
+    named?: boolean
   }>(),
   { quantity: 1, confidence: 'sure', best: false }
 )
@@ -41,6 +43,7 @@ const label = computed(() =>
     <template v-if="shown">
       <img v-if="icons[shown.currency]" class="orb" :src="icons[shown.currency]!" alt="" />
       <span class="amount num">{{ shown.amount }}</span>
+      <span v-if="named" class="unit">{{ shown.currency }}</span>
       <span v-if="each" class="each num">{{ each.amount }} each</span>
     </template>
     <span v-else class="amount">?</span>
@@ -84,6 +87,11 @@ const label = computed(() =>
   font-size: 18px;
   font-weight: 700;
   line-height: 1;
+}
+.unit {
+  color: var(--edge);
+  font-size: var(--t-sm);
+  font-weight: 600;
 }
 .each {
   font-size: var(--t-xs);

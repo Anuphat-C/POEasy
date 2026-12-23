@@ -176,7 +176,8 @@ function start(): void {
   })
 
   function broadcast(): void {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:state', state())
+    // The price check needs it too: exchange rates, currency pictures and the chosen small currency.
+    for (const w of [mainWindow, checkWindow]) if (w && !w.isDestroyed()) w.webContents.send('poeasy:state', state())
   }
 
   function showMainWindow(): void {

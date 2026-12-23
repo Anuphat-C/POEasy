@@ -232,7 +232,7 @@ const kindLabel: Record<string, string> = {
 
     <section class="verdict" aria-live="polite">
       <template v-if="view.ninja && !view.result">
-        <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="1" class="big" />
+        <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="1" named class="big" />
         <p class="note">Exchange price from poe.ninja, updated hourly. Change a filter for live listings.</p>
       </template>
       <template v-else-if="view.phase === 'searching' && !view.result">
@@ -246,6 +246,7 @@ const kindLabel: Record<string, string> = {
           :icons="icons"
           :small-currency="small"
           :confidence="view.result.total < 4 ? 'unsure' : 'sure'"
+          named
           class="big"
         />
         <p class="note">
