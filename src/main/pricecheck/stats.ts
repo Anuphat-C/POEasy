@@ -55,6 +55,13 @@ export class StatIndex {
     }
   }
 
+  /** Whether the trade site knows this stat id (pseudo totals are checked before they are offered). */
+  has(id: string): boolean {
+    const group = id.slice(0, id.indexOf('.'))
+    for (const list of this.byCategory.get(group)?.values() ?? []) if (list.some((s) => s.id === id)) return true
+    return false
+  }
+
   get size(): number {
     let n = 0
     for (const m of this.byCategory.values()) n += m.size

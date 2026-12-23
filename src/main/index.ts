@@ -1,4 +1,5 @@
 import { rm, writeFile } from 'node:fs/promises'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
 import { dpsStatFor } from '@shared/build'
@@ -274,6 +275,19 @@ function start(): void {
     if (!text || !(await priceCheck.open(text))) return false
     showPriceCheck()
     return true
+  }
+
+  // Developer aid: POEASY_TEST_ITEM_FILE price-checks the item text in that file shortly after start,
+  // so the panel can be tried without touching the clipboard.
+  const testItemFile = process.env.POEASY_TEST_ITEM_FILE
+  if (testItemFile && !app.isPackaged) {
+    setTimeout(async () => {
+      try {
+        if (await priceCheck.open(readFileSync(testItemFile, 'utf8'))) showPriceCheck()
+      } catch (err) {
+        console.warn('POEASY_TEST_ITEM_FILE:', err)
+      }
+    }, 8000)
   }
 
   priceCheck.on('change', (view) => {

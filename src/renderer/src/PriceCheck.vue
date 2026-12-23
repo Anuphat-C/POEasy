@@ -364,7 +364,12 @@ const kindLabel: Record<string, string> = {
             @input="e.max = numberOrNull(($event.target as HTMLInputElement).value); e.enabled = true"
           />
         </li>
-        <li v-for="s in searchable" :key="s.key" :class="{ off: !s.enabled }">
+        <li
+          v-for="s in searchable"
+          :key="s.key"
+          :class="{ off: !s.enabled, pseudo: s.kind === 'pseudo' }"
+          :title="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : undefined"
+        >
           <label class="mod-check">
             <input v-model="s.enabled" type="checkbox" />
             <span class="mod-text">
@@ -733,6 +738,13 @@ input[type='checkbox'] {
 .kind {
   margin-left: 4px;
   color: var(--brass);
+}
+/* Totals the trade site adds up: set apart from the item's own lines. */
+.mods li.pseudo .mod-text {
+  font-weight: 600;
+}
+.mods li.pseudo + li:not(.pseudo) {
+  border-top: 1px dashed var(--stone-line);
 }
 .unsearchable {
   color: var(--bone-dim);

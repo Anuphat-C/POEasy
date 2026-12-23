@@ -7,7 +7,8 @@ export interface StatFilter {
   /** Trade stat id, e.g. explicit.stat_3299347043. Null when the line has no trade stat. */
   statId: string | null
   text: string
-  kind: ModKind
+  /** Where the line comes from; 'pseudo' is a total the trade site adds up over several lines. */
+  kind: ModKind | 'pseudo'
   /** Value rolled on the item (average for ranges). */
   value: number | null
   enabled: boolean

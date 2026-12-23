@@ -9,6 +9,7 @@ import { RateLimitedError } from './rateLimiter'
 import { hasLocalMods } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod } from './itemStats'
+import { pseudoTotals } from './pseudo'
 import { SEARCH_QUEUE_MS, buildQuery, searchTrade, searchWaitSeconds, tradeSearchLink } from './tradeApi'
 
 /** The same search within this time shows the earlier result instead of asking the trade site again. */
@@ -108,6 +109,26 @@ export class PriceCheckService extends EventEmitter {
       })
       // Lines with no numbers and no trade stat are lore or hints, not worth a row.
       .filter((f) => f.statId || f.value !== null)
+
+    // Totals (elemental resistance, life, ...) go first and replace the lines they add up.
+    if (stats && item.rarity !== 'Unique') {
+      const pseudo = pseudoTotals(item.mods).filter((p) => stats!.has(p.id))
+      const lineOf = (f: StatFilter): number => Number(f.key.slice(0, f.key.indexOf(':')))
+      for (const p of pseudo)
+        if (p.preferred) for (const f of statFilters) if (p.sources.includes(lineOf(f))) f.enabled = false
+      statFilters.unshift(
+        ...pseudo.map((p) => ({
+          key: `pseudo:${p.id}`,
+          statId: p.id,
+          text: p.text,
+          kind: 'pseudo' as const,
+          value: p.value,
+          enabled: p.preferred,
+          min: defaultMin(p.value, this.fillPercent()),
+          max: null
+        }))
+      )
+    }
 
     const allEquipment = equipmentStats(item, this.fillPercent())
     const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: false })) : allEquipment

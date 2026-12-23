@@ -21,6 +21,9 @@ Phase 1A (price check) is in progress:
 - `Ctrl+D` over an item in game sends one Ctrl+C, reads the item text and opens the price check panel
 - "Open on trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
+- Totals like the trade site's pseudo stats: total elemental resistance (all elemental counts three
+  times), total resistance with chaos (offered, not ticked), and life, mana or an attribute when two
+  or more lines add to it, implicits and runes included; a ticked total replaces the lines it adds up
 - Tick boxes for the exact base and for a minimum item level (on by default for normal and magic
   bases); minimums start 10% under the item's values, which Settings → Price check can change
   (0–30%; attack speed and crit move half as much)
@@ -132,6 +135,13 @@ game, point POEasy at another window:
 
 ```powershell
 $env:POEASY_TARGET_CLASS = 'Notepad'; npm run dev
+```
+
+To try the price check without the clipboard, put copied item text in a file; POEasy checks it
+a few seconds after starting:
+
+```powershell
+$env:POEASY_TEST_ITEM_FILE = 'C:\path\to\item.txt'; npm run dev
 ```
 
 To try panel prices without the game, open the mock game window, then start POEasy pointed at it:
