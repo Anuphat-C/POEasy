@@ -8,6 +8,7 @@ import {
   canReforge,
   chooseReveal,
   craftableBases,
+  itemGameText,
   makeBench,
   measuredWeights,
   modOf,
@@ -217,5 +218,26 @@ describe('base picker', () => {
     expect(craftableBases(data).some((b) => b.name === 'Golden Hoop')).toBe(true)
     expect(pickableBases(data).some((b) => b.name === 'Golden Hoop')).toBe(false)
     expect(pickableBases(data).some((b) => b.id === 'ring')).toBe(true)
+  })
+})
+
+describe('item text', () => {
+  it('writes the item the way the game copies it, and reads back the same', () => {
+    const mods = bench.pool.filter((m) => m.type === 'Prefix').slice(0, 1).concat(bench.pool.filter((m) => m.type === 'Suffix').slice(0, 1))
+    const item: CraftItem = { baseId: 'ring', itemLevel: 80, rarity: 'rare', corrupted: true, mods: mods.map((m) => ({ id: m.id, values: [] })) }
+    const text = itemGameText(bench, item, 'Doom Loop')
+    expect(text.split('\n').slice(0, 3)).toEqual(['Rarity: Rare', 'Doom Loop', 'Test Ring'])
+    expect(text).toContain('Item Level: 80')
+    expect(text.endsWith('--------\nCorrupted')).toBe(true)
+    const back = parseGameItem(text, FULL)
+    if ('error' in back) throw new Error(back.error)
+    expect(back.item.mods.map((r) => r.id).sort()).toEqual(mods.map((m) => m.id).sort())
+  })
+  it('leaves out marks and bones not revealed yet', () => {
+    const item: CraftItem = {
+      baseId: 'ring', itemLevel: 80, rarity: 'magic',
+      mods: [{ id: '', values: [], mark: { kind: 'forge', type: 'Prefix' } }]
+    }
+    expect(itemGameText(bench, item)).toBe('Rarity: Magic\nTest Ring\n--------\nItem Level: 80')
   })
 })

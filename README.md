@@ -37,6 +37,9 @@ Phase 1B (panel prices) is in progress:
   OCR built into Windows (`native/ocr`, a small Rust program; no game memory, no key presses)
 - Item names on text panels (e.g. "3x Gemcutter's Prism") are matched to poe.ninja prices, allowing
   small OCR slips; panel titles, cost columns and chat are ignored
+- Prices show only on the Ritual favours window and the Expedition vendors (Tujen, Gwennen, Rog,
+  Dannig), recognised by their titles and buttons; the Currency Exchange, stash, inventory and chat
+  get none
 - Price tags are pinned next to each name, with the total for stacks and the most valuable row
   highlighted; unchanged pictures skip OCR, and reads slow down when nothing is found
 - Not yet: Ritual's icon-only reward grid (needs icon matching and real screenshots)
@@ -68,6 +71,9 @@ Phase 3 (crafting) is in progress:
 
 - Craft page: start from a base picked from pictures of every base, or paste an item copied in game (Ctrl+C or
   Ctrl+Alt+C) and keep crafting it
+- Save a crafted item, or send it straight to the Build page's Try an item to see what it changes
+  (it goes over as game item text; saved items stay listed there between runs)
+- The Craft page keeps the item and its history while other pages are open, until POEasy closes
 - Base picker: armour, boots, gloves, helmets and shields split by attribute (Str, Str/Dex, Dex,
   Dex/Int, Int, Str/Int, Str/Dex/Int); same-size tiles, Runeforged bases marked with a tag
 - Pictures follow the current patch. Which picture belongs to which base, gem or unique comes from

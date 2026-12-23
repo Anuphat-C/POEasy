@@ -18,7 +18,7 @@ export interface AppConfig {
   startMinimized: boolean
   /** Check for, and download, new versions in the background. Installing always waits for the user or for quit. */
   autoUpdate: boolean
-  /** Read vendor and reward panels on screen and pin prices next to the items. */
+  /** Read Ritual and Expedition panels on screen and pin prices next to the items. */
   panelPrices: boolean
   /** The build items are compared against, or null when none is chosen. */
   buildSource: BuildSource | null

@@ -1,9 +1,9 @@
 import { EventEmitter } from 'node:events'
 import type { PanelScanState, Rect } from '@shared/types'
-import { type Catalog, type PanelMatch, bestMatch, matchLines } from './matcher'
+import { type Catalog, type PanelMatch, bestMatch, matchLines, panelKind } from './matcher'
 import type { OcrClient } from './ocrClient'
 
-/** Vendor and reward panels open on the left of the game picture; the right half is the inventory. */
+/** Ritual and Expedition panels open on the left of the game picture; the right half is the inventory. */
 const REGION_WIDTH = 0.55
 const INTERVAL_MS = 900
 /** After this long without finding anything, read less often to save CPU. */
@@ -23,7 +23,8 @@ export interface ScanContext {
 
 /**
  * Reads the left part of the game picture about once a second while the game is in front,
- * and emits 'labels' with the priced items it finds. Reading the screen is passive: it is
+ * and emits 'labels' with the priced items it finds on the Ritual favours window or an
+ * Expedition vendor (nowhere else). Reading the screen is passive: it is
  * the same as taking a screenshot, and it never touches the game.
  */
 export class PanelScanner extends EventEmitter {
@@ -92,7 +93,9 @@ export class PanelScanner extends EventEmitter {
       if (!this.running) return
       this.fingerprint = res.fingerprint
       if (res.changed) {
-        const matches = matchLines(res.lines ?? [], catalog)
+        // Only the Ritual favours window and the Expedition vendors get prices.
+        const lines = res.lines ?? []
+        const matches = panelKind(lines) ? matchLines(lines, catalog) : []
         if (matches.length) this.lastFoundAt = Date.now()
         if (matches.length || this.shown) {
           this.shown = matches.length > 0

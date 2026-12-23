@@ -197,3 +197,31 @@ export function bestMatch(matches: PanelMatch[]): number {
   })
   return best
 }
+
+export type PanelKind = 'ritual' | 'expedition'
+
+/** Words on the Currency Exchange; its category list also says "Ritual" and "Expedition". */
+const EXCHANGE = /^(i want|i have|currency exchange|market ratio|popular|place order)$/
+/** Short lines (titles, buttons, labels) that only the Ritual favours window shows. */
+const RITUAL = /^(favou?rs|ritual favou?rs|tribute\b.*|reroll favou?rs|reroll|defer( item)?)$/
+/** Short lines on the Expedition vendors' windows: their names and what they take. */
+const EXPEDITION =
+  /^(tujen\b.*|gwennen\b.*|rog\b.*|dannig\b.*|exotic coinage|(black scythe|order|broken circle|sun) artifacts?|haggle|verisium\b.*)$/
+
+/**
+ * Which panel the read shows, from its titles and buttons, or null for any other screen. Prices
+ * are shown only on the Ritual favours window and the Expedition vendors, never on the Currency
+ * Exchange, stash, inventory or chat.
+ */
+export function panelKind(lines: OcrLine[]): PanelKind | null {
+  let ritual = false
+  let expedition = false
+  for (const line of lines) {
+    const text = normalize(line.text)
+    if (!text || text.split(' ').length > 4) continue
+    if (EXCHANGE.test(text)) return null
+    if (RITUAL.test(text)) ritual = true
+    else if (EXPEDITION.test(text)) expedition = true
+  }
+  return ritual ? 'ritual' : expedition ? 'expedition' : null
+}

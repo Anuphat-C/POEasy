@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, shallowRef, watch } from 'vue'
 import {
   type Aim,
   type CraftBase,
@@ -20,6 +20,8 @@ import {
   canReforge,
   chooseReveal,
   currencyInfo,
+  itemGameText,
+  itemName,
   makeBench,
   measuredWeights,
   modOf,
@@ -39,6 +41,10 @@ import CraftItemCard from '../components/craft/CraftItemCard.vue'
 import CraftPool from '../components/craft/CraftPool.vue'
 import CraftStart from '../components/craft/CraftStart.vue'
 import CraftStash from '../components/craft/CraftStash.vue'
+import { saveCraft, savedCrafts } from '../savedCrafts'
+
+/** Try on the Build page: sends the item as game item text. */
+const emit = defineEmits<{ tryOnBuild: [text: string] }>()
 
 /* ------------------------------------------------------------------ data */
 const data = shallowRef<CraftData | null>(null)
@@ -380,17 +386,41 @@ function onContext(e: MouseEvent): void {
     e.preventDefault()
   }
 }
-onMounted(() => {
+// The page stays as it is while another page is open (kept alive until POEasy closes); the mouse
+// and keys only belong to it while it is shown, and the currency in hand goes back to the stash.
+function listen(): void {
   window.addEventListener('pointermove', onMove, { passive: true })
   window.addEventListener('pointerdown', onDown, { capture: true, passive: true })
   window.addEventListener('keydown', onKey)
-})
-onBeforeUnmount(() => {
+}
+function stopListening(): void {
   window.removeEventListener('pointermove', onMove)
   window.removeEventListener('pointerdown', onDown, { capture: true })
   window.removeEventListener('keydown', onKey)
+}
+onActivated(listen)
+onDeactivated(() => {
+  stopListening()
+  held.value = null
+})
+onBeforeUnmount(() => {
+  stopListening()
   clearTimeout(messageTimer)
 })
+
+/* ------------------------------------------------- save, try on the build */
+const craftTitle = ref('')
+const itemText = computed(() => (bench.value && item.value ? itemGameText(bench.value, item.value, craftTitle.value.trim() || 'Crafted Item') : ''))
+const savedNow = computed(() => !!itemText.value && savedCrafts.value.some((c) => c.text === itemText.value))
+function saveItem(): void {
+  if (!bench.value || !item.value || !itemText.value) return
+  const name = craftTitle.value.trim() || itemName(bench.value, item.value)
+  saveCraft(name, bench.value.base.name, itemText.value)
+  say(`Saved "${name}". Find it on the Build page under Try an item.`)
+}
+function tryOnBuild(): void {
+  if (itemText.value) emit('tryOnBuild', itemText.value)
+}
 </script>
 
 <template>
@@ -468,6 +498,20 @@ onBeforeUnmount(() => {
             <small v-if="bench.byId.get(opt.id)?.pool === 'desecrated'">Abyss only</small>
           </button>
           <button v-if="revealing.slot.unrevealed!.rerolls" class="btn btn-small" @click="reroll">Reroll the choices (Abyssal Echoes)</button>
+        </section>
+
+        <section class="keep" aria-label="Save or try the item">
+          <input
+            v-model="craftTitle"
+            class="field"
+            type="text"
+            maxlength="40"
+            :placeholder="item.rarity === 'rare' ? 'Name it (optional)' : itemName(bench, item)"
+            :disabled="item.rarity !== 'rare'"
+            aria-label="Item name"
+          />
+          <button class="btn" :disabled="savedNow" @click="saveItem">{{ savedNow ? 'Saved' : 'Save item' }}</button>
+          <button class="btn btn-primary" @click="tryOnBuild">Try on my build</button>
         </section>
 
         <section v-if="hasMarks" class="reforge">
@@ -683,6 +727,15 @@ h3 {
 }
 .well .btn {
   justify-self: start;
+}
+.keep {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.keep .field {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 .reforge {
   display: grid;

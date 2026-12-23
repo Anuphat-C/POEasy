@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bestMatch, buildCatalog, distance, matchLines, normalize, type OcrLine } from '../src/main/scan/matcher'
+import { bestMatch, buildCatalog, distance, matchLines, normalize, panelKind, type OcrLine } from '../src/main/scan/matcher'
 import type { PriceEntry } from '../src/shared/types'
 
 const entry = (name: string, divine: number | null): PriceEntry => ({
@@ -90,5 +90,21 @@ describe('panel noise', () => {
   })
   it('skips names buried in long sentences', () => {
     expect(matchLines([line('I think the Divine Orb price will go up soon')], catalog)).toEqual([])
+  })
+})
+
+describe('panelKind', () => {
+  const read = (...texts: string[]): OcrLine[] => texts.map((t, i) => line(t, 40 * i))
+  it('knows the Ritual favours window and the Expedition vendors', () => {
+    expect(panelKind(read('FAVOURS', 'Omen of Light', 'Tribute: 1,240', 'Reroll Favours'))).toBe('ritual')
+    expect(panelKind(read('Tujen, the Haggler', '3x Divine Orb', 'Exotic Coinage'))).toBe('expedition')
+    expect(panelKind(read('VERISIUM EXCHANGE', "3x Gemcutter's Prism", '120 Verisium'))).toBe('expedition')
+  })
+  it('shows nothing on the Currency Exchange, even with its Ritual and Expedition tabs', () => {
+    expect(panelKind(read('I WANT', 'Popular', 'Divine Orb', 'Ritual', 'Expedition', 'Omen of Light'))).toBeNull()
+  })
+  it('shows nothing on other screens or for names said in chat', () => {
+    expect(panelKind(read('Divine Orb', 'Omen of Whittling', 'Inventory'))).toBeNull()
+    expect(panelKind(read('Player: anyone selling stuff from Tujen the haggler today'))).toBeNull()
   })
 })

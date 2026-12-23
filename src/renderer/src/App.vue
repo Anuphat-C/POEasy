@@ -17,6 +17,12 @@ const pages: { id: Page; label: string }[] = [
   { id: 'settings', label: 'Settings' }
 ]
 const page = ref<Page>('overview')
+/** An item sent from Craft to try on the build; seq makes sending the same item again count. */
+const tryOnBuild = ref<{ text: string; seq: number } | null>(null)
+function sendToBuild(text: string): void {
+  tryOnBuild.value = { text, seq: (tryOnBuild.value?.seq ?? 0) + 1 }
+  page.value = 'build'
+}
 const { state, update } = useAppState()
 const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
 </script>
@@ -53,9 +59,12 @@ const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
       <template v-if="state">
         <OverviewView v-if="page === 'overview'" :state="state" @go="page = $event" />
         <PricesView v-else-if="page === 'prices'" :state="state" />
-        <BuildView v-else-if="page === 'build'" :state="state" />
-        <CraftView v-else-if="page === 'craft'" />
-        <SettingsView v-else :state="state" :update="update" />
+        <BuildView v-else-if="page === 'build'" :state="state" :incoming="tryOnBuild" @took="tryOnBuild = null" />
+        <SettingsView v-else-if="page === 'settings'" :state="state" :update="update" />
+        <!-- Craft keeps its item and history while other pages are open, until POEasy closes. -->
+        <KeepAlive>
+          <CraftView v-if="page === 'craft'" @try-on-build="sendToBuild" />
+        </KeepAlive>
       </template>
     </main>
   </div>

@@ -1180,3 +1180,44 @@ export function itemName(bench: Bench, item: CraftItem): string {
   const suf = mods.find((m) => m?.type === 'Suffix')
   return [pre?.affix, bench.base.name, suf?.affix].filter(Boolean).join(' ')
 }
+
+/* ------------------------------------------------------------ item text */
+
+/** A range "(20-30)" as one number, the middle of it, for lines nothing has rolled. */
+const middleOfRanges = (line: string): string =>
+  line.replace(RANGE, (_, a: string, b: string) => {
+    const decimals = Math.max((a.split('.')[1] ?? '').length, (b.split('.')[1] ?? '').length)
+    const mid = (Number(a) + Number(b)) / 2
+    return decimals ? mid.toFixed(decimals) : String(Math.round(mid))
+  })
+
+/**
+ * The item as the game writes it when copied (Ctrl+C), so Path of Building can read it, e.g. to
+ * try it on a build. Base implicits, which crafting never rolls, take the middle of their range.
+ * Marks and bones still waiting at the Well of Souls are not mods yet and are left out.
+ */
+export function itemGameText(bench: Bench, item: CraftItem, title = 'Crafted Item'): string {
+  const base = bench.base
+  const rarity = item.rarity === 'rare' ? 'Rare' : item.rarity === 'magic' ? 'Magic' : 'Normal'
+  const head = item.rarity === 'rare' ? [title, base.name] : [itemName(bench, item)]
+  const sections: string[][] = [[`Rarity: ${rarity}`, ...head], [`Item Level: ${item.itemLevel}`]]
+
+  const skills = base.implicits.filter((l) => l.startsWith('Grants Skill:'))
+  if (skills.length) sections.push(skills.map(middleOfRanges))
+  const implicits: string[] = []
+  const enchant = item.enchant?.id ? bench.byId.get(item.enchant.id) : undefined
+  if (enchant) implicits.push(...modText(enchant, item.enchant!.values).map((l) => `${middleOfRanges(l)} (enchant)`))
+  implicits.push(...base.implicits.filter((l) => !l.startsWith('Grants Skill:')).map((l) => `${middleOfRanges(l)} (implicit)`))
+  if (implicits.length) sections.push(implicits)
+
+  const explicits: string[] = []
+  for (const r of item.mods) {
+    const mod = isRealMod(r) ? modOf(bench, r) : undefined
+    if (!mod) continue
+    const flag = r.fractured ? ' (fractured)' : r.desecrated ? ' (desecrated)' : ''
+    explicits.push(...modText(mod, r.values).map((l) => middleOfRanges(l) + flag))
+  }
+  if (explicits.length) sections.push(explicits)
+  if (item.corrupted) sections.push(['Corrupted'])
+  return sections.map((s) => s.join('\n')).join('\n--------\n')
+}

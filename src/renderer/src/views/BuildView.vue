@@ -21,8 +21,14 @@ import ItemCard from '../components/ItemCard.vue'
 import PassiveTree from '../components/PassiveTree.vue'
 import SlotGlyph, { type SlotKind } from '../components/SlotGlyph.vue'
 import StatChanges from '../components/StatChanges.vue'
+import { removeCraft, savedCrafts } from '../savedCrafts'
 
-const props = defineProps<{ state: AppState }>()
+const props = defineProps<{
+  state: AppState
+  /** An item sent from the Craft page to try on this build. */
+  incoming?: { text: string; seq: number } | null
+}>()
+const emit = defineEmits<{ took: [] }>()
 
 const b = computed(() => props.state.build)
 const summary = computed<BuildSummary | null>(() => b.value.summary)
@@ -385,6 +391,39 @@ function sourceName(source: string): string {
   if (/^Item/i.test(source)) return 'From an item'
   return source
 }
+
+/** Items saved on the Craft page, and the one Craft just sent: tried as soon as the build is ready. */
+const pendingTry = ref(false)
+function useSaved(text: string): void {
+  tab.value = 'try'
+  tryText.value = text
+  tryResult.value = null
+  tryError.value = ''
+  pendingTry.value = true
+}
+watch(
+  () => props.incoming?.seq,
+  () => {
+    if (!props.incoming) return
+    useSaved(props.incoming.text)
+    emit('took')
+  },
+  { immediate: true }
+)
+watch(
+  [pendingTry, summary, busy],
+  () => {
+    if (!pendingTry.value || !summary.value || busy.value) return
+    pendingTry.value = false
+    void tryItem()
+  },
+  { immediate: true }
+)
+watch(
+  () => savedCrafts.value.map((c) => c.base).join('|'),
+  () => void askArt(savedCrafts.value.map((c) => c.base)),
+  { immediate: true }
+)
 const tryActive = computed(() => tryResult.value?.slots[trySlot.value] ?? null)
 const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat.value))
 </script>
@@ -626,6 +665,21 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
             placeholder="Item Class: Rings&#10;Rarity: Rare&#10;…"
             aria-label="Item text"
           />
+          <section v-if="savedCrafts.length" class="saved-crafts" aria-label="Saved from Craft">
+            <h3>Saved from Craft</h3>
+            <ul>
+              <li v-for="c in savedCrafts" :key="c.id" :class="{ on: c.text === tryText }">
+                <button class="saved-try" :title="`Try ${c.name} on this build`" @click="useSaved(c.text)">
+                  <img v-if="art[c.base]" :src="art[c.base]" alt="" />
+                  <span>
+                    <strong>{{ c.name }}</strong>
+                    <span class="muted small">{{ c.base }}</span>
+                  </span>
+                </button>
+                <button class="saved-remove" :aria-label="`Remove ${c.name}`" title="Remove" @click="removeCraft(c.id)">×</button>
+              </li>
+            </ul>
+          </section>
           <div class="row">
             <button class="btn btn-primary" :disabled="trying" @click="pasteAndTry">Paste item from game</button>
             <button class="btn" :disabled="trying || !tryText.trim()" @click="tryItem">
@@ -1438,6 +1492,72 @@ h3 {
 }
 
 /* Try an item */
+.saved-crafts h3 {
+  margin: 0 0 var(--space-2);
+  font-size: var(--t-sm);
+}
+.saved-crafts ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.saved-crafts li {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--stone-line);
+  background: var(--stone-0);
+}
+.saved-crafts li.on {
+  border-color: var(--brass);
+}
+.saved-try {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  background: none;
+  color: var(--bone);
+  text-align: left;
+  cursor: pointer;
+}
+.saved-try img {
+  width: 32px;
+  height: 38px;
+  object-fit: contain;
+}
+.saved-try > span {
+  display: grid;
+  min-width: 0;
+}
+.saved-try strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.saved-try:hover,
+.saved-try:focus-visible {
+  background: color-mix(in srgb, var(--brass) 10%, transparent);
+  outline: none;
+}
+.saved-remove {
+  padding: 0 var(--space-2);
+  border: 0;
+  border-left: 1px solid var(--stone-line);
+  background: none;
+  color: var(--bone-dim);
+  cursor: pointer;
+}
+.saved-remove:hover,
+.saved-remove:focus-visible {
+  color: var(--bone);
+  outline: none;
+}
 .try {
   display: grid;
   gap: var(--space-3);

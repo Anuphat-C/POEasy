@@ -153,7 +153,7 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
           :checked="state.config.panelPrices"
           @change="update({ panelPrices: ($event.target as HTMLInputElement).checked })"
         />
-        Show prices next to items on vendor and reward panels
+        Show prices next to items on Ritual and Expedition panels
       </label>
       <p class="muted small">
         While the game is the active window, POEasy reads the left half of the game picture about once a

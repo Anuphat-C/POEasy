@@ -47,7 +47,7 @@ const panelLine = computed(() => {
     case 'reading':
       return s.found
         ? `Panel prices: ${s.found} ${s.found === 1 ? 'item' : 'items'} priced on screen.`
-        : 'Panel prices: open a vendor or reward panel to see prices.'
+        : 'Panel prices: open a Ritual favours window or an Expedition vendor to see prices.'
     default:
       return `Panel prices are not working: ${s.message ?? 'unknown error'}`
   }
