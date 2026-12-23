@@ -23,7 +23,7 @@ onMounted(async () => {
 const hotkeyRows: { key: keyof HotkeyConfig; label: string }[] = [
   { key: 'priceCheck', label: 'Price check hovered item' },
   { key: 'hideout', label: 'Go to your hideout' },
-  { key: 'openApp', label: 'Open POEasy' },
+  { key: 'openApp', label: 'Open or hide POEasy' },
   { key: 'overlayCheck', label: 'Check overlay position' }
 ]
 

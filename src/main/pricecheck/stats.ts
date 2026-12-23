@@ -34,9 +34,14 @@ export function template(text: string): string {
     .toLowerCase()
 }
 
+/** The same line with every word in the singular: the game writes "2 Charm Slots", the site "# Charm Slot". */
+const singular = (key: string): string => key.replace(/([a-z]{3,})s\b/g, '$1')
+
 export class StatIndex {
   /** category → template → stats */
   private readonly byCategory = new Map<string, Map<string, TradeStat[]>>()
+  /** category → singular template → its first template, for lines that differ only in a plural */
+  private readonly singulars = new Map<string, Map<string, string>>()
 
   constructor(statsJson: unknown) {
     const groups = ((statsJson as { result?: unknown[] })?.result ?? []) as {
@@ -52,6 +57,9 @@ export class StatIndex {
         map.set(key, list)
       }
       this.byCategory.set(g.id, map)
+      const bySingular = new Map<string, string>()
+      for (const key of map.keys()) if (!bySingular.has(singular(key))) bySingular.set(singular(key), key)
+      this.singulars.set(g.id, bySingular)
     }
   }
 
@@ -107,6 +115,10 @@ export class StatIndex {
         return { stat: flipped, value: v === null ? null : -v }
       }
     }
+
+    const other = this.singulars.get(CATEGORY[mod.kind])?.get(singular(key))
+    const plural = other ? pick(other) : null
+    if (plural) return { stat: plural, value: average(mod.values) }
     return null
   }
 }

@@ -46,25 +46,35 @@ export function modValues(text: string): number[] {
   return (text.match(NUMBER) ?? []).map(Number)
 }
 
+/** What an advanced description says about the lines under it. */
+type ModHeader = Pick<ParsedMod, 'affix' | 'tier' | 'kind'>
+
 /** Parses one mod line; returns null for lines that are clearly not mods. */
-function parseModLine(raw: string, pending: Pick<ParsedMod, 'affix' | 'tier'> | null): ParsedMod | null {
-  let line = stripRanges(raw.trim())
-  let kind: ModKind = 'explicit'
+function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
+  let line = stripRanges(raw.trim()).replace(/ — Unscalable Value$/, '')
+  let kind: ModKind = header?.kind ?? 'explicit'
   const tag = line.match(/\s\((implicit|rune|augment|enchant|desecrated|fractured|crafted)\)$/)
   if (tag) {
     kind = TAGS[tag[1]]
     line = line.slice(0, tag.index).trim()
   }
   if (!line) return null
-  return { text: line, kind, values: modValues(line), ...(pending ?? {}) }
+  return { text: line, values: modValues(line), ...(header ?? {}), kind }
 }
 
-/** Header lines of advanced descriptions: { Prefix Modifier "Stout" (Tier: 4) — Life } */
-function parseAdvancedHeader(line: string): Pick<ParsedMod, 'affix' | 'tier'> | null {
+/**
+ * Header lines of advanced descriptions: { Prefix Modifier "Stout" (Tier: 4) — Life } or
+ * { Implicit Modifier — Charm }. The lines under them carry no "(implicit)" tag of their own, so
+ * the header is the only place that says what they are.
+ */
+function parseAdvancedHeader(line: string): ModHeader | null {
   if (!line.startsWith('{')) return null
+  // Only the words before the name: a mod called "Crafted" must not count.
+  const words = line.slice(1).split(/["(—}]/)[0]
+  const word = words.match(/\b(Implicit|Rune|Augment|Enchant|Desecrated|Fractured|Crafted)/i)
   const affix = /Prefix/.test(line) ? 'prefix' : /Suffix/.test(line) ? 'suffix' : undefined
   const tier = line.match(/Tier: (\d+)/)
-  return { affix, tier: tier ? Number(tier[1]) : undefined }
+  return { affix, tier: tier ? Number(tier[1]) : undefined, kind: word ? TAGS[word[1].toLowerCase()] : 'explicit' }
 }
 
 export function parseItemText(text: string): ParsedItem | null {
@@ -120,16 +130,16 @@ export function parseItemText(text: string): ParsedItem | null {
     }
 
     // Unique flavour text and usage hints have no numbers and are not tagged; keep them aside.
-    let pending: Pick<ParsedMod, 'affix' | 'tier'> | null = null
+    let header: ModHeader | null = null
     const parsed: ParsedMod[] = []
     for (const l of section) {
       const head = parseAdvancedHeader(l)
       if (head) {
-        pending = head
+        header = head
         continue
       }
-      const mod = parseModLine(l, pending)
-      pending = null
+      // One mod can have several lines: the header counts until the next one.
+      const mod = parseModLine(l, header)
       if (mod) parsed.push(mod)
     }
     const hasNumbersOrTags = parsed.some((m) => m.values.length > 0 || m.kind !== 'explicit')

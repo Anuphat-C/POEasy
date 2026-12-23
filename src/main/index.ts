@@ -29,7 +29,8 @@ import { OcrClient } from './scan/ocrClient'
 import { RunLog } from './runLog'
 import { type PanelLabels, PanelScanner } from './scan/panelScanner'
 import { Updater } from './updater'
-import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay, placePriceCheck } from './windows'
+import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay } from './windows'
+import { priceCheckBounds } from './panelPlace'
 
 const OVERLAY_CHECK_MS = 6000
 
@@ -145,6 +146,8 @@ function start(): void {
   }
   let checkTimer: NodeJS.Timeout | null = null
   let quitting = false
+  /** The main window was opened with its key, over the game. */
+  let overGame = false
   const updater = new Updater(() => {
     quitting = true
     runLog.because('installing an update')
@@ -158,7 +161,7 @@ function start(): void {
       hideout: () => {
         if (game.state.foreground) chat.run(HIDEOUT)
       },
-      openApp: () => showMainWindow(),
+      openApp: () => toggleMainWindow(),
       overlayCheck: () => runOverlayCheck()
     },
     () => broadcast()
@@ -184,6 +187,13 @@ function start(): void {
     if (!mainWindow || mainWindow.isDestroyed()) {
       mainWindow = createMainWindow(resourcePath('icon.png'))
       mainWindow.once('ready-to-show', () => mainWindow?.show())
+      // The same key hides the window again, so it has to work while the window is in front.
+      mainWindow.on('focus', () => hotkeys.setAppActive(true))
+      mainWindow.on('blur', () => {
+        hotkeys.setAppActive(false)
+        if (mainWindow?.isAlwaysOnTop()) mainWindow.setAlwaysOnTop(false)
+      })
+      mainWindow.on('hide', () => hotkeys.setAppActive(false))
       mainWindow.on('close', (e) => {
         // Closing the window keeps POEasy running in the tray; Quit is in the tray menu.
         if (!quitting) {
@@ -196,6 +206,41 @@ function start(): void {
       mainWindow.show()
       mainWindow.focus()
     }
+  }
+
+  /** The Open POEasy key: shows the window over the game, and pressed again goes back to the game. */
+  function toggleMainWindow(): void {
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused()) {
+      mainWindow.hide()
+      game.focusGame()
+      return
+    }
+    showMainWindow()
+    if (mainWindow && game.state.foreground) putOverGame(mainWindow)
+  }
+
+  /** Lifts the window over the game picture, on the screen the game is on. */
+  function putOverGame(win: BrowserWindow): void {
+    const g = game.state.bounds
+    if (!g) return
+    const at = screen.getDisplayMatching(g)
+    if (screen.getDisplayMatching(win.getBounds()).id !== at.id) {
+      const { width, height } = win.getBounds()
+      const a = at.workArea
+      const w = Math.min(width, a.width)
+      const h = Math.min(height, a.height)
+      win.setBounds({ x: Math.round(a.x + (a.width - w) / 2), y: Math.round(a.y + (a.height - h) / 2), width: w, height: h })
+    }
+    win.setAlwaysOnTop(true, 'pop-up-menu')
+    overGame = true
+  }
+
+  /** Clicking back into the game puts the window away, unless it was moved to another screen. */
+  function leaveGame(): void {
+    if (!overGame || !game.state.foreground || !mainWindow || mainWindow.isDestroyed() || mainWindow.isFocused()) return
+    overGame = false
+    const g = game.state.bounds
+    if (g && screen.getDisplayMatching(g).id === screen.getDisplayMatching(mainWindow.getBounds()).id) mainWindow.hide()
   }
 
   // ----- overlay -----
@@ -296,10 +341,11 @@ function start(): void {
     }, 2200)
   }
 
-  function showPriceCheck(): void {
+  /** `cursor`: where the mouse was when the key was pressed; it may have moved since. */
+  function showPriceCheck(cursor = screen.getCursorScreenPoint()): void {
     const g = game.state
     const area = g.bounds ?? screen.getPrimaryDisplay().workArea
-    placePriceCheck(checkWindow, area, screen.getCursorScreenPoint().x)
+    checkWindow.setBounds(priceCheckBounds(area, cursor))
     checkWindow.show()
     checkWindow.focus()
   }
@@ -312,12 +358,13 @@ function start(): void {
 
   async function priceCheckFromGame(): Promise<void> {
     if (!game.state.foreground) return
+    const cursor = screen.getCursorScreenPoint()
     const text = await copyHoveredItem()
     if (!text) {
       toast('Hover an item, then press the price check key.')
       return
     }
-    if (await priceCheck.open(text)) showPriceCheck()
+    if (await priceCheck.open(text)) showPriceCheck(cursor)
   }
 
   async function priceCheckFromClipboard(): Promise<boolean> {
@@ -391,6 +438,7 @@ function start(): void {
 
   game.on('change', () => {
     hotkeys.setActive(game.state.foreground)
+    leaveGame()
     syncScanner()
     updateOverlay()
     broadcast()

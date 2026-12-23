@@ -5,6 +5,7 @@ import { parseItemText } from '../src/main/pricecheck/parser'
 import { StatIndex, hasLocalMods, template } from '../src/main/pricecheck/stats'
 import { tradeCategory } from '../src/main/pricecheck/categories'
 import { equipmentStats, isLocalDamageMod } from '../src/main/pricecheck/itemStats'
+import { priceCheckBounds } from '../src/main/panelPlace'
 import { defaultMin } from '../src/main/pricecheck/service'
 import { mergeConfig } from '../src/shared/config'
 
@@ -124,6 +125,78 @@ describe('parseItemText', () => {
 
   it('rejects text that is not an item', () => {
     expect(parseItemText('hello world')).toBeNull()
+  })
+})
+
+const BELT = `Item Class: Belts
+Rarity: Rare
+Corpse Snare
+Ornate Belt
+--------
+Requires: Level 59
+--------
+Item Level: 80
+--------
+{ Implicit Modifier }
+14(15-10)% reduced Charm Charges used
+{ Implicit Modifier — Charm }
+Has 2(1-3) Charm Slots
+--------
+{ Prefix Modifier "Fecund" (Tier: 1) — Life }
++161(150-174) to maximum Life
+{ Fractured Suffix Modifier "of the Volcano" (Tier: 3) — Elemental, Fire, Resistance }
++32(31-35)% to Fire Resistance
+{ Desecrated Suffix Modifier "of the Implicit" (Tier: 1) }
++33(31-33) to Strength
+10% increased Test Value
+{ Suffix Modifier "of Steel Skin" (Tier: 6) }
++20(18-22) to Stun Threshold
+`
+
+describe('advanced descriptions', () => {
+  it('reads what kind of mod each header names, for every line under it', () => {
+    const item = parseItemText(BELT)!
+    expect(item.mods.map((m) => [m.kind, m.text])).toEqual([
+      ['implicit', '14% reduced Charm Charges used'],
+      ['implicit', 'Has 2 Charm Slots'],
+      ['explicit', '+161 to maximum Life'],
+      ['fractured', '+32% to Fire Resistance'],
+      ['desecrated', '+33 to Strength'],
+      ['desecrated', '10% increased Test Value'],
+      ['explicit', '+20 to Stun Threshold']
+    ])
+    expect(item.mods[2]).toMatchObject({ affix: 'prefix', tier: 1 })
+  })
+
+  it('finds a trade stat that differs only in a plural, among the same kind', () => {
+    const index = new StatIndex({
+      result: [
+        { id: 'explicit', entries: [{ id: 'explicit.stat_1', text: 'Has # Charm Slot', type: 'explicit' }] },
+        { id: 'implicit', entries: [{ id: 'implicit.stat_1', text: 'Has # Charm Slot', type: 'implicit' }] }
+      ]
+    })
+    expect(index.match(parseItemText(BELT)!.mods[1], false)).toMatchObject({ stat: { id: 'implicit.stat_1' }, value: 2 })
+  })
+})
+
+describe('priceCheckBounds', () => {
+  const screen = { x: 0, y: 0, width: 1920, height: 1080 }
+  it('opens beside the mouse, on the side with more room', () => {
+    const left = priceCheckBounds(screen, { x: 300, y: 500 })
+    expect(left.x).toBe(336)
+    const right = priceCheckBounds(screen, { x: 1500, y: 500 })
+    expect(right.x + right.width).toBe(1464)
+  })
+  it('never covers the mouse and stays on the screen', () => {
+    for (const area of [screen, { x: 1920, y: -200, width: 2560, height: 1440 }, { x: 0, y: 0, width: 1280, height: 720 }])
+      for (let i = 0; i <= 20; i++)
+        for (let j = 0; j <= 10; j++) {
+          const c = { x: area.x + (area.width * i) / 20, y: area.y + (area.height * j) / 10 }
+          const b = priceCheckBounds(area, c)
+          expect(b.x >= area.x && b.x + b.width <= area.x + area.width).toBe(true)
+          expect(b.y >= area.y && b.y + b.height <= area.y + area.height).toBe(true)
+          expect(c.x < b.x || c.x > b.x + b.width).toBe(true)
+        }
   })
 })
 

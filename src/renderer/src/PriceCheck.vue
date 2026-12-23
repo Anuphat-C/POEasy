@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { type BuildSlotCompare, impactChips } from '@shared/build'
 import { timeAgo } from '@shared/format'
-import type { CheckFilters, PriceCheckView } from '@shared/pricecheck'
+import type { CheckFilters, PriceCheckView, StatFilter } from '@shared/pricecheck'
 import type { AppState } from '@shared/types'
 import PriceTag from './components/PriceTag.vue'
 import StatChanges from './components/StatChanges.vue'
@@ -73,7 +73,24 @@ const foldMods = computed(() => /^waystones?$/i.test(item.value?.itemClass ?? ''
 const hideMods = computed(() => foldMods.value && !modsShown.value)
 /** Folded mods that are still ticked still count in the search, so the button says so. */
 const hiddenTicked = computed(() => modLines.value.filter((s) => s.enabled && s.statId).length)
-const shownStats = computed(() => (hideMods.value ? searchable.value.filter((s) => s.kind === 'pseudo') : searchable.value))
+
+/**
+ * The lines by type, in the order the game's own tooltip has them: what comes with the base first,
+ * then the totals and the rolled modifiers they add up. Fractured, desecrated and crafted lines are
+ * rolled modifiers too and keep their own small label.
+ */
+const GROUPS: { title: string; has: StatFilter['kind'][] }[] = [
+  { title: 'Enchants', has: ['enchant'] },
+  { title: 'Implicits', has: ['implicit'] },
+  { title: 'Runes', has: ['rune'] },
+  { title: 'Totals', has: ['pseudo'] },
+  { title: 'Modifiers', has: ['explicit', 'fractured', 'desecrated', 'crafted'] }
+]
+const statGroups = computed(() =>
+  GROUPS.filter((g) => !hideMods.value || g.has.includes('pseudo'))
+    .map((g) => ({ title: g.title, stats: searchable.value.filter((s) => g.has.includes(s.kind)) }))
+    .filter((g) => g.stats.length)
+)
 
 /** Gear can be searched as its exact base or as any item of its class; uniques name their base. */
 const hasBaseChoice = computed(
@@ -202,9 +219,6 @@ const replacingName = computed(() => {
 })
 
 const kindLabel: Record<string, string> = {
-  implicit: 'implicit',
-  rune: 'rune',
-  enchant: 'enchant',
   desecrated: 'desecrated',
   fractured: 'fractured',
   crafted: 'crafted'
@@ -381,36 +395,39 @@ const kindLabel: Record<string, string> = {
             @input="e.max = numberOrNull(($event.target as HTMLInputElement).value); e.enabled = true"
           />
         </li>
-        <li
-          v-for="s in shownStats"
-          :key="s.key"
-          :class="{ off: !s.enabled, pseudo: s.kind === 'pseudo' }"
-          :title="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : undefined"
-        >
-          <label class="mod-check">
-            <input v-model="s.enabled" type="checkbox" />
-            <span class="mod-text">
-              {{ s.text }}
-              <span v-if="kindLabel[s.kind]" class="kind">{{ kindLabel[s.kind] }}</span>
-            </span>
-          </label>
-          <input
-            class="field num small"
-            inputmode="decimal"
-            aria-label="Minimum"
-            placeholder="min"
-            :value="s.min ?? ''"
-            @input="s.min = numberOrNull(($event.target as HTMLInputElement).value); s.enabled = true"
-          />
-          <input
-            class="field num small"
-            inputmode="decimal"
-            aria-label="Maximum"
-            placeholder="max"
-            :value="s.max ?? ''"
-            @input="s.max = numberOrNull(($event.target as HTMLInputElement).value); s.enabled = true"
-          />
-        </li>
+        <template v-for="g in statGroups" :key="g.title">
+          <li class="group">{{ g.title }}</li>
+          <li
+            v-for="s in g.stats"
+            :key="s.key"
+            :class="{ off: !s.enabled, pseudo: s.kind === 'pseudo' }"
+            :title="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : undefined"
+          >
+            <label class="mod-check">
+              <input v-model="s.enabled" type="checkbox" />
+              <span class="mod-text">
+                {{ s.text }}
+                <span v-if="kindLabel[s.kind]" class="kind">{{ kindLabel[s.kind] }}</span>
+              </span>
+            </label>
+            <input
+              class="field num small"
+              inputmode="decimal"
+              aria-label="Minimum"
+              placeholder="min"
+              :value="s.min ?? ''"
+              @input="s.min = numberOrNull(($event.target as HTMLInputElement).value); s.enabled = true"
+            />
+            <input
+              class="field num small"
+              inputmode="decimal"
+              aria-label="Maximum"
+              placeholder="max"
+              :value="s.max ?? ''"
+              @input="s.max = numberOrNull(($event.target as HTMLInputElement).value); s.enabled = true"
+            />
+          </li>
+        </template>
         <li v-if="foldMods" class="fold">
           <button
             type="button"
@@ -436,7 +453,9 @@ const kindLabel: Record<string, string> = {
       <details v-if="unsearchable.length && !hideMods" class="unsearchable">
         <summary>{{ unsearchable.length }} {{ unsearchable.length === 1 ? 'line' : 'lines' }} the trade site cannot search</summary>
         <ul>
-          <li v-for="s in unsearchable" :key="s.key">{{ s.text }}</li>
+          <li v-for="s in unsearchable" :key="s.key">
+            {{ s.text }} <span v-if="s.kind !== 'explicit'" class="kind">{{ s.kind }}</span>
+          </li>
         </ul>
       </details>
     </section>
@@ -760,8 +779,16 @@ input[type='checkbox'] {
   padding: 2px 0;
   border-bottom: 1px solid rgb(51 68 75 / 0.45);
 }
-.mods li.equip + li:not(.equip) {
-  border-top: 1px solid var(--stone-line);
+/* What kind of line follows: enchants, implicits, runes, totals, modifiers. */
+.mods li.group {
+  display: block;
+  padding: var(--space-2) 0 1px;
+  border-bottom: 1px solid var(--stone-line);
+  color: var(--brass);
+  font-weight: 600;
+}
+.mods li.group:first-child {
+  padding-top: 0;
 }
 .stat-value {
   margin-left: 2px;
@@ -780,9 +807,6 @@ input[type='checkbox'] {
 /* Totals the trade site adds up: set apart from the item's own lines. */
 .mods li.pseudo .mod-text {
   font-weight: 600;
-}
-.mods li.pseudo + li:not(.pseudo) {
-  border-top: 1px dashed var(--stone-line);
 }
 .mods li.fold {
   display: block;

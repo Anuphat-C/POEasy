@@ -11,7 +11,9 @@ Phase 0 (foundation) is done:
 - Finds the game window and lays a click-through overlay exactly over the game picture
 - Hotkeys that are active only while the game is the active window
 - `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard
-- Tray icon, settings (league, small-price currency, hotkeys, start in tray, updates)
+- Lives in the system tray, with no taskbar button. `Alt+Shift+P` in game shows the window over the game,
+  and pressed again (or a click on the game) goes back; closing or minimizing it leaves POEasy in the tray
+- Settings (league, small-price currency, hotkeys, start in tray, updates)
 - `%APPDATA%\POEasy\poeasy.log` notes each start and why POEasy stopped (never sent anywhere)
 - Layout adapts from a 520 px wide window to wide screens
 - Automatic updates from GitHub Releases
@@ -40,6 +42,9 @@ Phase 1A (price check) is in progress:
 - Rate limits: follows the trade site's own count of searches from your IP (the browser and other
   trade tools share it), waits up to a minute in line instead of failing, and reuses a result for
   the same search for three minutes
+- Mods are listed by type like the game's tooltip: enchants, implicits and runes first, then totals and
+  the rolled modifiers
+- The panel opens right beside the mouse, next to the item
 - Stackable items show the poe.ninja exchange price straight away
 - Waystones: the trade site's map numbers (tier, Waystone Drop Chance, Item Rarity, Monster Rarity,
   Monster Effectiveness, Monster Pack Size, Revives) and the number of modifiers, all unticked so the

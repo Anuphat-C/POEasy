@@ -2,6 +2,7 @@ import { release } from 'node:os'
 import { join } from 'node:path'
 import { BrowserWindow, screen, shell } from 'electron'
 import type { Rect } from '@shared/types'
+import { PRICE_CHECK_WIDTH } from './panelPlace'
 
 const preload = join(__dirname, '../preload/index.js')
 
@@ -22,12 +23,18 @@ export function createMainWindow(iconPath: string): BrowserWindow {
     show: false,
     title: 'POEasy',
     icon: iconPath,
+    // POEasy lives in the system tray only.
+    skipTaskbar: true,
     backgroundColor: '#172024',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#172024', symbolColor: '#9aa6a3', height: 40 },
     webPreferences: { preload, sandbox: true, contextIsolation: true }
   })
   win.setMenuBarVisibility(false)
+  // Windows gives a window its taskbar button back each time it is shown again.
+  for (const shown of ['show', 'restore'] as const) win.on(shown as 'show', () => win.setSkipTaskbar(true))
+  // Without a taskbar button, a minimized window would be a stub in the corner of the desktop.
+  win.on('minimize', () => win.hide())
   // Links open in the user's browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('https://')) void shell.openExternal(url)
@@ -65,8 +72,6 @@ export function createOverlayWindow(): BrowserWindow {
   return win
 }
 
-export const PRICE_CHECK_WIDTH = 460
-
 /** The price check panel: a focused, frameless window beside the item the player checked. */
 export function createPriceCheckWindow(): BrowserWindow {
   const win = new BrowserWindow({
@@ -83,15 +88,6 @@ export function createPriceCheckWindow(): BrowserWindow {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   load(win, 'pricecheck')
   return win
-}
-
-/** Puts the panel on the side of the game away from the mouse, so it never covers the item. */
-export function placePriceCheck(win: BrowserWindow, area: Rect, cursorX: number): void {
-  const margin = 16
-  const height = Math.round(Math.min(area.height - margin * 4, 820))
-  const leftSide = cursorX > area.x + area.width / 2
-  const x = leftSide ? area.x + margin : area.x + area.width - PRICE_CHECK_WIDTH - margin
-  win.setBounds({ x: Math.round(x), y: Math.round(area.y + margin * 2), width: PRICE_CHECK_WIDTH, height })
 }
 
 export function placeOverlay(win: BrowserWindow, bounds: Rect): void {
