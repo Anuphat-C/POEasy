@@ -18,9 +18,24 @@ class FakeEngine extends EventEmitter {
   disposed = 0
   /** Life on the stat sheet the next 'details' answer reports. */
   life = 1000
+  /** Slots holding a tried item; each adds 100 life. */
+  worn: string[] = []
+  /** Gear the last 'compare' was against. */
+  gear: unknown = null
   async request(cmd: string, payload?: Record<string, unknown>): Promise<Record<string, unknown>> {
     this.calls.push(cmd)
     this.running = true
+    if (cmd === 'load') this.worn = []
+    if (cmd === 'compare') this.gear = payload?.gear
+    if (cmd === 'wear') {
+      if (payload?.item === 'bad') throw new Error('This item does not go in Ring 1')
+      this.worn = [...new Set([...this.worn, payload!.slot as string])]
+      return this.dressed()
+    }
+    if (cmd === 'unwear') {
+      this.worn = payload?.slot ? this.worn.filter((s) => s !== payload.slot) : []
+      return this.dressed()
+    }
     if (cmd === 'load') return { level: 90, className: 'Witch', ascendancy: 'Infernalist', stats: [], equipped: [], pobVersion: '0.27.0' }
     if (cmd === 'details')
       return {
@@ -39,6 +54,14 @@ class FakeEngine extends EventEmitter {
       return { slot: payload?.slot, label: 'Ring 1', item: { name: 'Gale Coil', rarity: 'RARE' }, rows: [] }
     if (cmd === 'compare') return { item: { name: 'Ring', rarity: 'RARE' }, slots: [{ slot: 'Ring 1', label: 'Ring 1', rows: [] }], ms: 5 }
     throw new Error('unknown')
+  }
+  private async dressed(): Promise<Record<string, unknown>> {
+    const own = this.life
+    this.life = own + 100 * this.worn.length
+    const details = await this.request('details')
+    this.life = own
+    this.calls.pop()
+    return { summary: { level: 90, stats: [], equipped: [] }, details, slots: this.worn.length ? this.worn : {} }
   }
   dispose(): void {
     this.disposed++
@@ -103,6 +126,41 @@ describe('BuildService', () => {
     // Reading it again with nothing new keeps the last real change on show.
     await service.reload()
     expect(service.details()!.lastChange).toEqual(change)
+  })
+
+  it('tries gear on, compares it with your own, and takes it off', async () => {
+    const { engine, service } = setup()
+    await expect(service.wear('Ring 1', 'A', 'a')).rejects.toThrow(/build first/)
+    await service.useCode(CODE)
+    const rev = service.state.gearRev
+    await service.wear('Ring 1', 'A', 'a')
+    await service.wear('Ring 2', 'B', 'b')
+    expect(service.state.gearRev).toBe(rev + 2)
+    expect(service.details()!.gearRev).toBe(service.state.gearRev)
+    expect(service.details()!.trial).toMatchObject({ items: [{ slot: 'Ring 1' }, { slot: 'Ring 2' }], rows: [{ stat: 'Life', diff: 200 }] })
+    await expect(service.wear('Ring 1', 'C', 'bad')).rejects.toThrow(/does not go/)
+    expect(service.details()!.trial!.items).toHaveLength(2)
+    await service.unwear('Ring 1')
+    expect(service.details()!.trial!.items).toEqual([{ slot: 'Ring 2', name: 'B', text: 'b' }])
+    await service.unwear()
+    expect(service.details()!.trial).toBeNull()
+    expect(engine.worn).toEqual([])
+  })
+
+  it('keeps the tried gear on when the build is read again, and price checks on your own gear', async () => {
+    const { engine, service } = setup()
+    await service.useCode(CODE)
+    await service.wear('Ring 1', 'A', 'a')
+    engine.life = 1250
+    await service.reload()
+    const d = service.details()!
+    expect(d.trial).toMatchObject({ items: [{ slot: 'Ring 1' }], rows: [{ diff: 100 }] })
+    // What changed in the build itself is not mixed with what is being tried.
+    expect(d.lastChange!.rows).toEqual([expect.objectContaining({ stat: 'Life', diff: 250 })])
+    await service.compare('item')
+    expect(engine.gear).toBe('real')
+    await service.compare('item', 'shown')
+    expect(engine.gear).toBe('trial')
   })
 
   it('reports bad input without dropping the current build', async () => {

@@ -108,6 +108,32 @@ describe.skipIf(!ready)('build engine', () => {
     await expect(pob.request('remove', { slot: 'Ring 2' })).rejects.toThrow(/nothing is equipped/)
   }, 120_000)
 
+  it('wears gear for a look and puts the own gear back', async () => {
+    type Dressed = { summary: { stats: Record<string, number> }; details: BuildDetails; slots: string[] }
+    const life = (d: Dressed): number => d.summary.stats.Life
+    const loaded = await pob.request<{ stats: Record<string, number> }>('load', { xml: WITH_RING, name: 'Ring' }, 90_000)
+    const better = RING.replace('+69 to maximum Life', '+100 to maximum Life').replace('Gale Coil', 'Doom Loop')
+    const own = await pob.request<BuildCompareResult>('compare', { item: better, gear: 'real' })
+    const on = await pob.request<Dressed>('wear', { slot: 'Ring 1', item: better }, 30_000)
+    expect(on.slots).toEqual(['Ring 1'])
+    expect(on.details.gear.find((g) => g.slot === 'Ring 1')!.item.title).toContain('Doom Loop')
+    expect(life(on)).toBeGreaterThan(loaded.stats.Life)
+    // Price checks still compare with the ring the character owns, and the look survives them.
+    const during = await pob.request<BuildCompareResult>('compare', { item: better, gear: 'real' })
+    expect(during.slots).toEqual(own.slots)
+    const shown = await pob.request<BuildCompareResult>('compare', { item: better, gear: 'trial' })
+    expect(shown.slots.find((s) => s.slot === 'Ring 1')!.rows).toHaveLength(0)
+    await expect(pob.request('wear', { slot: 'Helmet', item: better })).rejects.toThrow(/does not go in/)
+    const both = await pob.request<Dressed>('wear', { slot: 'Ring 2', item: better }, 30_000)
+    expect(both.slots).toEqual(['Ring 1', 'Ring 2'])
+    const one = await pob.request<Dressed>('unwear', { slot: 'Ring 1' }, 30_000)
+    expect(one.slots).toEqual(['Ring 2'])
+    const none = await pob.request<Dressed>('unwear', {}, 30_000)
+    expect(life(none)).toBe(loaded.stats.Life)
+    expect(none.details.gear.map((g) => g.slot)).toEqual(['Ring 1'])
+    expect(none.details.gear[0].item.title).toContain('Gale Coil')
+  }, 120_000)
+
   it('gives bases and mods for crafting', async () => {
     const d = await pob.request<CraftData>('craftdata', {})
     const ring = d.bases.find((b) => b.name === 'Sapphire Ring')!

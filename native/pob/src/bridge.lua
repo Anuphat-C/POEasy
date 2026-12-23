@@ -643,6 +643,69 @@ local function removeFromSlot(slotName)
 end
 
 ---------------------------------------------------------------------------------------------
+-- Trying gear on: items worn only in here, never written to the player's build file
+---------------------------------------------------------------------------------------------
+-- What is being tried, by slot name: { id = item id }. `real` holds the item id every slot had
+-- when the build was loaded, so the player's own gear can always be put back.
+local trial, real = { }, nil
+local wearing = "real"
+
+local function resetTrial()
+	trial, real, wearing = { }, nil, "real"
+end
+
+-- Puts the asked-for gear on ("real" or "trial") and lets PoB work the build out again.
+local function dress(which, force)
+	if not next(trial) and not force then which = "real" end
+	if which == wearing and not force then return end
+	local itemsTab = build.itemsTab
+	for slotName, slot in pairs(itemsTab.slots) do
+		if not slot.nodeId and real[slotName] then
+			local try = which == "trial" and trial[slotName]
+			slot:SetSelItemId(try and try.id or real[slotName])
+		end
+	end
+	-- PoB empties slots whose item cannot stay, such as a shield next to a new bow.
+	itemsTab:PopulateSlots()
+	wearing = which
+	build.buildFlag = true
+	runCallback("OnFrame")
+end
+
+local function tryOn(slotName, text)
+	local itemsTab = build.itemsTab
+	local slot = itemsTab.slots[slotName]
+	if not slot or slot.nodeId then error("no such slot: " .. tostring(slotName), 0) end
+	local item, err = parseItem(text)
+	if not item then error(err, 0) end
+	if not real then
+		real = { }
+		for name, s in pairs(itemsTab.slots) do
+			if not s.nodeId then real[name] = s.selItemId end
+		end
+	end
+	dress("trial")
+	if not itemsTab:IsItemValidForSlot(item, slotName) then
+		error("This item does not go in " .. tostring(slot.label or slotName) .. " with the gear this build wears", 0)
+	end
+	itemsTab:AddItem(item, true)
+	trial[slotName] = { id = item.id }
+	dress("trial", true)
+	-- Something tried earlier may have lost its place (an off hand next to a two-handed weapon).
+	for name, t in pairs(trial) do
+		if itemsTab.slots[name].selItemId ~= t.id then trial[name] = nil end
+	end
+end
+
+-- The build as it now stands, for the Build page.
+local function dressed()
+	local slots = { }
+	for name in pairs(trial) do slots[#slots + 1] = name end
+	table.sort(slots)
+	return { summary = summary(), details = details(), slots = slots }
+end
+
+---------------------------------------------------------------------------------------------
 -- Requests
 ---------------------------------------------------------------------------------------------
 local loaded = false
@@ -662,11 +725,31 @@ function handlers.load(req)
 		error("Path of Building could not open this build", 0)
 	end
 	loaded = true
+	resetTrial()
 	return summary()
+end
+
+-- Wears an item for a look: every number and later request counts it until it is taken off again.
+function handlers.wear(req)
+	if not loaded then error("no build loaded", 0) end
+	if type(req.item) ~= "string" or req.item == "" then error("no item given", 0) end
+	tryOn(req.slot, req.item)
+	return dressed()
+end
+
+-- Puts the player's own item back in one slot, or in all of them when no slot is named.
+function handlers.unwear(req)
+	if not loaded then error("no build loaded", 0) end
+	if real then
+		if req.slot then trial[req.slot] = nil else trial = { } end
+		dress(next(trial) and "trial" or "real", true)
+	end
+	return dressed()
 end
 
 function handlers.summary()
 	if not loaded then error("no build loaded", 0) end
+	dress("trial")
 	return summary()
 end
 
@@ -743,6 +826,7 @@ end
 
 function handlers.tree()
 	if not loaded then error("no build loaded", 0) end
+	dress("trial")
 	return passiveTree()
 end
 
@@ -763,17 +847,21 @@ end
 
 function handlers.details()
 	if not loaded then error("no build loaded", 0) end
+	dress("trial")
 	return details()
 end
 
 function handlers.remove(req)
 	if not loaded then error("no build loaded", 0) end
+	dress("trial")
 	return removeFromSlot(req.slot)
 end
 
 function handlers.compare(req)
 	if not loaded then error("no build loaded", 0) end
 	if type(req.item) ~= "string" or req.item == "" then error("no item given", 0) end
+	-- Price checks ask about the gear the character really wears.
+	dress(req.gear == "real" and "real" or "trial")
 	return compareItem(req.item)
 end
 

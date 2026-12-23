@@ -203,9 +203,21 @@ export interface BuildChangeLog {
   rows: BuildStatRow[]
 }
 
+/** Gear from the inventory tried on the build inside POEasy; the player's build file stays as it is. */
+export interface TriedItem {
+  /** PoB slot name, e.g. "Ring 2". */
+  slot: string
+  name: string
+  text: string
+}
+
 /** Everything the Build page shows beyond the summary. */
 export interface BuildDetails {
   loadedAt: number
+  /** Goes up each time the gear being tried changes. */
+  gearRev: number
+  /** What is being tried, and every number it moves against the player's own gear. Null when nothing is. */
+  trial: { items: TriedItem[]; rows: BuildStatRow[] } | null
   gear: BuildGearSlot[]
   jewels: BuildJewel[]
   skills: BuildSkillGroup[]
@@ -252,6 +264,8 @@ export interface BuildState {
   message: string | null
   /** When the build was last read (ms since epoch). */
   loadedAt: number | null
+  /** Goes up each time the gear being tried changes. */
+  gearRev: number
   /** Path of Building version inside POEasy. */
   pobVersion: string | null
 }

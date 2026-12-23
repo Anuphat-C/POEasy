@@ -1,12 +1,13 @@
 import { rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
+import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell, session } from 'electron'
 import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
 import { type CraftData, pickableBases } from '@shared/craft'
 import { passiveArtKey } from '@shared/itemArtNames'
 import { Poe2dbWeights } from './craft/poe2db'
+import { InventoryStore } from './inventoryStore'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
@@ -544,9 +545,28 @@ function start(): void {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }
   })
+  /** An error message, or null when it worked. */
+  const said = (work: Promise<void>): Promise<string | null> =>
+    work.then(() => null).catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+  ipcMain.handle('poeasy:build-wear', (_e, slot: unknown, name: unknown, text: unknown) =>
+    said(build.wear(String(slot).slice(0, 100), String(name).slice(0, 200), String(text).slice(0, 20_000)))
+  )
+  ipcMain.handle('poeasy:build-unwear', (_e, slot?: unknown) => said(build.unwear(slot ? String(slot).slice(0, 100) : undefined)))
+  const inventory = new InventoryStore(dataDir)
+  // Export in the inventory: name the save window and start in Documents.
+  session.defaultSession.on('will-download', (_e, item) => {
+    if (!item.getURL().startsWith('blob:')) return
+    item.setSaveDialogOptions({
+      title: 'Export inventory',
+      defaultPath: join(app.getPath('documents'), item.getFilename()),
+      filters: [{ name: 'POEasy inventory', extensions: ['json'] }]
+    })
+  })
+  ipcMain.handle('poeasy:inventory-load', () => inventory.load())
+  ipcMain.handle('poeasy:inventory-save', (_e, value: unknown) => inventory.save(value))
   ipcMain.handle('poeasy:build-try-item', async (_e, text: string) => {
     try {
-      return { ok: true, result: await build.compare(String(text ?? '').slice(0, 20_000)) }
+      return { ok: true, result: await build.compare(String(text ?? '').slice(0, 20_000), 'shown') }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

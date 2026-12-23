@@ -5,7 +5,8 @@ import { type Bench, type CraftItem, type RolledMod, itemName, modOf, modText, s
 /**
  * The item as the game's tooltip shows it, with each mod coloured by where it came from
  * (fractured, desecrated, essence, reforged, marks). Clicking it uses the currency in hand;
- * Forgemarks and Bloodvials are used by clicking the mod to replace.
+ * Forgemarks and Bloodvials are used by clicking the mod to replace. A right click on a mod (or its
+ * dots) asks for the menu that edits it; anywhere else, the item's own menu.
  */
 const props = defineProps<{
   bench: Bench
@@ -16,7 +17,10 @@ const props = defineProps<{
   /** Mod ids the goal wants, to mark them. */
   wanted?: (id: string) => boolean
 }>()
-const emit = defineEmits<{ pickMod: [index: number]; reveal: [index: number] }>()
+const emit = defineEmits<{ pickMod: [index: number]; reveal: [index: number]; menu: [index: number | 'enchant' | null, at: { x: number; y: number }] }>()
+function askMenu(e: MouseEvent, index: number | 'enchant' | null): void {
+  emit('menu', index, { x: e.clientX, y: e.clientY })
+}
 
 const name = computed(() => itemName(props.bench, props.item))
 const lines = computed(() =>
@@ -59,12 +63,14 @@ function kind(l: { r: RolledMod; mod?: { pool?: string } }): string {
   if (r.fractured) return 'fractured'
   if (r.desecrated) return 'desecrated'
   if (r.essence || l.mod?.pool === 'essence') return 'essence'
+  if (r.crafted) return 'crafted'
   return 'plain'
 }
 const SOURCE: Record<string, string> = {
   fractured: 'Fractured',
   desecrated: 'Desecrated',
   essence: 'Essence',
+  crafted: 'Crafted',
   reforged: 'Reforged',
   mark: 'Mark',
   abyssmark: 'Abyss',
@@ -73,9 +79,9 @@ const SOURCE: Record<string, string> = {
 </script>
 
 <template>
-  <article class="card" :class="[`r-${item.rarity}`, { targeting: !!targeting }]">
+  <article class="card" :class="[`r-${item.rarity}`, { targeting: !!targeting }]" @contextmenu="askMenu($event, null)">
     <header class="head">
-      <img v-if="image" :src="image" alt="" class="art" />
+      <img v-if="image" :src="image" alt="" class="art" draggable="false" />
       <span class="name">{{ name }}</span>
     </header>
     <div class="body">
@@ -83,7 +89,7 @@ const SOURCE: Record<string, string> = {
       <p class="meta">Item level <span class="num">{{ item.itemLevel }}</span></p>
       <template v-if="bench.base.implicits.length || enchant">
         <hr />
-        <p v-if="enchant" class="enchant">{{ enchant }}</p>
+        <p v-if="enchant" class="enchant" @contextmenu.stop="askMenu($event, 'enchant')">{{ enchant }}</p>
         <p v-for="t in bench.base.implicits" :key="t" class="implicit">{{ t }}</p>
       </template>
       <hr v-if="lines.length" />
@@ -93,6 +99,7 @@ const SOURCE: Record<string, string> = {
           :key="l.index"
           class="line"
           :class="[kind(l), { can: canPick(l), dim: !!targeting && !canPick(l) }]"
+          @contextmenu.stop="askMenu($event, l.index)"
           @click.stop="canPick(l) ? emit('pickMod', l.index) : l.r.unrevealed ? emit('reveal', l.index) : undefined"
         >
           <span class="tag" :class="l.type">{{ l.type === 'Prefix' ? 'P' : 'S' }}<template v-if="l.mod">{{ l.mod.tier }}</template></span>
@@ -111,6 +118,7 @@ const SOURCE: Record<string, string> = {
           </span>
           <span v-if="SOURCE[kind(l)]" class="src">{{ SOURCE[kind(l)] }}</span>
           <span v-if="l.r.id && wanted?.(l.r.id)" class="want" title="Your goal wants this mod">✓</span>
+          <button v-if="!targeting" class="more" aria-label="Edit this mod" title="Edit this mod (or right-click it)" @pointerdown.stop @click.stop="askMenu($event, l.index)">⋯</button>
         </li>
       </ul>
       <p v-if="!lines.length" class="empty">No mods</p>
@@ -204,6 +212,21 @@ hr {
   color: #8888ff;
   text-align: center;
 }
+.more {
+  position: absolute;
+  right: 2px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--r-control);
+  background: #1b1c22;
+  color: var(--bone);
+  opacity: 0;
+  cursor: pointer;
+}
+.line:hover .more,
+.more:focus-visible {
+  opacity: 1;
+}
 .text {
   display: grid;
 }
@@ -252,6 +275,10 @@ hr {
 .line.essence {
   border-left-color: #c779d0;
   background: linear-gradient(90deg, rgba(199, 121, 208, 0.16), transparent 30%);
+}
+.line.crafted {
+  border-left-color: #b4b4ff;
+  color: #b4b4ff;
 }
 .line.reforged {
   color: #a29162;

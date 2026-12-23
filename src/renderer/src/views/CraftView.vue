@@ -12,6 +12,7 @@ import {
   type MeasuredWeights,
   OMENS,
   type OmenId,
+  type PoolMod,
   type RolledMod,
   type WeightModel,
   affixCounts,
@@ -29,22 +30,34 @@ import {
   newItem,
   poe2dbPage,
   poolFor,
+  rangesOf,
   reforge,
   rerollReveal,
   slotType,
   startReveal
 } from '@shared/craft'
 import { type Move, type Targets, isHit } from '@shared/craftSim'
+import { type ModFlag, addByHand, canAddByHand, removeByHand, removeEnchant, setValues, toggleFlag } from '@shared/craftEdit'
+import { parseGameItem } from '@shared/craftPaste'
+import type { TagFilter } from '@shared/craftTags'
+import { type InventoryItem, type ItemDraft, type Spending, itemSize } from '@shared/inventory'
 import type { PriceEntry } from '@shared/types'
+import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue'
 import CraftGoal from '../components/craft/CraftGoal.vue'
 import CraftItemCard from '../components/craft/CraftItemCard.vue'
 import CraftPool from '../components/craft/CraftPool.vue'
+import CraftSpending from '../components/craft/CraftSpending.vue'
 import CraftStart from '../components/craft/CraftStart.vue'
 import CraftStash from '../components/craft/CraftStash.vue'
-import { saveCraft, savedCrafts } from '../savedCrafts'
+import ModDialog from '../components/craft/ModDialog.vue'
+import { inventoryOpen, items as keptItems, keep, overwrite } from '../inventory'
+import { beginDrag } from '../itemDrag'
+
+/** An item from the inventory to carry on crafting; seq makes opening the same one again count. */
+const props = defineProps<{ incoming?: { item: InventoryItem; seq: number } | null }>()
 
 /** Try on the Build page: sends the item as game item text. */
-const emit = defineEmits<{ tryOnBuild: [text: string] }>()
+const emit = defineEmits<{ tryOnBuild: [text: string]; took: [] }>()
 
 /* ------------------------------------------------------------------ data */
 const data = shallowRef<CraftData | null>(null)
@@ -127,6 +140,8 @@ interface Step {
   omens: OmenId[]
   /** What happened, for steps without a currency. */
   label?: string
+  /** Spent before this session, for an item taken back out of the inventory. */
+  spent?: Spending
   note: string
 }
 const steps = ref<Step[]>([])
@@ -135,12 +150,19 @@ const item = computed(() => steps.value[at.value]?.item ?? null)
 const targets = ref<Targets>(new Map())
 const tab = ref<'pool' | 'goal'>('pool')
 
+const tagFilter = ref<TagFilter>(new Map())
+/** The item in the inventory this one came from, so saving can write over it. */
+const keptId = ref<string | null>(null)
+const craftTitle = ref('')
 /** Lines of a pasted item that matched no mod (left off the item). */
 const leftOff = ref<string[]>([])
-function start(b: CraftBase, first: CraftItem, note: string, unmatched: string[]): void {
+function start(b: CraftBase, first: CraftItem, note: string, unmatched: string[], kept?: InventoryItem): void {
   leftOff.value = unmatched
+  if (base.value?.id !== b.id) tagFilter.value = new Map()
   base.value = b
-  steps.value = [{ item: first, used: null, omens: [], label: 'Start', note }]
+  steps.value = [{ item: first, used: null, omens: [], label: kept ? 'From the inventory' : 'Start', note, spent: kept?.spent }]
+  keptId.value = kept?.id ?? null
+  craftTitle.value = kept && first.rarity === 'rare' && kept.name !== kept.base ? kept.name : ''
   at.value = 0
   omens.value = []
   targets.value = new Map()
@@ -243,6 +265,101 @@ function useMove(move: Move): void {
   useCurrency(move.currency, {}, false, move.omens)
 }
 
+/* --------------------------------------------------------------- by hand */
+function byHand(after: CraftItem, note: string): void {
+  push({ item: after, used: null, omens: [], label: 'By hand', note })
+}
+/** A mod pressed in the pool goes on the item, or comes off when it is there already. */
+function toggleMod(mod: PoolMod): void {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it) return
+  const at = it.mods.findIndex((r) => r.id === mod.id)
+  if (at >= 0) return removeMod(at)
+  if (it.enchant?.id === mod.id) return byHand(removeEnchant(it), 'Removed the corruption')
+  const ok = canAddByHand(b, it, mod)
+  if (!ok.ok) return say(ok.reason ?? '')
+  const after = addByHand(b, it, mod, Math.random)
+  byHand(after, describe(it, after))
+}
+function removeMod(index: number): void {
+  const it = item.value
+  if (!it) return
+  const after = removeByHand(it, index)
+  byHand(after, describe(it, after))
+}
+
+const menu = ref<{ x: number; y: number; index: number | 'enchant' | null; items: MenuItem[] } | null>(null)
+const modDialog = ref<{ index: number; view: 'values' | 'details' } | null>(null)
+function openMenu(index: number | 'enchant' | null, at: { x: number; y: number }): void {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it) return
+  // With a currency in hand a right click puts it back, as in game.
+  if (held.value) {
+    held.value = null
+    return
+  }
+  let items: MenuItem[]
+  if (index === null) {
+    items = [
+      { id: 'save', label: 'Save to inventory', disabled: savedNow.value },
+      { id: 'try', label: 'Try on my build' },
+      { id: 'copy', label: 'Copy item text' },
+      { id: 'clear', label: 'Remove all modifiers', disabled: !it.mods.length, danger: true, apart: true }
+    ]
+  } else if (index === 'enchant') items = [{ id: 'remove', label: 'Remove corruption', danger: true }]
+  else {
+    const r = it.mods[index]
+    const mod = modOf(b, r)
+    // An item has one fractured and one Desecrated mod at most.
+    const taken = (flag: ModFlag): boolean => it.mods.some((x, i) => i !== index && x[flag])
+    items = mod
+      ? [
+          { id: 'details', label: 'View modifier details' },
+          { id: 'values', label: 'Modify values', disabled: !rangesOf(mod).length },
+          { id: 'fractured', label: 'Fractured modifier', on: !!r.fractured, disabled: taken('fractured'), apart: true },
+          { id: 'crafted', label: 'Crafted modifier', on: !!r.crafted },
+          { id: 'desecrated', label: 'Desecrated modifier', on: !!r.desecrated, disabled: taken('desecrated') },
+          { id: 'remove', label: 'Remove modifier', danger: true, apart: true }
+        ]
+      : [{ id: 'remove', label: 'Remove', danger: true }]
+  }
+  menu.value = { ...at, index, items }
+}
+const FLAG_WORDS: Record<ModFlag, string> = { fractured: 'fractured', crafted: 'crafted', desecrated: 'Desecrated' }
+function pickMenu(id: string): void {
+  const it = item.value
+  const index = menu.value?.index
+  menu.value = null
+  if (!it || index === undefined) return
+  if (id === 'save') saveItem()
+  else if (id === 'try') tryOnBuild()
+  else if (id === 'copy') void navigator.clipboard.writeText(itemText.value).then(() => say('Copied the item text.'))
+  else if (id === 'clear') byHand({ ...it, mods: [] }, 'Removed every modifier')
+  else if (index === 'enchant') byHand(removeEnchant(it), 'Removed the corruption')
+  else if (index === null) return
+  else if (id === 'remove') removeMod(index)
+  else if (id === 'details' || id === 'values') modDialog.value = { index, view: id }
+  else {
+    const flag = id as ModFlag
+    const after = toggleFlag(it, index, flag)
+    byHand(after, `${after.mods[index][flag] ? 'Marked' : 'No longer'} ${FLAG_WORDS[flag]}: ${label(it.mods[index])}`)
+  }
+}
+function changeValues(values: number[]): void {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it || !modDialog.value) return
+  const { index } = modDialog.value
+  const after = setValues(b, it, index, values)
+  if (after.mods[index].values.join() !== it.mods[index].values.join()) byHand(after, `Set to ${label(after.mods[index])}`)
+}
+function changeTier(mod: PoolMod): void {
+  modDialog.value = null
+  toggleMod(mod)
+}
+
 /* ------------------------------------------------- Well of Souls, Reforge */
 const revealing = computed(() => {
   const it = item.value
@@ -334,7 +451,7 @@ const limit = computed(() => (item.value ? LIMITS[item.value.rarity] : 0))
 const wanted = (id: string): boolean => !!bench.value && isHit(bench.value, targets.value, id)
 
 const spent = computed(() => {
-  const n = new Map<string, number>()
+  const n = new Map<string, number>(steps.value[0]?.spent ?? [])
   for (const s of steps.value.slice(1, at.value + 1)) {
     if (s.used) n.set(info(s.used).ninja, (n.get(info(s.used).ninja) ?? 0) + 1)
     for (const o of s.omens) n.set(OMENS[o].name, (n.get(OMENS[o].name) ?? 0) + 1)
@@ -346,15 +463,15 @@ const spent = computed(() => {
     if (p == null) unpriced += k
     else divine += p * k
   }
-  return { list: [...n.entries()], divine, unpriced }
+  const list = [...n.entries()]
+  return { list, divine, unpriced, rows: list.map(([name, count]) => ({ name, count, each: divineOf(name), icon: icon(name) })) }
 })
-
-const spentText = computed(() => {
-  const d = spent.value.divine
+function money(divine: number): string {
   const ex = exaltInDivine.value
-  if (d < 1 && ex) return `${(d / ex).toFixed(d / ex < 10 ? 1 : 0)} exalted`
-  return `${d.toFixed(2)} divine`
-})
+  if (divine >= 1 || !ex) return `${divine.toFixed(2)} divine`
+  const n = divine / ex
+  return `${n.toFixed(n < 1 ? 2 : n < 10 ? 1 : 0)} exalted`
+}
 
 /* ------------------------------------------------------------ the mouse */
 function onMove(e: PointerEvent): void {
@@ -401,6 +518,8 @@ function stopListening(): void {
 onActivated(listen)
 onDeactivated(() => {
   stopListening()
+  menu.value = null
+  modDialog.value = null
   held.value = null
 })
 onBeforeUnmount(() => {
@@ -409,15 +528,76 @@ onBeforeUnmount(() => {
 })
 
 /* ------------------------------------------------- save, try on the build */
-const craftTitle = ref('')
 const itemText = computed(() => (bench.value && item.value ? itemGameText(bench.value, item.value, craftTitle.value.trim() || 'Crafted Item') : ''))
-const savedNow = computed(() => !!itemText.value && savedCrafts.value.some((c) => c.text === itemText.value))
-function saveItem(): void {
-  if (!bench.value || !item.value || !itemText.value) return
-  const name = craftTitle.value.trim() || itemName(bench.value, item.value)
-  saveCraft(name, bench.value.base.name, itemText.value)
-  say(`Saved "${name}". Find it on the Build page under Try an item.`)
+const savedNow = computed(() => !!itemText.value && keptItems.value.some((c) => c.text === itemText.value))
+const keptItem = computed(() => keptItems.value.find((i) => i.id === keptId.value) ?? null)
+function draft(): ItemDraft | null {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it || !itemText.value) return null
+  return {
+    name: (it.rarity === 'rare' && craftTitle.value.trim()) || itemName(b, it),
+    base: b.base.name,
+    type: b.base.type,
+    subType: b.base.subType,
+    rarity: it.rarity,
+    text: itemText.value,
+    // A plain copy: the inventory outlives this page's reactive state.
+    craft: JSON.parse(JSON.stringify(it)) as CraftItem,
+    spent: spent.value.list
+  }
 }
+function saveItem(): void {
+  const d = draft()
+  if (!d || savedNow.value) return
+  keptId.value = keep(d).id
+  say(`Saved ${d.name} to the inventory.`)
+}
+function saveChanges(): void {
+  const d = draft()
+  if (!d || !keptItem.value) return
+  overwrite(keptItem.value.id, d)
+  say(`Saved the changes to ${d.name}.`)
+}
+function dragItem(e: PointerEvent): void {
+  if (held.value) return
+  const box = (e.currentTarget as HTMLElement).querySelector('.art')?.getBoundingClientRect()
+  beginDrag(e, () => {
+    const d = draft()
+    if (!d) return null
+    const { w, h } = itemSize(d.type, d.subType)
+    const inside = box && e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
+    const grab = inside ? { x: ((e.clientX - box.left) / box.width) * w, y: ((e.clientY - box.top) / box.height) * h } : { x: w / 2, y: h / 2 }
+    return { draft: d, id: null, grab }
+  })
+}
+
+/** Takes an item out of the inventory onto the bench (the inventory keeps its copy). */
+function carryOn(kept: InventoryItem): void {
+  const d = data.value
+  if (!d) return
+  const b = kept.craft && d.bases.find((x) => x.id === kept.craft!.baseId)
+  if (kept.craft && b) {
+    const known = makeBench(d, b).byId
+    if (kept.craft.mods.every((r) => !r.id || known.has(r.id))) {
+      start(b, kept.craft, `${kept.name} from the inventory`, [], kept)
+      return
+    }
+  }
+  // Saved before the last Path of Building update, or from an older POEasy: read its text instead.
+  const read = parseGameItem(kept.text, d)
+  if ('error' in read) loadError.value = read.error
+  else start(read.base, read.item, `${kept.name} from the inventory`, read.unmatched, kept)
+}
+watch(
+  [() => props.incoming?.seq, data],
+  () => {
+    if (!props.incoming || !data.value) return
+    carryOn(props.incoming.item)
+    emit('took')
+  },
+  { immediate: true }
+)
 function tryOnBuild(): void {
   if (itemText.value) emit('tryOnBuild', itemText.value)
 }
@@ -433,7 +613,12 @@ function tryOnBuild(): void {
           from poe2db.tw where it has them.
         </p>
       </div>
-      <button v-if="steps.length" class="btn" @click="newItemScreen">New item</button>
+      <div class="row">
+        <button class="btn" :aria-expanded="inventoryOpen" @click="inventoryOpen = !inventoryOpen">
+          Inventory<span v-if="keptItems.length" class="num muted">{{ keptItems.length }}</span>
+        </button>
+        <button v-if="steps.length" class="btn" @click="newItemScreen">New item</button>
+      </div>
     </header>
 
     <p v-if="loadError" class="error-text">{{ loadError }}</p>
@@ -449,7 +634,8 @@ function tryOnBuild(): void {
           tabindex="0"
           aria-label="The item: click to use the currency in hand"
           @click="clickItem"
-          @keydown.enter="clickItem"
+          @keydown.enter.self="clickItem"
+          @pointerdown="dragItem"
           @pointerenter="overItem = true"
           @pointerleave="overItem = false"
         >
@@ -461,6 +647,7 @@ function tryOnBuild(): void {
             :wanted="wanted"
             @pick-mod="pickMod"
             @reveal="reveal"
+            @menu="openMenu"
           />
         </div>
         <p class="slots">
@@ -468,6 +655,7 @@ function tryOnBuild(): void {
           <span :class="{ full: counts.suffixes >= limit && limit > 0 }">Suffixes {{ counts.suffixes }} / {{ limit }}</span>
         </p>
         <p v-if="message" class="message" role="status">{{ message }}</p>
+        <CraftSpending :rows="spent.rows" :total="spent.divine" :unpriced="spent.unpriced" :money="money" />
         <div v-if="leftOff.length" class="left-off">
           <p>POEasy did not recognise these lines, so they are not on the item:</p>
           <ul>
@@ -510,7 +698,8 @@ function tryOnBuild(): void {
             :disabled="item.rarity !== 'rare'"
             aria-label="Item name"
           />
-          <button class="btn" :disabled="savedNow" @click="saveItem">{{ savedNow ? 'Saved' : 'Save item' }}</button>
+          <button v-if="keptItem && !savedNow" class="btn" @click="saveChanges">Save changes</button>
+          <button class="btn" :disabled="savedNow" @click="saveItem">{{ savedNow ? 'In the inventory' : keptItem ? 'Save as new' : 'Save to inventory' }}</button>
           <button class="btn btn-primary" @click="tryOnBuild">Try on my build</button>
         </section>
 
@@ -537,14 +726,6 @@ function tryOnBuild(): void {
               </span>
             </li>
           </ol>
-          <p v-if="spent.list.length" class="spent">
-            Spent
-            <span v-for="[name, n] in spent.list" :key="name" class="spent-item">
-              <img v-if="icon(name)" :src="icon(name)!" alt="" />{{ n }}× {{ name }}
-            </span>
-            <span class="num total">about {{ spentText }}</span>
-            <span v-if="spent.unpriced" class="muted small">({{ spent.unpriced }} without a poe.ninja price)</span>
-          </p>
         </section>
       </div>
 
@@ -567,11 +748,24 @@ function tryOnBuild(): void {
               Goal<template v-if="targets.size"> ({{ targets.size }})</template>
             </button>
           </div>
-          <CraftPool v-if="tab === 'pool'" v-model:targets="targets" :bench="bench" :item="item" :focus="focus" :omens="omensFor(focus)" :weight-note="weightNote" />
+          <CraftPool v-if="tab === 'pool'" v-model:targets="targets" v-model:filter="tagFilter" :bench="bench" :item="item" :focus="focus" :omens="omensFor(focus)" :weight-note="weightNote" @toggle="toggleMod" />
           <CraftGoal v-else v-model="targets" :bench="bench" :item="item" :price="divineOf" :exalt-in-divine="exaltInDivine" @move="useMove" />
         </section>
       </div>
     </div>
+
+    <ContextMenu v-if="menu" :x="menu.x" :y="menu.y" :items="menu.items" label="Edit the item" @pick="pickMenu" @close="menu = null" />
+    <ModDialog
+      v-if="modDialog && bench && item?.mods[modDialog.index]"
+      :key="`${modDialog.index}-${modDialog.view}`"
+      :bench="bench"
+      :item="item"
+      :index="modDialog.index"
+      :view="modDialog.view"
+      @values="changeValues"
+      @tier="changeTier"
+      @close="modDialog = null"
+    />
 
     <!-- The currency in hand follows the mouse, as in the game. -->
     <Teleport to="body">
@@ -791,8 +985,7 @@ h3 {
 .history li.later {
   opacity: 0.45;
 }
-.history img,
-.spent img {
+.history img {
   width: 20px;
   height: 20px;
   flex: none;
@@ -800,25 +993,6 @@ h3 {
 .note {
   display: block;
   color: var(--bone-dim);
-}
-.spent {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-3);
-  margin: var(--space-2) 0 0;
-  font-size: var(--t-xs);
-  color: var(--bone-dim);
-}
-.spent-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--bone);
-}
-.total {
-  color: var(--divine);
-  font-weight: 600;
 }
 .small {
   font-size: var(--t-xs);

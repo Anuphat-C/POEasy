@@ -161,7 +161,8 @@ export function parseGameItem(text: string, data: CraftData): PastedItem | { err
         values: best.values,
         fractured: tags.includes('fractured') || undefined,
         desecrated: tags.includes('desecrated') || best.m.mod.pool === 'desecrated' || undefined,
-        essence: best.m.mod.pool === 'essence' || undefined
+        essence: best.m.mod.pool === 'essence' || undefined,
+        crafted: tags.includes('crafted') || undefined
       })
       i += best.n - 1
     }

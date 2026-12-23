@@ -1,6 +1,7 @@
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, BuildTree, LocalBuildList } from './build'
 import type { AppConfig } from './config'
 import type { CraftData, MeasuredWeights } from './craft'
+import type { Inventory } from './inventory'
 import type { CheckFilters, PriceCheckView } from './pricecheck'
 
 export interface Rect {
@@ -185,6 +186,12 @@ export interface PoeasyApi {
     state(): Promise<ArtDownloadState>
     onState(cb: (state: ArtDownloadState) => void): () => void
   }
+  /** The crafts the player keeps, saved on this computer until they delete them. */
+  inventory: {
+    /** What was saved last, unchecked, or null when nothing was. */
+    load(): Promise<unknown>
+    save(inventory: Inventory): Promise<void>
+  }
   build: {
     listLocal(): Promise<LocalBuildList>
     /** Each returns an error message, or null when the build opened. */
@@ -197,6 +204,10 @@ export interface PoeasyApi {
     remove(slot: string): Promise<EngineAnswer<BuildRemoveResult>>
     /** What equipping a pasted item (copied in game with Ctrl+C) would change. */
     tryItem(text: string): Promise<EngineAnswer<BuildCompareResult>>
+    /** Tries an item on in a slot (PoB slot name). An error message, or null when it worked. */
+    wear(slot: string, name: string, text: string): Promise<string | null>
+    /** Puts the player's own item back in a slot, or in every slot. */
+    unwear(slot?: string): Promise<string | null>
     /**
      * Item pictures (poeasy-art:// URLs) by item name; names with no picture are left out. With
      * `cachedOnly`, only pictures already saved (nothing is asked of the wiki).

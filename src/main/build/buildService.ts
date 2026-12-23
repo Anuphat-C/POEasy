@@ -13,6 +13,7 @@ import {
   type BuildSource,
   type BuildState,
   type BuildSummary,
+  type TriedItem,
   type LocalBuildList,
   diffSheets
 } from '@shared/build'
@@ -38,6 +39,14 @@ function normalizeSummary(raw: Record<string, unknown>, name: string): BuildSumm
     equipped: Array.isArray(raw.equipped) ? (raw.equipped as BuildSummary['equipped']) : [],
     pobVersion: (raw.pobVersion as string) ?? null
   }
+}
+
+/** The engine's answer after putting gear on or taking it off. */
+interface Dressed {
+  summary: Record<string, unknown>
+  details: Record<string, unknown>
+  /** Slots still holding a tried item. */
+  slots: string[]
 }
 
 const asArray = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : [])
@@ -68,6 +77,8 @@ function normalizeDetails(raw: Record<string, unknown>, loadedAt: number): Build
       : null,
     sheet: asArray(raw.sheet),
     warnings: asArray(raw.warnings),
+    gearRev: 0,
+    trial: null,
     lastChange: null
   }
 }
@@ -86,6 +97,7 @@ export class BuildService extends EventEmitter {
     summary: null,
     message: null,
     loadedAt: null,
+    gearRev: 0,
     pobVersion: null
   }
   private xml: string | null = null
@@ -95,6 +107,9 @@ export class BuildService extends EventEmitter {
   private run = 0
   private watched: { path: string; listener: StatsListener } | null = null
   private detailCache: BuildDetails | null = null
+  /** The build in the player's own gear, to compare with while something is being tried. */
+  private ownDetails: BuildDetails | null = null
+  private tried: TriedItem[] = []
   private treeCache: BuildTree | null = null
   private lastDetailSource: BuildSource | null = null
 
@@ -115,6 +130,10 @@ export class BuildService extends EventEmitter {
     return this.current
   }
 
+  private get trialPath(): string {
+    return join(this.dataDir, 'tried-gear.json')
+  }
+
   private get importedPath(): string {
     return join(this.dataDir, 'imported-build.xml')
   }
@@ -122,6 +141,7 @@ export class BuildService extends EventEmitter {
   /** Reopens the build chosen last time. */
   async restore(source: BuildSource | null): Promise<void> {
     if (!source) return
+    if (!this.current.source) this.tried = await this.readTried(source)
     try {
       const xml =
         source.kind === 'file' && source.path
@@ -186,11 +206,14 @@ export class BuildService extends EventEmitter {
     this.xml = null
     this.engineHasBuild = false
     this.detailCache = null
+    this.ownDetails = null
     this.treeCache = null
     this.lastDetailSource = null
+    this.tried = []
+    void this.saveTried(null)
     this.engine.dispose()
     this.remember(null)
-    this.set({ status: 'none', source: null, summary: null, message: null, loadedAt: null, pobVersion: this.current.pobVersion })
+    this.set({ status: 'none', source: null, summary: null, message: null, loadedAt: null, gearRev: 0, pobVersion: this.current.pobVersion })
   }
 
   async reload(): Promise<void> {
@@ -213,7 +236,59 @@ export class BuildService extends EventEmitter {
     return this.engineHasBuild
   }
 
-  /** What taking the item out of a slot would change. Null when no build is loaded. */
+  /** Tries an item on in a slot. Every number counts it until it is taken off again. */
+  async wear(slot: string, name: string, text: string): Promise<void> {
+    if (!(await this.ensureEngine())) throw new Error('Choose a build first.')
+    const answer = await this.engine.request<Dressed>('wear', { slot, item: text }, COMPARE_TIMEOUT_MS)
+    this.tried = [...this.tried.filter((t) => t.slot !== slot), { slot, name, text }]
+    await this.dressed(answer)
+  }
+
+  /** Puts the player's own item back in a slot, or in every slot. */
+  async unwear(slot?: string): Promise<void> {
+    if (!(await this.ensureEngine())) return
+    const answer = await this.engine.request<Dressed>('unwear', slot ? { slot } : {}, COMPARE_TIMEOUT_MS)
+    this.tried = slot ? this.tried.filter((t) => t.slot !== slot) : []
+    await this.dressed(answer)
+  }
+
+  private async dressed(answer: Dressed): Promise<void> {
+    this.takeDressed(answer)
+    await this.saveTried(this.current.source)
+    this.set({ ...this.current, summary: normalizeSummary(answer.summary, this.current.source?.name ?? ''), gearRev: this.current.gearRev + 1 })
+  }
+
+  /** Takes over the details of the build as dressed, with what that changes against the player's own gear. */
+  private takeDressed(answer: Dressed): void {
+    const slots = asArray<string>(answer.slots)
+    this.tried = this.tried.filter((t) => slots.includes(t.slot))
+    const own = this.ownDetails
+    const next = normalizeDetails(answer.details, own?.loadedAt ?? Date.now())
+    next.gearRev = this.current.gearRev + 1
+    next.lastChange = own?.lastChange ?? null
+    if (this.tried.length) next.trial = { items: this.tried, rows: own ? diffSheets(own.sheet, next.sheet) : [] }
+    this.detailCache = next
+  }
+
+  /** Gear tried on this build before POEasy was last closed. */
+  private async readTried(source: BuildSource): Promise<TriedItem[]> {
+    try {
+      const saved = JSON.parse(await readFile(this.trialPath, 'utf8')) as { source: BuildSource; items: TriedItem[] }
+      return sameBuild(saved.source, source) ? asArray<TriedItem>(saved.items) : []
+    } catch {
+      return []
+    }
+  }
+
+  private async saveTried(source: BuildSource | null): Promise<void> {
+    try {
+      await mkdir(this.dataDir, { recursive: true })
+      await writeFile(this.trialPath, JSON.stringify({ source, items: this.tried }), 'utf8')
+    } catch (err) {
+      console.error('[build] could not save the gear being tried:', err instanceof Error ? err.message : err)
+    }
+  }
+
   /** The passive tree with the build's passives marked; read once per loaded build. */
   async tree(): Promise<BuildTree | null> {
     const loadedAt = this.current.loadedAt
@@ -234,16 +309,20 @@ export class BuildService extends EventEmitter {
     return tree
   }
 
+  /** What taking the item out of a slot would change. Null when no build is loaded. */
   async remove(slot: string): Promise<BuildRemoveResult | null> {
     if (!(await this.ensureEngine())) return null
     const raw = await this.engine.request<BuildRemoveResult>('remove', { slot }, COMPARE_TIMEOUT_MS)
     return { slot: raw.slot, label: raw.label, item: raw.item, rows: asArray(raw.rows) }
   }
 
-  /** What equipping the item would change. Null when no build is loaded. */
-  async compare(itemText: string): Promise<BuildCompareResult | null> {
+  /**
+   * What equipping the item would change. Null when no build is loaded. Price checks compare with
+   * the player's own gear ('own'); the Build page with the gear it shows ('shown').
+   */
+  async compare(itemText: string, against: 'own' | 'shown' = 'own'): Promise<BuildCompareResult | null> {
     if (!(await this.ensureEngine())) return null
-    const raw = await this.engine.request<BuildCompareResult>('compare', { item: itemText }, COMPARE_TIMEOUT_MS)
+    const raw = await this.engine.request<BuildCompareResult>('compare', { item: itemText, gear: against === 'own' ? 'real' : 'trial' }, COMPARE_TIMEOUT_MS)
     return {
       item: raw.item,
       detail: raw.detail ? normalizeItemDetail(raw.detail) : null,
@@ -262,6 +341,7 @@ export class BuildService extends EventEmitter {
 
   private async open(source: BuildSource, xml: string): Promise<void> {
     const run = ++this.run
+    if (this.current.source && !sameBuild(this.current.source, source)) this.tried = []
     this.xml = xml
     this.engineHasBuild = false
     this.remember(source)
@@ -289,16 +369,19 @@ export class BuildService extends EventEmitter {
       const raw = await this.engine.request<Record<string, unknown>>('load', { xml, name: source.name }, LOAD_TIMEOUT_MS)
       if (run !== this.run) return
       this.engineHasBuild = true
-      const summary = normalizeSummary(raw, source.name)
+      let summary = normalizeSummary(raw, source.name)
       const loadedAt = Date.now()
       await this.readDetails(source, loadedAt)
+      const dressed = await this.dressAgain()
       if (run !== this.run) return
+      if (dressed) summary = normalizeSummary(dressed.summary, source.name)
       this.set({
         status: 'ready',
         source,
         summary,
         message: null,
         loadedAt,
+        gearRev: this.current.gearRev + 1,
         pobVersion: summary.pobVersion
       })
     } catch (err) {
@@ -308,9 +391,24 @@ export class BuildService extends EventEmitter {
     }
   }
 
+  /** Puts the gear being tried back on after the build was read again. */
+  private async dressAgain(): Promise<Dressed | null> {
+    let last: Dressed | null = null
+    for (const t of [...this.tried]) {
+      try {
+        last = await this.engine.request<Dressed>('wear', { slot: t.slot, item: t.text }, COMPARE_TIMEOUT_MS)
+      } catch {
+        // It no longer fits this build, e.g. after a change of weapon in Path of Building.
+        this.tried = this.tried.filter((x) => x !== t)
+      }
+    }
+    if (last) this.takeDressed(last)
+    return last
+  }
+
   /** Reads gear, skills and the stat list, and notes what moved since the build was last read. */
   private async readDetails(source: BuildSource, loadedAt: number): Promise<void> {
-    const previous = this.detailCache
+    const previous = this.ownDetails
     const wasSame = sameBuild(this.lastDetailSource, source)
     try {
       const raw = await this.engine.request<Record<string, unknown>>('details', {}, COMPARE_TIMEOUT_MS)
@@ -320,12 +418,15 @@ export class BuildService extends EventEmitter {
         // Nothing moved (e.g. the file was saved unchanged): keep the last real change on show.
         next.lastChange = rows.length ? { at: loadedAt, rows } : previous.lastChange
       }
+      next.gearRev = this.current.gearRev + 1
       this.detailCache = next
+      this.ownDetails = next
       this.lastDetailSource = source
     } catch (err) {
       // The summary still works without the details; the Build page shows less.
       console.error('[build] could not read build details:', err instanceof Error ? err.message : err)
       this.detailCache = null
+      this.ownDetails = null
       this.lastDetailSource = null
     }
   }

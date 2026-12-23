@@ -36,6 +36,10 @@ const api: PoeasyApi = {
     state: () => ipcRenderer.invoke('poeasy:art-state'),
     onState: (cb) => listen<ArtDownloadState>('poeasy:art-state', cb)
   },
+  inventory: {
+    load: () => ipcRenderer.invoke('poeasy:inventory-load'),
+    save: (inventory) => ipcRenderer.invoke('poeasy:inventory-save', inventory)
+  },
   build: {
     listLocal: () => ipcRenderer.invoke('poeasy:build-list'),
     useFile: (path) => ipcRenderer.invoke('poeasy:build-use-file', path),
@@ -45,6 +49,8 @@ const api: PoeasyApi = {
     details: () => ipcRenderer.invoke('poeasy:build-details'),
     remove: (slot) => ipcRenderer.invoke('poeasy:build-remove', slot),
     tryItem: (text) => ipcRenderer.invoke('poeasy:build-try-item', text),
+    wear: (slot, name, text) => ipcRenderer.invoke('poeasy:build-wear', slot, name, text),
+    unwear: (slot) => ipcRenderer.invoke('poeasy:build-unwear', slot),
     art: (names, cachedOnly) => ipcRenderer.invoke('poeasy:item-art', names, !!cachedOnly),
     tree: () => ipcRenderer.invoke('poeasy:build-tree'),
     pasteItem: () => ipcRenderer.invoke('poeasy:build-paste')

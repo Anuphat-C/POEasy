@@ -210,3 +210,10 @@ h2 {
 .error-text {
   color: var(--bad);
 }
+
+/* An item in hand: nothing under it reacts or gets selected. */
+.dragging-item,
+.dragging-item * {
+  cursor: grabbing !important;
+  user-select: none;
+}

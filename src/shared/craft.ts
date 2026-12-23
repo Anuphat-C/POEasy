@@ -77,6 +77,8 @@ export interface RolledMod extends Rolled {
   desecrated?: boolean
   /** Added by an essence. */
   essence?: boolean
+  /** Marked as a crafted modifier. */
+  crafted?: boolean
   /** Made by the Reforging Bench from a Forgemark or Bloodmark. */
   reforged?: boolean
   /** A bone was used and the mod waits to be revealed at the Well of Souls (id is empty). */
@@ -1214,7 +1216,7 @@ export function itemGameText(bench: Bench, item: CraftItem, title = 'Crafted Ite
   for (const r of item.mods) {
     const mod = isRealMod(r) ? modOf(bench, r) : undefined
     if (!mod) continue
-    const flag = r.fractured ? ' (fractured)' : r.desecrated ? ' (desecrated)' : ''
+    const flag = r.fractured ? ' (fractured)' : r.desecrated ? ' (desecrated)' : r.crafted ? ' (crafted)' : ''
     explicits.push(...modText(mod, r.values).map((l) => middleOfRanges(l) + flag))
   }
   if (explicits.length) sections.push(explicits)

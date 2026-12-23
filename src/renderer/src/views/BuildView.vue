@@ -11,6 +11,7 @@ import {
   type BuildSummary,
   type BuildTree,
   type LocalBuild,
+  type TriedItem,
   dpsStatFor,
   impactChips,
   invertRows
@@ -21,14 +22,19 @@ import ItemCard from '../components/ItemCard.vue'
 import PassiveTree from '../components/PassiveTree.vue'
 import SlotGlyph, { type SlotKind } from '../components/SlotGlyph.vue'
 import StatChanges from '../components/StatChanges.vue'
-import { removeCraft, savedCrafts } from '../savedCrafts'
+import GearChoices from '../components/GearChoices.vue'
+import { type InventoryItem, fitsSlot } from '@shared/inventory'
+import { inventoryOpen, items as keptItems } from '../inventory'
+import { type ItemDrop, drag } from '../itemDrag'
 
 const props = defineProps<{
   state: AppState
   /** An item sent from the Craft page to try on this build. */
   incoming?: { text: string; seq: number } | null
+  /** An item to wear in a slot, asked for from the inventory. */
+  wearing?: { item: InventoryItem; slot: string; seq: number } | null
 }>()
-const emit = defineEmits<{ took: [] }>()
+const emit = defineEmits<{ took: []; wore: [] }>()
 
 const b = computed(() => props.state.build)
 const summary = computed<BuildSummary | null>(() => b.value.summary)
@@ -145,7 +151,7 @@ async function loadDetails(): Promise<void> {
 }
 onMounted(() => void loadDetails())
 // Fetch again only when a new read of the build lands, not on every app update.
-watch(() => `${b.value.loadedAt}|${b.value.status}`, () => void loadDetails())
+watch(() => `${b.value.loadedAt}|${b.value.status}|${b.value.gearRev}`, () => void loadDetails())
 
 /* ------------------------------------------------------------ item art */
 /**
@@ -290,10 +296,58 @@ function pick(slot: string, label: string): void {
   selected.value = slot
   selectedLabel.value = label
 }
+/* ---------------------------------------------------------- trying gear on */
+const trial = computed(() => details.value?.trial ?? null)
+const triedIn = (slot: string): TriedItem | null => trial.value?.items.find((t) => t.slot === slot) ?? null
+const trialOpen = ref(false)
+const trialChips = computed(() => impactChips(trial.value?.rows ?? [], dpsStat.value))
+/** The gear being tried stops the main skill, e.g. a bow for a crossbow skill. */
+const noDamage = computed(() => (summary.value?.stats[dpsStat.value] ?? 0) < 1 && !!trial.value?.rows.some((r) => r.stat.endsWith('DPS') && r.before > 1))
+const dressing = ref(false)
+const dressError = ref('')
+async function dress(work: () => Promise<string | null>): Promise<void> {
+  if (dressing.value) return
+  dressing.value = true
+  dressError.value = ''
+  try {
+    dressError.value = (await work()) ?? ''
+  } finally {
+    dressing.value = false
+  }
+}
+function wear(slot: string, label: string, item: { name: string; text: string }): Promise<void> {
+  weaponSet.value = slot.endsWith(' Swap') ? 2 : slot.startsWith('Weapon') ? 1 : weaponSet.value
+  pick(slot, label)
+  return dress(() => window.poeasy.build.wear(slot, item.name, item.text))
+}
+const takeOff = (slot?: string): Promise<void> => dress(() => window.poeasy.build.unwear(slot))
+function onGearDrop(e: Event, cell: Cell): void {
+  const { draft } = (e as CustomEvent<ItemDrop>).detail
+  if (fitsSlot(draft.type, cell.slot)) void wear(cell.slot, cell.label, draft)
+  else dressError.value = `${draft.name} does not go in ${cell.label.toLowerCase()}.`
+}
+/** Slots light up for the item in hand. */
+const dropClass = (slot: string): Record<string, boolean> => ({
+  fits: !!drag.item && fitsSlot(drag.item.draft.type, slot),
+  over: !!drag.item && drag.over === `gear:${slot}` && fitsSlot(drag.item.draft.type, slot),
+  tried: !!triedIn(slot)
+})
+watch(
+  [() => props.wearing?.seq, summary, busy],
+  () => {
+    if (!props.wearing || !summary.value || busy.value) return
+    const { slot, item } = props.wearing
+    tab.value = 'gear'
+    void wear(slot, doll.value.find((c) => c.slot === slot)?.label ?? slot, item)
+    emit('wore')
+  },
+  { immediate: true }
+)
+
 // Start on the body armour, or the first thing worn.
 watch(details, (d) => {
   if (!d) return
-  if (selected.value && (gearBySlot.value.has(selected.value) || d.jewels.some((j) => j.slot === selected.value))) return
+  if (selected.value && (gearBySlot.value.has(selected.value) || /^(Ring|Weapon|Helmet|Amulet|Body|Gloves|Belt|Boots)/.test(selected.value) || d.jewels.some((j) => j.slot === selected.value))) return
   const first: BuildGearSlot | undefined = gearBySlot.value.get('Body Armour') ?? d.gear[0]
   if (first) pick(first.slot, first.slot === 'Body Armour' ? 'Body armour' : first.label)
   else selected.value = null
@@ -303,9 +357,9 @@ watch(details, (d) => {
 const removal = ref<{ key: string; result: BuildRemoveResult | null; error: string } | null>(null)
 const removing = ref(false)
 watch(
-  () => [selected.value, details.value?.loadedAt] as const,
+  () => [selected.value, details.value && `${details.value.loadedAt}.${details.value.gearRev}`] as const,
   async ([slot, at]) => {
-    if (!slot || !at) {
+    if (!slot || !at || !selectedItem.value) {
       removal.value = null
       return
     }
@@ -420,8 +474,8 @@ watch(
   { immediate: true }
 )
 watch(
-  () => savedCrafts.value.map((c) => c.base).join('|'),
-  () => void askArt(savedCrafts.value.map((c) => c.base)),
+  () => keptItems.value.map((c) => c.base).join('|'),
+  () => void askArt(keptItems.value.map((c) => c.base)),
   { immediate: true }
 )
 const tryActive = computed(() => tryResult.value?.slots[trySlot.value] ?? null)
@@ -505,25 +559,54 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
         <p v-if="!details && busy && tab !== 'try'" class="muted">Path of Building is still reading the build's gear and skills.</p>
 
         <!-- Gear -->
+        <section v-if="tab === 'gear' && trial" class="changed trial" aria-live="polite">
+          <div class="changed-head">
+            <h3>Trying {{ trial.items.map((t) => t.name).join(', ') }}, against your own gear</h3>
+            <div class="row">
+              <button v-if="trial.rows.length" class="btn btn-small" @click="trialOpen = !trialOpen">
+                {{ trialOpen ? 'Hide changes' : `Show all ${trial.rows.length} changes` }}
+              </button>
+              <button class="btn btn-small" :disabled="dressing" @click="takeOff()">Back to my gear</button>
+            </div>
+          </div>
+          <ul v-if="trialChips.length" class="chips">
+            <li v-for="c in trialChips" :key="c.key" :class="c.better ? 'up' : 'down'">
+              <span class="num">{{ c.text }}</span> {{ c.label }}
+            </li>
+          </ul>
+          <p v-else-if="!trial.rows.length" class="muted small">No change to the numbers Path of Building shows.</p>
+          <StatChanges v-if="trialOpen" :rows="trial.rows" />
+          <p v-if="noDamage" class="small">{{ summary?.mainSkill ?? 'The main skill' }} deals no damage with this gear. It may need another kind of weapon.</p>
+          <p class="muted small">Your build file stays as it is, and price checks in game still compare with your own gear.</p>
+        </section>
+        <p v-if="tab === 'gear' && dressError" class="error-text" role="alert">{{ dressError }}</p>
+
         <div v-if="tab === 'gear' && details" class="gear-view">
           <div class="figure">
-            <div v-if="hasSwap" class="sets" role="radiogroup" aria-label="Weapon set">
-              <button role="radio" :aria-checked="weaponSet === 1" :class="{ on: weaponSet === 1 }" @click="weaponSet = 1">Weapons I</button>
-              <button role="radio" :aria-checked="weaponSet === 2" :class="{ on: weaponSet === 2 }" @click="weaponSet = 2">Weapons II</button>
+            <div class="figure-head">
+              <div v-if="hasSwap" class="sets" role="radiogroup" aria-label="Weapon set">
+                <button role="radio" :aria-checked="weaponSet === 1" :class="{ on: weaponSet === 1 }" @click="weaponSet = 1">Weapons I</button>
+                <button role="radio" :aria-checked="weaponSet === 2" :class="{ on: weaponSet === 2 }" @click="weaponSet = 2">Weapons II</button>
+              </div>
+              <button class="btn btn-small inv" :aria-expanded="inventoryOpen" @click="inventoryOpen = !inventoryOpen">
+                Inventory<span v-if="keptItems.length" class="num muted">{{ keptItems.length }}</span>
+              </button>
             </div>
             <div class="doll">
               <button
                 v-for="c in doll"
                 :key="c.area"
                 class="tile"
-                :class="[`a-${c.area}`, rarity(gearBySlot.get(c.slot)?.item.rarity), { empty: !gearBySlot.get(c.slot), on: selected === c.slot }]"
+                :class="[`a-${c.area}`, rarity(gearBySlot.get(c.slot)?.item.rarity), { empty: !gearBySlot.get(c.slot), on: selected === c.slot }, dropClass(c.slot)]"
                 :style="{ gridArea: c.area }"
-                :disabled="!gearBySlot.get(c.slot)"
+                :data-drop="`gear:${c.slot}`"
+                @item-drop="onGearDrop($event, c)"
                 :title="gearBySlot.get(c.slot) ? `${c.label}: ${gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name}` : `${c.label}: empty`"
                 @click="pick(c.slot, c.label)"
               >
                 <img v-if="artFor(gearBySlot.get(c.slot)?.item)" :src="artFor(gearBySlot.get(c.slot)?.item)!" alt="" class="art" />
                 <SlotGlyph v-else :kind="c.kind" class="glyph" />
+                <span v-if="triedIn(c.slot)" class="tile-tried">Trying</span>
                 <span v-if="gearBySlot.get(c.slot)" class="tile-name">{{ gearBySlot.get(c.slot)!.item.title ?? gearBySlot.get(c.slot)!.item.name }}</span>
               </button>
             </div>
@@ -556,9 +639,19 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
             </div>
           </div>
 
-          <div v-if="selectedItem" class="inspect">
-            <ItemCard :item="selectedItem" :slot-label="selectedLabel" :image="artFor(selectedItem)" />
-            <section class="without">
+          <div v-if="selected" class="inspect">
+            <ItemCard v-if="selectedItem" :item="selectedItem" :slot-label="selectedLabel" :image="artFor(selectedItem)" />
+            <p v-else class="muted">Nothing is worn in {{ selectedLabel.toLowerCase() }}.</p>
+            <GearChoices
+              v-if="doll.some((c) => c.slot === selected)"
+              class="choices"
+              :slot="selected"
+              :tried="triedIn(selected)"
+              :busy="dressing"
+              @wear="wear(selected!, selectedLabel, $event)"
+              @back="takeOff(selected!)"
+            />
+            <section v-if="selectedItem" class="without">
               <h3>What this item gives your build</h3>
               <p class="muted small">
                 Your build with this {{ removalIsToggle ? 'in use' : 'item' }} compared with
@@ -665,10 +758,10 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
             placeholder="Item Class: Rings&#10;Rarity: Rare&#10;…"
             aria-label="Item text"
           />
-          <section v-if="savedCrafts.length" class="saved-crafts" aria-label="Saved from Craft">
-            <h3>Saved from Craft</h3>
+          <section v-if="keptItems.length" class="saved-crafts" aria-label="From the inventory">
+            <h3>From the inventory</h3>
             <ul>
-              <li v-for="c in savedCrafts" :key="c.id" :class="{ on: c.text === tryText }">
+              <li v-for="c in keptItems" :key="c.id" :class="{ on: c.text === tryText }">
                 <button class="saved-try" :title="`Try ${c.name} on this build`" @click="useSaved(c.text)">
                   <img v-if="art[c.base]" :src="art[c.base]" alt="" />
                   <span>
@@ -676,7 +769,6 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                     <span class="muted small">{{ c.base }}</span>
                   </span>
                 </button>
-                <button class="saved-remove" :aria-label="`Remove ${c.name}`" title="Remove" @click="removeCraft(c.id)">×</button>
               </li>
             </ul>
           </section>
@@ -1158,6 +1250,40 @@ h3 {
 .tile:hover:not(:disabled) {
   border-color: var(--rc);
 }
+/* Where the item in hand can go. */
+.tile.fits {
+  border-color: var(--ok);
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--ok) 30%, transparent);
+}
+.tile.over {
+  box-shadow: inset 0 0 0 2px var(--ok), inset 0 0 24px color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.tile.tried {
+  border-color: var(--brass-hi);
+}
+.tile-tried {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 5px;
+  background: var(--brass);
+  color: var(--brass-ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+.figure-head {
+  display: flex;
+  justify-content: space-between;
+}
+.figure-head .inv {
+  margin-left: auto;
+}
+.trial p {
+  margin: 0;
+}
+.changed-head {
+  flex-wrap: wrap;
+}
 .tile.on {
   outline: 2px solid var(--brass-hi);
   outline-offset: 1px;
@@ -1543,19 +1669,6 @@ h3 {
 .saved-try:hover,
 .saved-try:focus-visible {
   background: color-mix(in srgb, var(--brass) 10%, transparent);
-  outline: none;
-}
-.saved-remove {
-  padding: 0 var(--space-2);
-  border: 0;
-  border-left: 1px solid var(--stone-line);
-  background: none;
-  color: var(--bone-dim);
-  cursor: pointer;
-}
-.saved-remove:hover,
-.saved-remove:focus-visible {
-  color: var(--bone);
   outline: none;
 }
 .try {
