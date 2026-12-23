@@ -21,6 +21,10 @@ Phase 1A (price check) is in progress:
 - `Ctrl+D` over an item in game sends one Ctrl+C, reads the item text and opens the price check panel
 - "Open on trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
+- Compact panel: price, build change, filters and the cheapest listings fit without scrolling;
+  ticking a mod or changing a number searches again by itself a moment later (one search for quick
+  changes in a row, and never while the trade site asks to wait)
+- poe.ninja categories that fail to load keep their last prices and are tried again within minutes
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
 - Weapon and armour numbers to search by, worked out from the item: total, physical and elemental
   DPS, attack speed, crit, armour, evasion, energy shield, block, spirit; a corrupted / not corrupted

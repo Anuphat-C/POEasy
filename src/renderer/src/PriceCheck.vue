@@ -18,13 +18,18 @@ const offState = window.poeasy.onState((s) => (app.value = s))
 const offView = window.poeasy.priceCheck.onView((v) => {
   const newItem = v.item !== view.value?.item
   view.value = v
-  if (newItem || !filters.value) filters.value = v.filters ? structuredClone(v.filters) : null
+  if (newItem || !filters.value) {
+    filters.value = v.filters ? structuredClone(v.filters) : null
+    // The filters as opened count as searched: only a change made here searches again.
+    searchedWith.value = v.filters ? JSON.stringify(v.filters) : ''
+  }
   if (v.phase === 'searching' && v.filters) searchedWith.value = JSON.stringify(v.filters)
 })
 void window.poeasy.priceCheck.get().then((v) => {
   if (!view.value) {
     view.value = v
     filters.value = v.filters ? structuredClone(v.filters) : null
+    searchedWith.value = v.filters ? JSON.stringify(v.filters) : ''
   }
 })
 
@@ -72,9 +77,13 @@ function openOnTrade(): void {
 }
 
 function search(): void {
+  clearTimeout(autoTimer)
   if (!filters.value || searching.value) return
+  searchedWith.value = JSON.stringify(filters.value)
   void window.poeasy.priceCheck.search(JSON.parse(JSON.stringify(filters.value)))
 }
+
+
 
 const corruptOptions: { value: boolean | null; label: string }[] = [
   { value: null, label: 'Any' },
@@ -106,6 +115,9 @@ const currencyName: Record<string, string> = {
   mirror: 'mirror'
 }
 const cur = (c: string): string => currencyName[c] ?? c.replace(/-/g, ' ')
+/** The orb picture for divine, exalted and chaos prices. */
+const iconFor = (c: string): string | null =>
+  c === 'divine' || c === 'exalted' || c === 'chaos' ? (icons.value[c] ?? null) : null
 
 // Countdown for the trade site's search limit.
 const retry = ref<number | null>(null)
@@ -123,6 +135,22 @@ watch(
     }
   }
 )
+
+/**
+ * Ticking a mod or changing a number searches again by itself a moment later, so the listings
+ * follow the filters without pressing Search. Quick changes in a row make one search, a search
+ * already running is let finish first, and the trade site's own wait is respected.
+ */
+const AUTO_SEARCH_MS = 700
+let autoTimer: ReturnType<typeof setTimeout> | undefined
+const filtersJson = computed(() => (filters.value ? JSON.stringify(filters.value) : ''))
+watch([filtersJson, searching, () => retry.value], () => {
+  clearTimeout(autoTimer)
+  if (!filters.value || !changed.value || searching.value || retry.value) return
+  autoTimer = setTimeout(search, AUTO_SEARCH_MS)
+})
+onBeforeUnmount(() => clearTimeout(autoTimer))
+const autoNote = 'Listings update by themselves a moment after you change a filter.'
 
 // ----- build impact -----
 const compare = computed(() => view.value?.compare ?? null)
@@ -176,7 +204,7 @@ const kindLabel: Record<string, string> = {
         <h1 class="title">{{ view.title }}</h1>
         <p class="sub">
           <span v-if="view.title !== view.baseType">{{ view.baseType }}</span>
-          <span v-if="item.itemLevel" class="num">Item level {{ item.itemLevel }}</span>
+          <span v-if="item.itemLevel" class="num">ilvl {{ item.itemLevel }}</span>
           <span v-if="item.gemLevel" class="num">Level {{ item.gemLevel }}</span>
           <span v-if="item.corrupted" class="corrupted">Corrupted</span>
         </p>
@@ -190,16 +218,14 @@ const kindLabel: Record<string, string> = {
 
     <section class="verdict" aria-live="polite">
       <template v-if="view.ninja && !view.result">
-        <p class="label">Exchange price</p>
         <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="1" class="big" />
-        <p class="note">From poe.ninja, updated hourly. Search below for live listings.</p>
+        <p class="note">Exchange price from poe.ninja, updated hourly. Change a filter for live listings.</p>
       </template>
       <template v-else-if="view.phase === 'searching' && !view.result">
-        <p class="label">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : 'Searching the trade site…' }}</p>
         <div class="skeleton" />
+        <p class="note">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : 'Searching the trade site…' }}</p>
       </template>
       <template v-else-if="view.result">
-        <p class="label">{{ view.result.listings.length ? 'Typical price' : 'No listings found' }}</p>
         <PriceTag
           v-if="typical"
           :entry="typical"
@@ -210,29 +236,28 @@ const kindLabel: Record<string, string> = {
         />
         <p class="note">
           <template v-if="view.result.listings.length">
+            <template v-if="typical">Typical price, </template>
             <span class="num">{{ view.result.total.toLocaleString('en-US') }}</span> listed.
+            <template v-if="!typical"> No typical price until poe.ninja's exchange rates load.</template>
             <template v-if="view.result.ignoredCheap">
-              Skipped {{ view.result.ignoredCheap }} suspiciously cheap
-              {{ view.result.ignoredCheap === 1 ? 'listing' : 'listings' }}.
+              Skipped {{ view.result.ignoredCheap }} suspiciously cheap.
             </template>
-            <template v-if="view.result.total < 4">Few listings, so treat this as a rough guide.</template>
-            <template v-if="reusedAgo"> From your search {{ reusedAgo }}, to save trade site searches.</template>
+            <template v-if="view.result.total < 4"> Few listings: a rough guide.</template>
+            <template v-if="reusedAgo"> From your search {{ reusedAgo }}.</template>
           </template>
-          <template v-else>Untick a few mods or lower the minimums, then search again.</template>
+          <template v-else>No listings. Untick a few mods or lower the minimums.</template>
         </p>
       </template>
       <p v-if="view.error" class="error-text">
-        {{ retry ? `The trade site limits searches. Try again in ${retry} s.` : view.error }}
+        {{ retry ? `The trade site limits searches. Carrying on in ${retry} s.` : view.error }}
       </p>
     </section>
 
     <section v-if="compare" class="impact" aria-live="polite">
-      <template v-if="compare.status === 'no-build'">
-        <p class="note">Choose your build in POEasy (Build page) to see what this item would change.</p>
-      </template>
+      <p v-if="compare.status === 'no-build'" class="note">Choose your build on the Build page to see what this item changes.</p>
       <template v-else>
         <div class="impact-head">
-          <p class="label">{{ impactTitle }}</p>
+          <p class="label">{{ impactTitle }}<template v-if="replacingName">, replacing {{ replacingName }}</template></p>
           <div v-if="slots.length > 1" class="seg slots" role="tablist" aria-label="Slot">
             <button
               v-for="sl in slots"
@@ -246,14 +271,11 @@ const kindLabel: Record<string, string> = {
             </button>
           </div>
         </div>
-        <template v-if="compare.status === 'loading'">
-          <div class="skeleton thin" />
-        </template>
+        <div v-if="compare.status === 'loading'" class="skeleton thin" />
         <p v-else-if="compare.status === 'error'" class="error-text">{{ compare.error }}</p>
         <template v-else-if="compare.result">
           <p v-if="!slots.length" class="note">This item has no slot it can go in for this build.</p>
           <template v-else-if="activeSlot">
-            <p v-if="replacingName" class="note">Replacing {{ replacingName }}</p>
             <ul v-if="chips.length" class="chips">
               <li v-for="c in chips" :key="c.key" :class="c.better ? 'up' : 'down'">
                 <span class="chip-value num">{{ c.text }}</span>
@@ -270,49 +292,50 @@ const kindLabel: Record<string, string> = {
       </template>
     </section>
 
-    <section class="filters">
-      <div class="row-controls">
+    <section class="filters" aria-label="Search filters">
+      <div class="toolbar">
         <div class="seg" role="radiogroup" aria-label="Which listings">
           <button
             role="radio"
             :aria-checked="filters.status === 'securable'"
             :class="{ on: filters.status === 'securable' }"
+            title="Listings you can buy straight away"
             @click="filters.status = 'securable'"
           >
-            Instant buyout
+            Instant
           </button>
           <button
             role="radio"
             :aria-checked="filters.status === 'available'"
             :class="{ on: filters.status === 'available' }"
+            title="Also listings bought by whispering the seller"
             @click="filters.status = 'available'"
           >
-            Include in person
+            In person
           </button>
         </div>
-        <label v-if="item.rarity === 'Rare' && view.category" class="inline-check">
+        <select v-model="filters.corrupted" class="field pick" aria-label="Corrupted">
+          <option v-for="o in corruptOptions" :key="String(o.value)" :value="o.value">{{ o.label }}</option>
+        </select>
+        <label v-if="item.itemLevel" class="ilvl" title="Item level at least">
+          <span>ilvl</span>
+          <input
+            class="field num small"
+            inputmode="numeric"
+            aria-label="Item level at least"
+            :value="filters.itemLevelMin ?? ''"
+            placeholder="any"
+            @input="filters.itemLevelMin = numberOrNull(($event.target as HTMLInputElement).value)"
+          />
+        </label>
+        <label v-if="item.rarity === 'Rare' && view.category" class="inline-check" :title="`Only ${view.baseType}`">
           <input v-model="filters.useBaseType" type="checkbox" />
-          Only {{ view.baseType }}
+          Same base
         </label>
       </div>
 
-      <div class="row-controls">
-        <div class="seg" role="radiogroup" aria-label="Corrupted">
-          <button
-            v-for="o in corruptOptions"
-            :key="String(o.value)"
-            role="radio"
-            :aria-checked="filters.corrupted === o.value"
-            :class="{ on: filters.corrupted === o.value }"
-            @click="filters.corrupted = o.value"
-          >
-            {{ o.label }}
-          </button>
-        </div>
-      </div>
-
-      <ul v-if="filters.equipment?.length" class="mods equip" aria-label="Item numbers">
-        <li v-for="e in filters.equipment" :key="e.id" :class="{ off: !e.enabled }">
+      <ul v-if="filters.equipment?.length || searchable.length" class="mods">
+        <li v-for="e in filters.equipment ?? []" :key="e.id" class="equip" :class="{ off: !e.enabled }">
           <label class="mod-check">
             <input v-model="e.enabled" type="checkbox" />
             <span class="mod-text">
@@ -336,20 +359,6 @@ const kindLabel: Record<string, string> = {
             @input="e.max = numberOrNull(($event.target as HTMLInputElement).value); e.enabled = true"
           />
         </li>
-      </ul>
-
-      <label v-if="item.itemLevel" class="ilvl">
-        <span>Item level at least</span>
-        <input
-          class="field num small"
-          inputmode="numeric"
-          :value="filters.itemLevelMin ?? ''"
-          placeholder="any"
-          @input="filters.itemLevelMin = numberOrNull(($event.target as HTMLInputElement).value)"
-        />
-      </label>
-
-      <ul v-if="searchable.length" class="mods">
         <li v-for="s in searchable" :key="s.key" :class="{ off: !s.enabled }">
           <label class="mod-check">
             <input v-model="s.enabled" type="checkbox" />
@@ -382,35 +391,39 @@ const kindLabel: Record<string, string> = {
           <li v-for="s in unsearchable" :key="s.key">{{ s.text }}</li>
         </ul>
       </details>
-
-      <div class="actions">
-        <button class="btn btn-primary search" :disabled="searching || !!retry" @click="search">
-          {{ searching ? 'Searching…' : view.result && !changed ? 'Search again' : 'Search' }}
-        </button>
-        <button class="btn trade" title="Opens pathofexile.com/trade in your browser with these filters" @click="openOnTrade">
-          Open on trade site
-        </button>
-      </div>
     </section>
 
-    <section v-if="view.result?.listings.length" class="listings">
-      <h2>Cheapest listings</h2>
-      <ol>
-        <li
-          v-for="(l, i) in view.result.listings"
-          :key="l.id"
-          :class="{ ignored: i < view.result.ignoredCheap }"
-        >
-          <span class="amount num">{{ l.amount }}</span>
-          <span class="cur">{{ cur(l.currency) }}</span>
-          <span class="age">{{ timeAgo(Date.parse(l.indexed)) }}</span>
-          <span class="seller" :title="l.seller">{{ l.seller.replace(/#\d+$/, '') }}</span>
-        </li>
-      </ol>
+    <section v-if="view.result?.listings.length" class="listings" aria-label="Cheapest listings">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" class="price-col">Price</th>
+            <th scope="col">Listed</th>
+            <th scope="col">Seller</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(l, i) in view.result.listings" :key="l.id" :class="{ ignored: i < view.result.ignoredCheap }">
+            <td class="price-col">
+              <span class="amount num">{{ l.amount }}</span>
+              <img v-if="iconFor(l.currency)" class="cur-icon" :src="iconFor(l.currency)!" alt="" />
+              <span class="cur">{{ cur(l.currency) }}</span>
+            </td>
+            <td class="age">{{ timeAgo(Date.parse(l.indexed)) }}</td>
+            <td class="seller" :title="l.seller">{{ l.seller.replace(/#\d+$/, '') }}</td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
     <footer class="foot">
-      <span class="league">{{ view.league }}</span>
+      <button class="btn btn-primary search" :disabled="searching || !!retry" @click="search">
+        {{ searching ? 'Searching…' : changed ? 'Search now' : 'Search again' }}
+      </button>
+      <button class="btn trade" title="Opens pathofexile.com/trade in your browser with these filters" @click="openOnTrade">
+        Open on trade site
+      </button>
+      <span class="league" :title="autoNote">{{ view.league }}</span>
     </footer>
   </div>
 </template>
@@ -423,18 +436,21 @@ body {
 </style>
 
 <style scoped>
+/* Compact on purpose: the price, the build change, the filters and the first listings fit the
+   panel without scrolling; only the listings scroll when there are many mods. */
 .panel {
   display: flex;
   flex-direction: column;
   height: 100vh;
-  overflow-y: auto;
+  overflow: hidden;
   border: 1px solid var(--stone-line);
+  font-size: var(--t-xs);
 }
 .head {
   display: flex;
-  align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-4) var(--space-4) var(--space-3);
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--stone-line);
   border-top: 3px solid var(--rc);
 }
@@ -450,14 +466,17 @@ body {
   min-width: 0;
 }
 .title {
-  font-size: var(--t-lg);
+  overflow: hidden;
+  font-size: var(--t-md);
   color: var(--rc);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sub {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
-  margin: 2px 0 0;
+  gap: 0 var(--space-2);
+  margin: 0;
   color: var(--bone-dim);
 }
 .corrupted {
@@ -465,9 +484,10 @@ body {
 }
 .close {
   display: grid;
+  flex: none;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   border: 0;
   border-radius: var(--r-control);
   background: none;
@@ -478,38 +498,46 @@ body {
   background: var(--stone-2);
   color: var(--bone);
 }
+/* Price and its note side by side. */
 .verdict {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: start;
-  padding: var(--space-4);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--stone-line);
 }
 .verdict p {
   margin: 0;
 }
+.verdict .note {
+  flex: 1 1 160px;
+}
+.verdict .error-text {
+  flex-basis: 100%;
+}
 .label {
   color: var(--bone-dim);
 }
 .big {
-  height: 44px;
-  padding: 0 14px 0 12px;
+  height: 34px;
+  padding: 0 12px 0 10px;
   border-left-width: 4px;
 }
 .big :deep(.amount) {
-  font-size: 30px;
+  font-size: 22px;
 }
 .big :deep(.orb) {
-  width: 30px;
-  height: 30px;
+  width: 24px;
+  height: 24px;
 }
 .note {
-  font-size: var(--t-xs);
   color: var(--bone-dim);
+  line-height: 1.35;
 }
 .skeleton {
-  width: 140px;
-  height: 44px;
+  width: 110px;
+  height: 34px;
   background: linear-gradient(90deg, var(--stone-1), var(--stone-2), var(--stone-1));
   background-size: 200% 100%;
   animation: shimmer 1.1s linear infinite;
@@ -519,10 +547,15 @@ body {
     background-position: -200% 0;
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
 .impact {
   display: grid;
-  gap: var(--space-2);
-  padding: var(--space-3) var(--space-4);
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--stone-line);
   background: var(--stone-1);
 }
@@ -536,17 +569,16 @@ body {
   gap: var(--space-2);
 }
 .slots button {
-  height: 24px;
-  font-size: var(--t-xs);
+  height: 22px;
 }
 .skeleton.thin {
   width: 100%;
-  height: 26px;
+  height: 22px;
 }
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-1) var(--space-2);
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -554,8 +586,8 @@ body {
 .chips li {
   display: inline-flex;
   align-items: baseline;
-  gap: 5px;
-  padding: 2px 8px;
+  gap: 4px;
+  padding: 1px 6px;
   border-left: 3px solid var(--tone);
   background: var(--stone-0);
 }
@@ -570,29 +602,26 @@ body {
   color: var(--tone);
 }
 .chip-label {
-  font-size: var(--t-xs);
   color: var(--bone-dim);
-}
-.all-changes {
-  font-size: var(--t-xs);
 }
 .all-changes summary {
   color: var(--bone-dim);
   cursor: pointer;
 }
 .all-changes > :deep(.changes) {
-  margin-top: var(--space-2);
+  margin-top: var(--space-1);
 }
 .filters {
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-4);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--stone-line);
 }
-.row-controls {
+.toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
 .seg {
   display: inline-flex;
@@ -601,11 +630,12 @@ body {
   overflow: hidden;
 }
 .seg button {
-  height: 30px;
-  padding: 0 var(--space-3);
+  height: 24px;
+  padding: 0 var(--space-2);
   border: 0;
   background: none;
   color: var(--bone-dim);
+  font-size: var(--t-xs);
   cursor: pointer;
 }
 .seg button.on {
@@ -613,67 +643,70 @@ body {
   color: var(--bone);
   font-weight: 600;
 }
+.field.pick {
+  height: 26px;
+  padding: 0 var(--space-1);
+  font-size: var(--t-xs);
+}
 .inline-check,
 .mod-check {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  min-width: 0;
   cursor: pointer;
 }
 input[type='checkbox'] {
-  width: 15px;
-  height: 15px;
+  width: 14px;
+  height: 14px;
   accent-color: var(--brass);
   flex: none;
 }
 .ilvl {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-1);
   color: var(--bone-dim);
 }
 .field.small {
-  width: 64px;
-  height: 30px;
-  padding: 0 var(--space-2);
+  width: 52px;
+  height: 24px;
+  padding: 0 var(--space-1);
+  font-size: var(--t-xs);
   text-align: right;
 }
 .mods {
   display: grid;
-  gap: 2px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .mods li {
   display: grid;
-  grid-template-columns: 1fr 64px 64px;
+  grid-template-columns: 1fr 52px 52px;
   align-items: center;
-  gap: var(--space-2);
-  padding: 4px 0;
-  border-bottom: 1px solid rgb(51 68 75 / 0.5);
+  gap: var(--space-1);
+  padding: 2px 0;
+  border-bottom: 1px solid rgb(51 68 75 / 0.45);
 }
-.equip {
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--stone-line);
+.mods li.equip + li:not(.equip) {
+  border-top: 1px solid var(--stone-line);
 }
 .stat-value {
-  margin-left: 4px;
+  margin-left: 2px;
   color: var(--bone);
 }
 .mods li.off .mod-text {
   color: var(--bone-dim);
 }
 .mod-text {
-  line-height: 1.3;
+  line-height: 1.25;
 }
 .kind {
   margin-left: 4px;
-  font-size: var(--t-xs);
   color: var(--brass);
 }
 .unsearchable {
-  font-size: var(--t-xs);
   color: var(--bone-dim);
 }
 .unsearchable summary {
@@ -683,67 +716,86 @@ input[type='checkbox'] {
   margin: var(--space-1) 0 0;
   padding-left: var(--space-4);
 }
-.actions {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: var(--space-2);
-}
-.search,
-.trade {
-  justify-content: center;
-}
+/* The listings take the room that is left and scroll inside it. */
 .listings {
-  padding: 0 var(--space-4) var(--space-4);
+  flex: 1 1 auto;
+  min-height: 120px;
+  overflow-y: auto;
+  padding: 0 var(--space-3);
 }
-.listings h2 {
-  margin-bottom: var(--space-2);
-  font-size: var(--t-md);
+.listings table {
+  width: 100%;
+  border-collapse: collapse;
 }
-.listings ol {
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.listings th {
+  position: sticky;
+  top: 0;
+  padding: var(--space-1) 0;
+  background: var(--stone-0);
+  color: var(--bone-dim);
+  font-weight: 600;
+  text-align: left;
 }
-.listings li {
-  display: grid;
-  grid-template-columns: 56px 92px 72px 1fr;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding: 3px 0;
+.listings td {
+  padding: 2px 0;
   border-bottom: 1px solid rgb(51 68 75 / 0.4);
+  white-space: nowrap;
 }
-.listings li.ignored {
+.listings tr.ignored td {
   opacity: 0.45;
   text-decoration: line-through;
 }
+.price-col {
+  width: 132px;
+}
+td.price-col {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 .amount {
-  text-align: right;
+  min-width: 34px;
   font-weight: 700;
-  font-size: var(--t-md);
+  font-size: var(--t-sm);
+  text-align: right;
+}
+.cur-icon {
+  width: 16px;
+  height: 16px;
 }
 .cur {
   color: var(--bone);
 }
 .age,
 .seller {
-  font-size: var(--t-xs);
   color: var(--bone-dim);
 }
 .seller {
+  max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: var(--space-2);
   margin-top: auto;
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-2) var(--space-3);
   border-top: 1px solid var(--stone-line);
+  background: var(--stone-1);
+}
+.search,
+.trade {
+  justify-content: center;
+}
+.search {
+  flex: 1;
 }
 .league {
-  font-size: var(--t-xs);
+  overflow: hidden;
+  max-width: 110px;
   color: var(--bone-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

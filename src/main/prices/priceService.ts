@@ -58,7 +58,9 @@ export class PriceService extends EventEmitter {
       this.apply(cached.entries, cached.fetchedAt, cached.exaltedPerDivine)
       this.patch({ status: 'ready' })
     }
-    const age = cached ? Date.now() - cached.fetchedAt : Infinity
+    // A saved list without Currency has no exchange rates (an older version saved partial lists).
+    const complete = !!cached?.entries.some((e) => e.category === 'Currency')
+    const age = cached && complete ? Date.now() - cached.fetchedAt : Infinity
     if (age >= REFRESH_MS) void this.refresh()
     else this.schedule(REFRESH_MS - age)
   }
@@ -123,7 +125,7 @@ export class PriceService extends EventEmitter {
 
     const results: PriceEntry[] = []
     let rate: number | null = null
-    let failed = 0
+    const failedCats = new Set<string>()
     let lastError = ''
     const queue: string[] = [...EXCHANGE_CATEGORIES]
     const worker = async (): Promise<void> => {
@@ -133,7 +135,7 @@ export class PriceService extends EventEmitter {
           results.push(...parsed.entries)
           if (cat === 'Currency' && parsed.exaltedPerDivine) rate = parsed.exaltedPerDivine
         } catch (err) {
-          failed++
+          failedCats.add(cat)
           lastError = err instanceof Error ? err.message : String(err)
         }
       }
@@ -152,15 +154,22 @@ export class PriceService extends EventEmitter {
       return
     }
 
-    this.failures = 0
+    // A category that failed this time keeps its last prices (Currency carries the exchange rates
+    // every other price needs), and the whole list is tried again soon instead of in an hour.
+    const failed = failedCats.size
+    const entries = failed ? [...results, ...this.entries.filter((e) => failedCats.has(e.category))] : results
+    if (failedCats.has('Currency')) rate ??= this.summary.exaltedPerDivine
+    if (failed) this.failures++
+    else this.failures = 0
     const fetchedAt = Date.now()
-    this.apply(results, fetchedAt, rate)
+    this.apply(entries, fetchedAt, rate)
     this.patch({
       status: 'ready',
-      error: failed ? `${failed} of ${EXCHANGE_CATEGORIES.length} categories failed to load.` : null
+      error: failed ? `${failed} of ${EXCHANGE_CATEGORIES.length} categories failed to load; trying again shortly.` : null
     })
-    this.schedule(REFRESH_MS)
-    await this.writeCache({ league, fetchedAt, exaltedPerDivine: rate, entries: results })
+    this.schedule(failed ? RETRY_MS[Math.min(this.failures - 1, RETRY_MS.length - 1)] : REFRESH_MS)
+    // An incomplete list is not saved, so a restart does not keep the gap for an hour.
+    if (!failed) await this.writeCache({ league, fetchedAt, exaltedPerDivine: rate, entries })
   }
 
   private apply(entries: PriceEntry[], fetchedAt: number | null, rate: number | null): void {
