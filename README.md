@@ -12,6 +12,7 @@ Phase 0 (foundation) is done:
 - Hotkeys that are active only while the game is the active window
 - `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard
 - Tray icon, settings (league, small-price currency, hotkeys, start in tray, updates)
+- `%APPDATA%\POEasy\poeasy.log` notes each start and why POEasy stopped (never sent anywhere)
 - Layout adapts from a 520 px wide window to wide screens
 - Automatic updates from GitHub Releases
 - Exchange prices for 14 poe.ninja categories, cached on disk and refreshed hourly

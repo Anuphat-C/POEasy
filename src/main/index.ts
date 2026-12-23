@@ -25,6 +25,7 @@ import { PriceService } from './prices/priceService'
 import { gridPictures } from './scan/gridItems'
 import { type Catalog, buildCatalog } from './scan/matcher'
 import { OcrClient } from './scan/ocrClient'
+import { RunLog } from './runLog'
 import { type PanelLabels, PanelScanner } from './scan/panelScanner'
 import { Updater } from './updater'
 import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay, placePriceCheck } from './windows'
@@ -58,6 +59,11 @@ function resourcePath(file: string): string {
 function start(): void {
   app.setAppUserModelId('app.poeasy.desktop')
   const dataDir = app.getPath('userData')
+  const runLog = new RunLog(join(dataDir, 'poeasy.log'))
+  runLog.write(`start ${app.getVersion()}`)
+  process.on('uncaughtExceptionMonitor', (err) => runLog.write(`error: ${err.stack ?? err}`))
+  app.on('child-process-gone', (_e, d) => runLog.write(`${d.type} process gone: ${d.reason} (${d.exitCode})`))
+  app.on('render-process-gone', (_e, _wc, d) => runLog.write(`window process gone: ${d.reason} (${d.exitCode})`))
 
   const config = new ConfigStore(dataDir)
   const prices = new PriceService(join(dataDir, 'price-cache'))
@@ -140,6 +146,7 @@ function start(): void {
   let quitting = false
   const updater = new Updater(() => {
     quitting = true
+    runLog.because('installing an update')
   })
 
   const chat = new ChatCommands()
@@ -365,7 +372,13 @@ function start(): void {
           ? [{ label: `Restart to update to ${u.version}`, click: () => updater.install() }]
           : []),
         { type: 'separator' },
-        { label: 'Quit POEasy', click: () => app.quit() }
+        {
+          label: 'Quit POEasy',
+          click: () => {
+            runLog.because('Quit in the tray menu')
+            app.quit()
+          }
+        }
       ])
     )
   }
@@ -546,6 +559,7 @@ function start(): void {
   if (mainWanted) showMainWindow()
   app.on('before-quit', () => {
     quitting = true
+    runLog.stop()
     hotkeys.dispose()
     game.stop()
     prices.dispose()
