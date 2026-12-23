@@ -533,12 +533,11 @@ end
 -- The passive tree as data for drawing: every node of the main tree and the build's own
 -- ascendancy, with its position, kind, stats and whether the build has it, plus the links.
 -- Links on an orbit carry the orbit radius and its side, so they can be drawn as arcs.
--- The passive's picture name from PoB's icon path: "KeystoneBloodMagic", "ExplosiveGrenade" or, for
--- pictures in a folder (ascendancies), "DeadEye/DeadeyeTailwind". Only for the bigger passives.
+-- The passive's art path under Art/2DArt/SkillIcons in the current game files, e.g.
+-- "passives/KeystoneBloodMagic" or "passives/DeadEye/DeadeyeTailwind". Only for the bigger passives.
 local function treeIcon(node)
 	if node.type ~= "Notable" and node.type ~= "Keystone" and not node.ascendancyName then return nil end
-	local path = type(node.icon) == "string" and node.icon:match("SkillIcons/(.+)%.dds$")
-	return path and path:gsub("^passives/", "") or nil
+	return type(node.icon) == "string" and node.icon:match("SkillIcons/(.+)%.dds$") or nil
 end
 local TREE_KIND = { Normal = "n", Notable = "N", Keystone = "K", Socket = "J", ClassStart = "C", AscendClassStart = "A", Mastery = "M" }
 local function passiveTree()
@@ -745,6 +744,21 @@ end
 function handlers.tree()
 	if not loaded then error("no build loaded", 0) end
 	return passiveTree()
+end
+
+-- Every bigger passive's picture in the current tree, for saving the pictures up front.
+function handlers.treeicons()
+	local tree = main:LoadTree(latestTreeVersion)
+	local seen, icons = { }, { }
+	for _, node in pairs(tree and tree.nodes or { }) do
+		local icon = treeIcon(node)
+		if icon and not seen[icon] then
+			seen[icon] = true
+			icons[#icons + 1] = icon
+		end
+	end
+	table.sort(icons)
+	return { treeVersion = latestTreeVersion, icons = icons }
 end
 
 function handlers.details()

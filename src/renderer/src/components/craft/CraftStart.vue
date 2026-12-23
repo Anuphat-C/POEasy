@@ -16,20 +16,48 @@ const bases = computed(() => pickableBases(props.data))
 const classes = computed(() => [...new Set(bases.value.map((b) => b.type))].sort())
 const itemClass = ref('Ring')
 const query = ref('')
+
+/**
+ * Armour bases by attribute, the way players think of them: armour is Strength, evasion Dexterity,
+ * energy shield Intelligence. Listed round the wheel, hybrids between their two attributes.
+ */
+const ATTRIBUTE_GROUPS: { id: string; label: string; defences: string }[] = [
+  { id: 'Armour', label: 'Str', defences: 'Armour' },
+  { id: 'Armour/Evasion', label: 'Str/Dex', defences: 'Armour and Evasion' },
+  { id: 'Evasion', label: 'Dex', defences: 'Evasion' },
+  { id: 'Evasion/Energy Shield', label: 'Dex/Int', defences: 'Evasion and Energy Shield' },
+  { id: 'Energy Shield', label: 'Int', defences: 'Energy Shield' },
+  { id: 'Armour/Energy Shield', label: 'Str/Int', defences: 'Armour and Energy Shield' },
+  { id: 'Armour/Evasion/Energy Shield', label: 'Str/Dex/Int', defences: 'Armour, Evasion and Energy Shield' }
+]
+const attribute = ref<string | null>(null)
+const attributeGroups = computed(() => {
+  const counts = new Map<string, number>()
+  const seen = new Set<string>()
+  for (const b of bases.value) {
+    if (b.type !== itemClass.value || !b.subType || seen.has(b.name)) continue
+    seen.add(b.name)
+    counts.set(b.subType, (counts.get(b.subType) ?? 0) + 1)
+  }
+  const groups = ATTRIBUTE_GROUPS.filter((g) => counts.has(g.id)).map((g) => ({ ...g, count: counts.get(g.id)! }))
+  return groups.length > 1 ? groups : []
+})
 const classBases = computed(() => {
   const q = query.value.trim().toLowerCase()
+  const group = attributeGroups.value.length ? attribute.value : null
   // Path of Building lists some bases more than once (variants); one tile per name is enough.
   const seen = new Set<string>()
   return bases.value
-    .filter((b) => b.type === itemClass.value && (!q || b.name.toLowerCase().includes(q)))
+    .filter((b) => b.type === itemClass.value && (!group || b.subType === group) && (!q || b.name.toLowerCase().includes(q)))
     .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name))
     .filter((b) => !seen.has(b.name) && !!seen.add(b.name))
 })
 const baseId = ref<string | null>(null)
 const chosen = computed(() => bases.value.find((b) => b.id === baseId.value) ?? null)
 const itemLevel = ref(82)
+watch(itemClass, () => (attribute.value = null))
 watch(
-  [itemClass, bases],
+  [itemClass, bases, attribute],
   () => {
     query.value = ''
     if (!classBases.value.some((b) => b.id === baseId.value)) baseId.value = classBases.value[0]?.id ?? null
@@ -64,6 +92,10 @@ const offPicture = window.poeasy.art.onPicture((key, url) => {
   if (hits.length) art.value = { ...art.value, ...Object.fromEntries(hits.map((b) => [b.name, url])) }
 })
 onBeforeUnmount(offPicture)
+
+/** Runeforged bases get a corner tag, so the base name itself fits its tile. */
+const RUNEFORGED = 'Runeforged '
+const runeforged = (name: string): boolean => name.startsWith(RUNEFORGED)
 
 function startBase(): void {
   const base = chosen.value
@@ -123,6 +155,21 @@ async function pasteFromGame(): Promise<void> {
             {{ c }}
           </button>
         </div>
+        <div v-if="attributeGroups.length" class="attr-chips" role="group" :aria-label="`${itemClass} by attribute`">
+          <button :class="{ on: !attribute }" :aria-pressed="!attribute" @click="attribute = null">All</button>
+          <button
+            v-for="g in attributeGroups"
+            :key="g.id"
+            :class="['attr', g.label.toLowerCase().replace(/\//g, '-'), { on: attribute === g.id }]"
+            :aria-pressed="attribute === g.id"
+            :title="`${g.defences} bases`"
+            @click="attribute = attribute === g.id ? null : g.id"
+          >
+            <span class="attr-name">{{ g.label }}</span>
+            <span class="attr-def">{{ g.defences.replace(' and ', ' + ').replace(', ', ' + ') }}</span>
+            <span class="attr-count num">{{ g.count }}</span>
+          </button>
+        </div>
         <input v-model="query" class="field" type="search" :placeholder="`Filter ${itemClass.toLowerCase()} bases`" aria-label="Filter bases" />
         <div class="grid" role="listbox" :aria-label="`${itemClass} bases`">
           <button
@@ -134,10 +181,12 @@ async function pasteFromGame(): Promise<void> {
             :aria-selected="b.id === baseId"
             @click="baseId = b.id"
             @dblclick="startBase"
+            :title="b.name"
           >
             <img v-if="art[b.name]" :src="art[b.name]" alt="" class="pop" />
             <span v-else class="ph" aria-hidden="true" />
-            <span class="tile-name">{{ b.name }}</span>
+            <span v-if="runeforged(b.name)" class="tile-tag">Runeforged</span>
+            <span class="tile-name">{{ runeforged(b.name) ? b.name.slice(RUNEFORGED.length) : b.name }}</span>
             <span class="tile-level num">Level {{ b.level }}</span>
           </button>
           <p v-if="!classBases.length" class="muted small">No base matches.</p>
@@ -264,21 +313,77 @@ h2 {
   color: var(--bone);
   font-weight: 600;
 }
+/* Attribute groups: each chip carries its attribute's colour as a left edge, as on gear. */
+.attr-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+.attr-chips button {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 4px var(--space-2);
+  border: 1px solid var(--stone-line);
+  border-left-width: 3px;
+  background: var(--stone-0);
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+.attr-chips button:hover,
+.attr-chips button:focus-visible {
+  color: var(--bone);
+  border-color: var(--brass);
+  outline: none;
+}
+.attr-chips button.on {
+  border-color: var(--brass);
+  background: color-mix(in srgb, var(--brass) 16%, var(--stone-0));
+  color: var(--bone);
+}
+.attr-chips .str { border-left-color: #c8553d; }
+.attr-chips .dex { border-left-color: #5fae5a; }
+.attr-chips .int { border-left-color: #5b8fd6; }
+.attr-chips .str-dex { border-left-color: #b88a3c; }
+.attr-chips .dex-int { border-left-color: #4fa3a0; }
+.attr-chips .str-int { border-left-color: #9a62b8; }
+.attr-chips .str-dex-int { border-left-color: var(--bone-dim); }
+.attr-name {
+  font-weight: 600;
+}
+.attr-def {
+  color: var(--bone-dim);
+  font-size: 10px;
+}
+.attr-count {
+  color: var(--bone-dim);
+  font-size: 10px;
+}
+@media (max-width: 900px) {
+  .attr-def {
+    display: none;
+  }
+}
+/* Every tile the same size: a fixed picture box and room for two lines of name. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  grid-auto-rows: max-content;
-  align-items: start;
+  grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+  grid-auto-rows: 1fr;
+  align-items: stretch;
   gap: var(--space-2);
   max-height: 420px;
   overflow-y: auto;
   padding: 2px;
 }
 .tile {
+  position: relative;
+  font-size: var(--t-xs);
   display: grid;
+  grid-template-rows: 76px calc(2 * 1.2em) auto;
   justify-items: center;
   align-content: start;
-  gap: 2px;
+  gap: 4px;
   padding: var(--space-2);
   border: 1px solid #2a2c30;
   background: radial-gradient(circle at 50% 30%, #23252a, #121316);
@@ -296,9 +401,26 @@ h2 {
   background: #1b1d21;
 }
 .tile-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  align-self: center;
+  max-width: 100%;
   font-size: var(--t-xs);
   line-height: 1.2;
   text-align: center;
+}
+.tile-tag {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 0 4px;
+  border: 1px solid color-mix(in srgb, var(--brass) 60%, transparent);
+  background: rgba(10, 10, 12, 0.75);
+  color: var(--brass-hi);
+  font-size: 9px;
+  line-height: 14px;
 }
 .tile-level {
   color: var(--bone-dim);

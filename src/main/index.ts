@@ -1,14 +1,15 @@
-import { writeFile } from 'node:fs/promises'
+import { rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell } from 'electron'
 import { dpsStatFor } from '@shared/build'
 import type { AppConfig } from '@shared/config'
 import { type CraftData, pickableBases } from '@shared/craft'
+import { passiveArtKey } from '@shared/itemArtNames'
 import { Poe2dbWeights } from './craft/poe2db'
 import type { CheckFilters } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
-import { ART_SCHEME, ItemArt, type Shrink } from './build/itemArt'
+import { ART_SCHEME, ItemArt } from './build/itemArt'
 import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
@@ -30,17 +31,8 @@ const OVERLAY_CHECK_MS = 6000
 // Saved item pictures are shown straight from disk (poeasy-art://img/<file>), not sent as text.
 protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
 
-/** Item pictures are kept at most this many pixels on their long side (cards show them smaller). */
-const ART_MAX_PX = 160
-const shrinkArt: Shrink = (png) => {
-  const img = nativeImage.createFromBuffer(png)
-  if (img.isEmpty()) return null
-  const { width, height } = img.getSize()
-  const scale = ART_MAX_PX / Math.max(width, height)
-  if (scale >= 1) return null
-  return img.resize({ width: Math.round(width * scale), height: Math.round(height * scale), quality: 'good' }).toPNG()
-}
-
+/** Saving every picture starts this long after launch, once the app has settled. */
+const ART_START_MS = 20_000
 /** Classes players craft most come first in the background picture download. */
 const ART_FIRST = ['Ring', 'Amulet', 'Belt', 'Quiver', 'Focus', 'Gloves', 'Boots', 'Helmet']
 
@@ -68,11 +60,15 @@ function start(): void {
   const prices = new PriceService(join(dataDir, 'price-cache'))
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
-  const itemArt = new ItemArt(join(dataDir, 'item-art'), userAgent, fetch, shrinkArt)
+  const itemArt = new ItemArt(join(dataDir, 'game-art'), userAgent)
+  // Pictures saved by earlier versions came from the wiki; the current game files replace them.
+  void rm(join(dataDir, 'item-art'), { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
+    console.warn('[item-art] could not remove the old pictures:', err instanceof Error ? err.message : err)
+  )
   protocol.handle(ART_SCHEME, async (req) => {
     const bytes = await itemArt.file(new URL(req.url).pathname.slice(1))
     return bytes
-      ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/png', 'cache-control': 'max-age=604800' } })
+      ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/webp', 'cache-control': 'max-age=604800' } })
       : new Response(null, { status: 404 })
   })
   const pob = new PobClient()
@@ -435,15 +431,28 @@ function start(): void {
       cachedOnly: cachedOnly === true
     })
   )
-  // Every craftable base's picture, saved once in the background; the Craft page and Settings start it.
-  ipcMain.handle('poeasy:art-download', async () => {
+  /**
+   * Every picture the app shows, saved once on this computer in the background: craftable bases
+   * (most crafted classes first), skill gems, uniques, then the passive tree's notables, keystones
+   * and ascendancy passives. Started shortly after launch; later launches only fetch what a new
+   * patch added. Settings and the Craft page can start it too.
+   */
+  async function saveAllArt(): Promise<void> {
     const data = await loadCraftData().catch(() => null)
-    if (!data) return
     const rank = (type: string): number => (ART_FIRST.includes(type) ? ART_FIRST.indexOf(type) : ART_FIRST.length)
-    const names = pickableBases(data)
-      .sort((a, b) => rank(a.type) - rank(b.type) || b.level - a.level)
-      .map((b) => b.name)
-    void itemArt.download(names)
+    const bases = data
+      ? pickableBases(data)
+          .sort((a, b) => rank(a.type) - rank(b.type) || b.level - a.level)
+          .map((b) => b.name)
+      : []
+    const { gems, uniques } = await itemArt.groups()
+    const tree = await pob.request<{ icons?: string[] }>('treeicons', {}, 60_000).catch(() => null)
+    const passives = (Array.isArray(tree?.icons) ? tree.icons : []).map(passiveArtKey)
+    await itemArt.download([...bases, ...gems, ...uniques, ...passives])
+  }
+  setTimeout(() => void saveAllArt().catch(() => undefined), ART_START_MS)
+  ipcMain.handle('poeasy:art-download', () => {
+    void saveAllArt().catch(() => undefined)
   })
   ipcMain.handle('poeasy:art-state', () => itemArt.state)
   ipcMain.handle('poeasy:art-want', (_e, names: unknown) => {

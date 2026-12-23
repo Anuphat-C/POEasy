@@ -58,10 +58,9 @@ Phase 2 (build compare) is in progress:
 - Passive tree tab: PoB's own tree data drawn with the build's passives lit (weapon set I / II in
   their own colours), jewels in their sockets, search, zoom and pan, and lists of keystones,
   ascendancy passives, jewel sockets and notables
-- Pictures come from the community wiki (poe2wiki.net): gear and jewels, skill and support gems, and
-  the build's notables, keystones and ascendancy passives (on the tree and in its lists). All are
-  asked for as soon as the build loads, pop in one by one, and are kept in the app's data folder, so
-  they show at once (and offline) after that. Items the wiki has no picture for show a drawn icon
+- Pictures of gear and jewels, skill and support gems, and the build's notables, keystones and
+  ascendancy passives (on the tree and in its lists). Anything not saved yet is asked for as soon as
+  the build loads and pops in one by one. Items with no picture show a drawn icon
 - No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
   the player pastes a link
 
@@ -69,10 +68,16 @@ Phase 3 (crafting) is in progress:
 
 - Craft page: start from a base picked from pictures of every base, or paste an item copied in game (Ctrl+C or
   Ctrl+Alt+C) and keep crafting it
-- Base pictures: the first visit to Craft saves a small picture of every base from poe2wiki.net in
-  the background (about ten minutes, paced gently; it waits when the wiki asks), so the picker shows
-  them at once from then on, offline too. Settings shows progress and can check for new bases. The
-  art is GGG's, so POEasy does not ship it: each copy of the app fetches it for itself
+- Base picker: armour, boots, gloves, helmets and shields split by attribute (Str, Str/Dex, Dex,
+  Dex/Int, Int, Str/Int, Str/Dex/Int); same-size tiles, Runeforged bases marked with a tag
+- Pictures follow the current patch. Which picture belongs to which base, gem or unique comes from
+  the game files as exported by [RePoE](https://github.com/repoe-fork/repoe-fork) (MIT), and the
+  passives' from Path of Building's current tree; the pictures are RePoE's copies, or poe2db's
+  (cdn.poe2db.tw) for the few RePoE leaves out. Shortly after the first start POEasy saves every one
+  (bases, gems, uniques, passives; about 20 MB) in the background, paced gently, and shows them from
+  disk from then on, offline too. Each week it checks for a new patch and fetches only what is new.
+  Settings shows progress. The art is GGG's, so POEasy does not ship it in the installer: each copy
+  of the app fetches it for itself
 - Works like the game: click a currency in the stash to pick it up, then click the item. Shift keeps
   it in hand; right click or Esc puts it back. Undo and redo (Ctrl+Z, Ctrl+Y) with a history of what
   each step did and what it cost at poe.ninja prices

@@ -75,15 +75,15 @@ const artLine = computed(() => {
   if (!s) return ''
   switch (s.status) {
     case 'running':
-      return `Saving base pictures… ${s.done} of ${s.total} bases checked.`
+      return `Saving pictures… ${s.done} of ${s.total} checked.`
     case 'waiting':
-      return `poe2wiki.net asked POEasy to slow down. Carrying on in ${waitText(s.resumeAt)}. Pictures saved so far still show.`
+      return `The picture site asked POEasy to slow down. Carrying on in ${waitText(s.resumeAt)}. Pictures saved so far still show.`
     case 'done':
-      return `All ${s.total} bases checked. ${s.found} have a picture, ${megabytes(s.bytes)} MB on this computer.`
+      return `All saved: ${s.found} pictures, ${megabytes(s.bytes)} MB on this computer.`
     case 'failed':
       return s.message ?? 'Could not save the pictures. Try again later.'
     default:
-      return 'Pictures of every base are saved the first time you open Craft, so the base picker shows them at once.'
+      return 'Pictures of every base, gem, unique and passive are saved shortly after POEasy starts, so pages show them at once.'
   }
 })
 const artBusy = computed(() => art.value?.status === 'running' || art.value?.status === 'waiting')
@@ -211,12 +211,13 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
       </div>
       <div class="actions">
         <button class="btn" :disabled="artBusy" @click="downloadArt">
-          {{ artBusy ? 'Saving…' : art?.status === 'done' ? 'Check for new bases' : 'Save all base pictures now' }}
+          {{ artBusy ? 'Saving…' : art?.status === 'done' ? 'Check for new pictures' : 'Save all pictures now' }}
         </button>
       </div>
       <p class="muted small">
-        Pictures come from the community wiki, poe2wiki.net, and are kept small (about 15 MB for every base).
-        They still show when you are offline.
+        Pictures follow the current patch: which picture belongs to which item comes from the game files,
+        exported by RePoE, with the pictures from RePoE and poe2db. They are saved once on this computer
+        (about 20 MB), still show when you are offline, and only what a new patch adds is fetched later.
       </p>
     </section>
 

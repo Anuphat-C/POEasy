@@ -10,7 +10,7 @@ import { passiveArtKey } from '@shared/itemArtNames'
  */
 const props = defineProps<{
   tree: BuildTree
-  /** Pictures by passiveArtKey (from the wiki), for the build's notables, keystones and ascendancy. */
+  /** Pictures by passiveArtKey, for the build's notables, keystones and ascendancy passives. */
   art?: Record<string, string>
 }>()
 
@@ -74,7 +74,7 @@ const layers = computed(() => {
 })
 
 /* ------------------------------------------------------------ pictures */
-const pictureOf = (n: TreeNode): string | null => (n.i && props.art?.[passiveArtKey(n.n, n.i)]) || null
+const pictureOf = (n: TreeNode): string | null => (n.i && props.art?.[passiveArtKey(n.i)]) || null
 /** Allocated passives with a picture, drawn inside their circle. */
 const pictured = computed(() =>
   props.tree.nodes

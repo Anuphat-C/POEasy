@@ -220,7 +220,7 @@ async function loadTree(): Promise<void> {
     const answer = await window.poeasy.build.tree()
     if (answer.ok) {
       tree.value = answer.result
-      void askArt((answer.result?.nodes ?? []).filter((n) => n.a && n.i).map((n) => passiveArtKey(n.n, n.i!)))
+      void askArt((answer.result?.nodes ?? []).filter((n) => n.a && n.i).map((n) => passiveArtKey(n.i!)))
     } else treeError.value = answer.error
   } finally {
     treeLoading.value = false
@@ -668,7 +668,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
         </div>
 
         <p class="muted how">
-          <template v-if="Object.keys(art).length">Item pictures from the community wiki, poe2wiki.net. </template>
+          <template v-if="Object.keys(art).length">Pictures from the current game files, via RePoE and poe2db. </template>
           Press <kbd>{{ hotkey }}</kbd> on gear in game: the price check shows what it would change in this build,
           worked out by Path of Building {{ b.pobVersion }}.
         </p>
@@ -1302,7 +1302,7 @@ h3 {
   align-items: center;
   gap: 6px;
 }
-/* Gem pictures from the wiki; an empty socket shape where it has none. */
+/* Gem pictures; an empty socket shape where there is none. */
 .gem-art {
   flex: none;
   width: 32px;
