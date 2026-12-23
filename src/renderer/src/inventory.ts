@@ -48,7 +48,7 @@ async function save(next: Inventory): Promise<void> {
   }
 }
 
-/** Before 0.2 crafts were kept as a plain list in the page's own storage; they move over once. */
+/** Before 0.1.1 crafts were kept as a plain list in the page's own storage; they move over once. */
 const OLD_KEY = 'poeasy.savedCrafts'
 async function takeOldCrafts(): Promise<void> {
   let old: { name: string; base: string; text: string }[] = []
