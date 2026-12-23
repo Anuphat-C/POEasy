@@ -121,8 +121,8 @@ export class PriceCheckService extends EventEmitter {
       // Bases are bought for their item level; rares and uniques by their mods (tick it to add it).
       useItemLevel: (item.rarity === 'Normal' || item.rarity === 'Magic') && !!item.itemLevel,
       itemLevelMin: item.itemLevel ?? null,
-      // Corrupted items are priced against corrupted ones; an uncorrupted unique against uncorrupted.
-      corrupted: item.corrupted ? true : item.rarity === 'Unique' ? false : null,
+      // Corrupted items are priced against corrupted ones, the rest against items that are not.
+      corrupted: !!item.corrupted,
       equipment,
       stats: statFilters
     }

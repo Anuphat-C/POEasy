@@ -88,11 +88,6 @@ function search(): void {
 
 
 
-const corruptOptions: { value: boolean | null; label: string }[] = [
-  { value: null, label: 'Any' },
-  { value: true, label: 'Corrupted' },
-  { value: false, label: 'Not corrupted' }
-]
 /** "1 min ago" when the result on screen is an earlier search reused (not a fresh one). */
 const reusedAgo = computed(() => {
   const at = view.value?.result?.searchedAt
@@ -317,9 +312,15 @@ const kindLabel: Record<string, string> = {
             In person
           </button>
         </div>
-        <select v-model="filters.corrupted" class="field pick" aria-label="Corrupted">
-          <option v-for="o in corruptOptions" :key="String(o.value)" :value="o.value">{{ o.label }}</option>
-        </select>
+        <button
+          class="corruption"
+          :class="{ on: filters.corrupted === true }"
+          :aria-pressed="filters.corrupted === true"
+          :title="filters.corrupted === true ? 'Searching corrupted items only. Click for items that are not corrupted.' : 'Searching items that are not corrupted. Click for corrupted items only.'"
+          @click="filters.corrupted = filters.corrupted !== true"
+        >
+          Corruption
+        </button>
         <label v-if="item.itemLevel" class="inline-check ilvl" title="Only items of at least this item level">
           <input v-model="filters.useItemLevel" type="checkbox" />
           <span>Item level</span>
@@ -647,10 +648,27 @@ body {
   color: var(--bone);
   font-weight: 600;
 }
-.field.pick {
-  height: 26px;
-  padding: 0 var(--space-1);
+/* Two states: corrupted items only (red, bold) or not corrupted (quiet grey). */
+.corruption {
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--stone-line);
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--bone-dim);
   font-size: var(--t-xs);
+  cursor: pointer;
+}
+.corruption:hover,
+.corruption:focus-visible {
+  border-color: var(--bone-dim);
+  outline: none;
+}
+.corruption.on {
+  border-color: color-mix(in srgb, var(--bad) 70%, transparent);
+  background: color-mix(in srgb, var(--bad) 14%, transparent);
+  color: var(--bad);
+  font-weight: 700;
 }
 .inline-check,
 .mod-check {

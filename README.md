@@ -30,8 +30,8 @@ Phase 1A (price check) is in progress:
 - poe.ninja categories that fail to load keep their last prices and are tried again within minutes
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
 - Weapon and armour numbers to search by, worked out from the item: total, physical and elemental
-  DPS, attack speed, crit, armour, evasion, energy shield, block, spirit; a corrupted / not corrupted
-  / any switch
+  DPS, attack speed, crit, armour, evasion, energy shield, block, spirit; a Corruption switch
+  (red and bold: corrupted only; grey: not corrupted), set from the item
 - Rate limits: follows the trade site's own count of searches from your IP (the browser and other
   trade tools share it), waits up to a minute in line instead of failing, and reuses a result for
   the same search for three minutes
