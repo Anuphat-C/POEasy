@@ -65,6 +65,9 @@ const typical = computed(() => fromDivine(view.value?.result?.typicalDivine ?? n
 const searchable = computed(() => filters.value?.stats.filter((s) => s.statId) ?? [])
 const unsearchable = computed(() => filters.value?.stats.filter((s) => !s.statId) ?? [])
 
+/** Gear can be searched as its exact base or as any item of its class; uniques name their base. */
+const hasBaseChoice = computed(() => !!view.value?.category && ['Rare', 'Magic', 'Normal'].includes(item.value?.rarity ?? ''))
+
 const closePanel = (): Promise<void> => window.poeasy.priceCheck.close()
 /**
  * Opens the search in the browser right away. After a search, the trade site's own result page;
@@ -317,20 +320,21 @@ const kindLabel: Record<string, string> = {
         <select v-model="filters.corrupted" class="field pick" aria-label="Corrupted">
           <option v-for="o in corruptOptions" :key="String(o.value)" :value="o.value">{{ o.label }}</option>
         </select>
-        <label v-if="item.itemLevel" class="ilvl" title="Item level at least">
-          <span>ilvl</span>
+        <label v-if="item.itemLevel" class="inline-check ilvl" title="Only items of at least this item level">
+          <input v-model="filters.useItemLevel" type="checkbox" />
+          <span>Item level</span>
           <input
             class="field num small"
             inputmode="numeric"
             aria-label="Item level at least"
             :value="filters.itemLevelMin ?? ''"
             placeholder="any"
-            @input="filters.itemLevelMin = numberOrNull(($event.target as HTMLInputElement).value)"
+            @input="filters.itemLevelMin = numberOrNull(($event.target as HTMLInputElement).value); filters.useItemLevel = filters.itemLevelMin !== null"
           />
         </label>
-        <label v-if="item.rarity === 'Rare' && view.category" class="inline-check" :title="`Only ${view.baseType}`">
+        <label v-if="hasBaseChoice" class="inline-check base" :title="`Only ${view.baseType}, not any item of its class`">
           <input v-model="filters.useBaseType" type="checkbox" />
-          Same base
+          <span class="base-name">Base: {{ view.baseType }}</span>
         </label>
       </div>
 
@@ -663,10 +667,16 @@ input[type='checkbox'] {
   flex: none;
 }
 .ilvl {
-  display: flex;
-  align-items: center;
   gap: var(--space-1);
-  color: var(--bone-dim);
+}
+.base {
+  min-width: 0;
+  max-width: 100%;
+}
+.base-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .field.small {
   width: 52px;

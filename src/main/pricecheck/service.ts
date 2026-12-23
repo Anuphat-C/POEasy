@@ -36,11 +36,11 @@ export interface BuildCompareHook {
   compare(itemText: string): Promise<BuildCompareResult | null>
 }
 
-/** Lower bound a player would search with: about 10% under the roll, rounded sensibly. */
-export function defaultMin(value: number | null): number | null {
+/** Lower bound a player would search with: `percent` under the roll (Settings), rounded sensibly. */
+export function defaultMin(value: number | null, percent = 10): number | null {
   if (value === null) return null
-  if (value < 0) return value
-  const v = value * 0.9
+  if (value < 0 || percent <= 0) return value
+  const v = value * (1 - percent / 100)
   return value >= 10 || Number.isInteger(value) ? Math.floor(v) : Math.floor(v * 10) / 10
 }
 
@@ -59,7 +59,9 @@ export class PriceCheckService extends EventEmitter {
     private readonly trade: TradeData,
     private readonly prices: PriceService,
     private readonly league: () => string,
-    private readonly build?: BuildCompareHook
+    private readonly build?: BuildCompareHook,
+    /** How far under the item's values the minimums start, in percent (Settings). */
+    private readonly fillPercent: () => number = () => 10
   ) {
     super()
   }
@@ -100,14 +102,15 @@ export class PriceCheckService extends EventEmitter {
           kind: mod.kind,
           value,
           enabled: !!match && enabledByDefault(item, mod.kind),
-          min: defaultMin(value),
+          min: defaultMin(value, this.fillPercent()),
           max: null
         }
       })
       // Lines with no numbers and no trade stat are lore or hints, not worth a row.
       .filter((f) => f.statId || f.value !== null)
 
-    const equipment = item.rarity === 'Unique' ? equipmentStats(item).map((e) => ({ ...e, enabled: false })) : equipmentStats(item)
+    const allEquipment = equipmentStats(item, this.fillPercent())
+    const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: false })) : allEquipment
     // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
     if (equipment.some((e) => e.id === 'dps' && e.enabled))
       for (const s of statFilters) if (isLocalDamageMod(s.text)) s.enabled = false
@@ -115,7 +118,9 @@ export class PriceCheckService extends EventEmitter {
     const filters: CheckFilters = {
       status: 'securable',
       useBaseType: item.rarity !== 'Rare' || !isEquipment(category),
-      itemLevelMin: item.rarity === 'Normal' || item.rarity === 'Magic' ? item.itemLevel : null,
+      // Bases are bought for their item level; rares and uniques by their mods (tick it to add it).
+      useItemLevel: (item.rarity === 'Normal' || item.rarity === 'Magic') && !!item.itemLevel,
+      itemLevelMin: item.itemLevel ?? null,
       // Corrupted items are priced against corrupted ones; an uncorrupted unique against uncorrupted.
       corrupted: item.corrupted ? true : item.rarity === 'Unique' ? false : null,
       equipment,

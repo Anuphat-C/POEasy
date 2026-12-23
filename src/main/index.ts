@@ -82,7 +82,7 @@ function start(): void {
       return { name: s.source.name, dpsStat: dpsStatFor(s.summary?.stats) }
     },
     compare: (text) => build.compare(text)
-  })
+  }, () => config.config.statFillPercent)
   const ocr = new OcrClient()
   let catalog: Catalog | null = null
   let catalogFor: number | null = null

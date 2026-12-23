@@ -35,6 +35,8 @@ export interface CheckFilters {
   status: ListingStatus
   /** Search the exact base type instead of the whole category. */
   useBaseType: boolean
+  /** Search items of at least itemLevelMin. */
+  useItemLevel: boolean
   itemLevelMin: number | null
   /** true: only corrupted, false: only not corrupted, null: either. */
   corrupted: boolean | null

@@ -22,7 +22,11 @@ export interface AppConfig {
   panelPrices: boolean
   /** The build items are compared against, or null when none is chosen. */
   buildSource: BuildSource | null
+  /** Price check minimums start this many percent below the item's own values (0 = the exact value). */
+  statFillPercent: number
 }
+
+export const STAT_FILL_CHOICES = [0, 5, 10, 15, 20, 25, 30] as const
 
 export const DEFAULT_CONFIG: AppConfig = {
   league: 'Standard',
@@ -35,7 +39,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   startMinimized: false,
   autoUpdate: true,
   panelPrices: true,
-  buildSource: null
+  buildSource: null,
+  statFillPercent: 10
 }
 
 /** Fills in anything missing or malformed in a stored config with the defaults. */
@@ -55,7 +60,11 @@ export function mergeConfig(stored: unknown): AppConfig {
     startMinimized: s.startMinimized === true,
     autoUpdate: s.autoUpdate !== false,
     panelPrices: s.panelPrices !== false,
-    buildSource: mergeBuildSource(s.buildSource)
+    buildSource: mergeBuildSource(s.buildSource),
+    statFillPercent:
+      typeof s.statFillPercent === 'number' && Number.isFinite(s.statFillPercent)
+        ? Math.min(50, Math.max(0, Math.round(s.statFillPercent)))
+        : DEFAULT_CONFIG.statFillPercent
   }
 }
 

@@ -5,6 +5,8 @@ import { parseItemText } from '../src/main/pricecheck/parser'
 import { StatIndex, hasLocalMods, template } from '../src/main/pricecheck/stats'
 import { tradeCategory } from '../src/main/pricecheck/categories'
 import { equipmentStats, isLocalDamageMod } from '../src/main/pricecheck/itemStats'
+import { defaultMin } from '../src/main/pricecheck/service'
+import { mergeConfig } from '../src/shared/config'
 
 const stats = new StatIndex(JSON.parse(readFileSync(join(__dirname, 'fixtures/stats-sample.json'), 'utf8')))
 
@@ -188,6 +190,7 @@ describe('buildQuery', () => {
   const filters: CheckFilters = {
     status: 'securable',
     useBaseType: false,
+    useItemLevel: false,
     itemLevelMin: null,
     corrupted: null,
     equipment: [],
@@ -256,6 +259,11 @@ Adds 10 to 20 Physical Damage
     expect(by.aps.value).toBe(1.2)
     expect(by.crit.value).toBe(5)
   })
+  it('starts the minimums as far under the values as Settings says', () => {
+    const at = (p: number) => Object.fromEntries(equipmentStats(parseItemText(BOW)!, p).map((e) => [e.id, e.min]))
+    expect(at(0)).toMatchObject({ dps: 246, aps: 1.2 })
+    expect(at(20)).toMatchObject({ dps: 196, aps: 1.08 })
+  })
   it('reads armour defences and leaves them off by default', () => {
     const got = equipmentStats(parseItemText(`Item Class: Body Armours
 Rarity: Rare
@@ -307,5 +315,21 @@ describe('RateLimiter', () => {
     await expect(limiter.acquire(1000)).rejects.toBeInstanceOf(RateLimitedError)
     t = 10_001
     await expect(limiter.acquire(1000)).resolves.toBeUndefined()
+  })
+})
+
+describe('search minimums', () => {
+  it('fill the mod values the chosen percent lower', () => {
+    expect(defaultMin(160)).toBe(144)
+    expect(defaultMin(160, 0)).toBe(160)
+    expect(defaultMin(160, 25)).toBe(120)
+    expect(defaultMin(9.1, 10)).toBe(8.1)
+    expect(defaultMin(-5, 10)).toBe(-5)
+  })
+  it('keep the setting between 0 and 50, 10 when missing', () => {
+    expect(mergeConfig({}).statFillPercent).toBe(10)
+    expect(mergeConfig({ statFillPercent: 0 }).statFillPercent).toBe(0)
+    expect(mergeConfig({ statFillPercent: 80 }).statFillPercent).toBe(50)
+    expect(mergeConfig({ statFillPercent: 'x' }).statFillPercent).toBe(10)
   })
 })

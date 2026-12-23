@@ -14,11 +14,14 @@ const num = (text: string | undefined): number | null => {
 }
 const round = (v: number, places = 1): number => Math.round(v * 10 ** places) / 10 ** places
 
-/** A lower bound about 10% under the item's number, as a player would search. */
-function lower(id: EquipmentStatId, value: number): number {
-  if (id === 'aps' || id === 'crit') return round(value * 0.95, 2)
-  if (id === 'rune_sockets') return value
-  return Math.floor(value * 0.9)
+/**
+ * A lower bound `percent` under the item's number, as a player would search. Attack speed and crit
+ * move in small steps, so they go down by half as much; rune sockets are searched exactly.
+ */
+function lower(id: EquipmentStatId, value: number, percent: number): number {
+  if (id === 'aps' || id === 'crit') return round(value * (1 - percent / 200), 2)
+  if (id === 'rune_sockets' || percent <= 0) return value
+  return Math.floor(value * (1 - percent / 100))
 }
 
 const ELEMENTS = ['Fire Damage', 'Cold Damage', 'Lightning Damage']
@@ -28,12 +31,12 @@ const ELEMENTS = ['Fire Damage', 'Cold Damage', 'Lightning Damage']
  * elemental DPS, attack speed and crit for weapons; armour, evasion, energy shield, block and spirit
  * for armour. Values are the item's own, at its current quality.
  */
-export function equipmentStats(item: ParsedItem): EquipmentFilter[] {
+export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFilter[] {
   const p = item.properties
   const out: EquipmentFilter[] = []
   const add = (id: EquipmentStatId, label: string, value: number | null, enabled = false): void => {
     if (value === null || !(value > 0)) return
-    out.push({ id, label, value, enabled, min: lower(id, value), max: null })
+    out.push({ id, label, value, enabled, min: lower(id, value, fillPercent), max: null })
   }
 
   const aps = num(p['Attacks per Second'])

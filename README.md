@@ -21,6 +21,9 @@ Phase 1A (price check) is in progress:
 - `Ctrl+D` over an item in game sends one Ctrl+C, reads the item text and opens the price check panel
 - "Open on trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
+- Tick boxes for the exact base and for a minimum item level (on by default for normal and magic
+  bases); minimums start 10% under the item's values, which Settings → Price check can change
+  (0–30%; attack speed and crit move half as much)
 - Compact panel: price, build change, filters and the cheapest listings fit without scrolling;
   ticking a mod or changing a number searches again by itself a moment later (one search for quick
   changes in a row, and never while the trade site asks to wait)

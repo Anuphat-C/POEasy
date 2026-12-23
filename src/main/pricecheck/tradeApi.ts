@@ -49,7 +49,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
     query.type = baseType
   }
 
-  if (filters.itemLevelMin !== null) typeFilters.ilvl = { min: filters.itemLevelMin }
+  if (filters.useItemLevel && filters.itemLevelMin !== null) typeFilters.ilvl = { min: filters.itemLevelMin }
   if (item.gemLevel !== null) miscFilters.gem_level = { min: item.gemLevel }
   if (filters.corrupted !== null) miscFilters.corrupted = { option: String(filters.corrupted) }
 

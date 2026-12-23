@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { timeAgo } from '@shared/format'
-import type { AppConfig, HotkeyConfig } from '@shared/config'
+import { type AppConfig, type HotkeyConfig, STAT_FILL_CHOICES } from '@shared/config'
 import type { AppState, ArtDownloadState, League } from '@shared/types'
 import HotkeyInput from '../components/HotkeyInput.vue'
 
@@ -69,6 +69,11 @@ function waitText(at: number | null): string {
   const s = Math.max(1, Math.ceil(((at ?? now.value) - now.value) / 1000))
   return s >= 90 ? `about ${Math.round(s / 60)} min` : `${s} s`
 }
+const fillExample = computed(() => {
+  const p = props.state.config.statFillPercent
+  const accuracy = p ? Math.floor(160 * (1 - p / 100)) : 160
+  return `A mod with +160 to Accuracy Rating is searched from ${accuracy}.`
+})
 const megabytes = (bytes: number): string => (bytes / 1_000_000).toFixed(1)
 const artLine = computed(() => {
   const s = art.value
@@ -133,6 +138,23 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
           {{ c === 'exalted' ? 'Exalted Orb' : 'Chaos Orb' }}
         </label>
       </div>
+    </section>
+
+    <section>
+      <h2>Price check</h2>
+      <label class="row">
+        <span>Search minimums start</span>
+        <select
+          class="field"
+          :value="state.config.statFillPercent"
+          @change="update({ statFillPercent: Number(($event.target as HTMLSelectElement).value) })"
+        >
+          <option v-for="p in STAT_FILL_CHOICES" :key="p" :value="p">{{ p === 0 ? "at the item's own values" : `${p}% below the item's values` }}</option>
+        </select>
+      </label>
+      <p class="muted small">
+        {{ fillExample }} Attack speed and crit chance go down by half as much. Applies to the next price check.
+      </p>
     </section>
 
     <section>
