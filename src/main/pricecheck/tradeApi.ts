@@ -51,7 +51,6 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   }
 
   if (filters.useItemLevel && filters.itemLevelMin !== null) typeFilters.ilvl = { min: filters.itemLevelMin }
-  if (item.gemLevel !== null) miscFilters.gem_level = { min: item.gemLevel }
   if (filters.corrupted !== null) miscFilters.corrupted = { option: String(filters.corrupted) }
 
   for (const e of filters.equipment ?? []) {
@@ -59,7 +58,9 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
     const range: Record<string, number> = {}
     if (e.min !== null) range.min = e.min
     if (e.max !== null) range.max = e.max
-    if (Object.keys(range).length) (e.id.startsWith('map_') ? mapFilters : equipmentFilters)[e.id] = range
+    if (!Object.keys(range).length) continue
+    if (e.id === 'gem_quality') typeFilters.quality = range
+    else (e.id.startsWith('map_') ? mapFilters : e.id.startsWith('gem_') ? miscFilters : equipmentFilters)[e.id] = range
   }
 
   const stats: unknown[] = []

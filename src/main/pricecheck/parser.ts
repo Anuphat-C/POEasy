@@ -80,8 +80,16 @@ function parseAdvancedHeader(line: string): ModHeader | null {
   return { affix, tier: tier ? Number(tier[1]) : undefined, kind: word ? TAGS[word[1].toLowerCase()] : 'explicit', headed: true }
 }
 
+function readProperties(section: string[], into: Record<string, string>): void {
+  for (const l of section) {
+    const m = l.match(PROPERTY)
+    if (m) into[m[1]] = m[2].replace(/\s*\((augmented|unmet)\)$/, '')
+  }
+}
+
 export function parseItemText(text: string): ParsedItem | null {
-  const lines = text.replace(/\r/g, '').split('\n')
+  // Gem text can hold invisible zero-width spaces where the game draws icons.
+  const lines = text.replace(/[\r\u200b]/g, '').split('\n')
   const sections: string[][] = [[]]
   for (const line of lines) {
     if (SEPARATOR.test(line.trim())) sections.push([])
@@ -90,12 +98,14 @@ export function parseItemText(text: string): ParsedItem | null {
   const header = sections.shift() ?? []
   const classLine = header.find((l) => l.startsWith('Item Class: '))
   const rarityLine = header.find((l) => l.startsWith('Rarity: '))
-  if (!classLine || !rarityLine) return null
+  if (!rarityLine) return null
 
   const rarity = parseRarity(rarityLine.slice('Rarity: '.length))
+  // The game leaves the class out for meta gems (Cast on Critical).
+  if (!classLine && rarity !== 'Gem') return null
   const names = header.filter((l) => l !== classLine && l !== rarityLine)
   const item: ParsedItem = {
-    itemClass: classLine.slice('Item Class: '.length),
+    itemClass: classLine ? classLine.slice('Item Class: '.length) : 'Skill Gems',
     rarity,
     name: names.length > 1 ? names[0] : '',
     typeLine: names.length > 1 ? names[names.length - 1] : (names[0] ?? ''),
@@ -104,6 +114,7 @@ export function parseItemText(text: string): ParsedItem | null {
     stackSize: null,
     gemLevel: null,
     runeSockets: 0,
+    gemSockets: 0,
     corrupted: false,
     identified: true,
     properties: {},
@@ -116,7 +127,7 @@ export function parseItemText(text: string): ParsedItem | null {
     s.every((l) => PROPERTY.test(l) || /^(Requires|Requirements)/.test(l) || l.endsWith('(augmented)')) &&
     s.some((l) => PROPERTY.test(l))
 
-  for (const section of sections) {
+  for (const [index, section] of sections.entries()) {
     if (section.every((l) => FLAG_LINES.has(l))) {
       for (const l of section) {
         if (l === 'Corrupted' || l === 'Twice Corrupted') item.corrupted = true
@@ -125,11 +136,15 @@ export function parseItemText(text: string): ParsedItem | null {
       continue
     }
 
+    // A gem has no mods: its numbers sit under its tags, and the rest says what the skill does.
+    if (rarity === 'Gem') {
+      if (index === 0 || section[0]?.startsWith('Sockets: ')) readProperties(section, item.properties)
+      else item.other.push(...section)
+      continue
+    }
+
     if (isPropertySection(section)) {
-      for (const l of section) {
-        const m = l.match(PROPERTY)
-        if (m) item.properties[m[1]] = m[2].replace(/\s*\((augmented|unmet)\)$/, '')
-      }
+      readProperties(section, item.properties)
       continue
     }
 
@@ -159,6 +174,7 @@ export function parseItemText(text: string): ParsedItem | null {
   item.stackSize = firstNumber(p['Stack Size'])
   item.gemLevel = rarity === 'Gem' ? firstNumber(p['Level']) : null
   item.runeSockets = p['Sockets'] ? (p['Sockets'].match(/S/g) ?? []).length : 0
+  item.gemSockets = rarity === 'Gem' ? (p['Sockets']?.match(/[A-Z]/g) ?? []).length : 0
   return item
 }
 

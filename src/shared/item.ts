@@ -34,6 +34,8 @@ export interface ParsedItem {
   stackSize: number | null
   gemLevel: number | null
   runeSockets: number
+  /** Sockets of a skill gem, for support gems (or the skills of a meta gem). */
+  gemSockets: number
   corrupted: boolean
   identified: boolean
   /** Key/value lines such as "Armour: 612". */

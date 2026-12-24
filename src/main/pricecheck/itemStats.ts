@@ -29,7 +29,7 @@ const ELEMENTS = ['Fire Damage', 'Cold Damage', 'Lightning Damage']
 /**
  * The numbers the trade site can filter gear by, as Exiled Exchange shows them: total, physical and
  * elemental DPS, attack speed and crit for weapons; armour, evasion, energy shield, block and spirit
- * for armour. Values are the item's own, at its current quality.
+ * for armour; level, quality and sockets for skill gems. Values are the item's own, at its current quality.
  */
 export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFilter[] {
   const p = item.properties
@@ -49,6 +49,20 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
     add('map_magic_monsters', 'Monster Effectiveness (%)', num(p['Monster Effectiveness'] ?? p['Magic Monsters']))
     add('map_packsize', 'Monster Pack Size (%)', num(p['Monster Pack Size'] ?? p['Pack Size']))
     add('map_revives', 'Revives', num(p['Revives Available']))
+    return out
+  }
+
+  if (item.rarity === 'Gem') {
+    // Searched exactly, not a little under. What starts ticked is what Exiled Exchange ticks: a high
+    // level, a high quality, or more sockets than most. Support gems have none of these numbers.
+    const gem = (id: EquipmentStatId, label: string, value: number, enabled: boolean): void => {
+      out.push({ id, label, value, enabled, min: value || null, max: null })
+    }
+    if (item.gemLevel !== null) {
+      gem('gem_level', 'Gem level', item.gemLevel, item.gemLevel >= 19)
+      gem('gem_quality', 'Quality (%)', item.quality ?? 0, (item.quality ?? 0) >= 16)
+    }
+    if (item.gemSockets) gem('gem_sockets', 'Gem sockets', item.gemSockets, item.gemSockets >= 3)
     return out
   }
 

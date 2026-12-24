@@ -14,7 +14,8 @@ function sendCtrlC(): void {
   sendKeys(events)
 }
 
-const ITEM_TEXT = /^Item Class: /
+/** Meta gems (Cast on Critical) are copied without their class. */
+const ITEM_TEXT = /^(Item Class: |Rarity: Gem)/
 
 /**
  * Copies the hovered item and returns its text, or null if the game copied nothing

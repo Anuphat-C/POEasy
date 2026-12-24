@@ -31,6 +31,10 @@ export type EquipmentStatId =
   | 'block'
   | 'spirit'
   | 'rune_sockets'
+  // Skill gem numbers (trade site gem_level, quality and gem_sockets).
+  | 'gem_level'
+  | 'gem_quality'
+  | 'gem_sockets'
   // Waystone numbers (trade site map_filters).
   | 'map_tier'
   | 'map_bonus'
@@ -40,7 +44,7 @@ export type EquipmentStatId =
   | 'map_packsize'
   | 'map_revives'
 
-/** One weapon or armour number (Total DPS, Armour, ...) that can be searched with a range. */
+/** One number of the item (Total DPS, Armour, a gem's level, ...) that can be searched with a range. */
 export interface EquipmentFilter {
   id: EquipmentStatId
   label: string

@@ -52,6 +52,8 @@ Phase 1A (price check) is in progress:
   several lines, plurals, granted skills; lines the site cannot search are listed as such
 - The panel opens right beside the mouse, next to the item
 - Stackable items show the poe.ninja exchange price straight away
+- Skill gems: searched by name with gem level, quality and gem sockets, each with a minimum and maximum.
+  As in Exiled Exchange, level 19, 16% quality or 3 sockets and up start ticked
 - Waystones: the trade site's map numbers (tier, Waystone Drop Chance, Item Rarity, Monster Rarity,
   Monster Effectiveness, Monster Pack Size, Revives) and the number of modifiers, all unticked so the
   player picks; searched in the Waystone category (the trade site's item box has no "Waystone (Tier
