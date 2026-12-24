@@ -231,9 +231,30 @@ export class BuildService extends EventEmitter {
     if (!this.xml || this.current.status === 'none') return false
     if (this.loading) await this.loading.catch(() => undefined)
     if (!this.engineHasBuild && this.xml && this.current.source) {
-      await this.loadIntoEngine(this.current.source, this.xml, this.run)
+      // A build already on show only has to go back into the engine; nothing about it changed.
+      if (this.current.status === 'ready' && this.detailCache) {
+        await this.track(this.wake(this.current.source, this.xml, this.run))
+      } else {
+        await this.loadIntoEngine(this.current.source, this.xml, this.run)
+      }
     }
     return this.engineHasBuild
+  }
+
+  /** Gives the build, and the gear being tried on it, to an engine that was closed and opened again. */
+  private async wake(source: BuildSource, xml: string, run: number): Promise<void> {
+    try {
+      await this.engine.request('load', { xml, name: source.name }, LOAD_TIMEOUT_MS)
+      for (const t of this.tried) {
+        if (run !== this.run) return
+        await this.engine.request('wear', { slot: t.slot, item: t.text }, COMPARE_TIMEOUT_MS)
+      }
+    } catch {
+      // Read it from the start, so the Build page shows what the engine really holds.
+      if (run === this.run) await this.doLoad(source, xml, run)
+      return
+    }
+    if (run === this.run) this.engineHasBuild = true
   }
 
   /** Tries an item on in a slot. Every number counts it until it is taken off again. */
@@ -351,7 +372,11 @@ export class BuildService extends EventEmitter {
   }
 
   private loadIntoEngine(source: BuildSource, xml: string, run: number): Promise<void> {
-    const p = this.doLoad(source, xml, run).finally(() => {
+    return this.track(this.doLoad(source, xml, run))
+  }
+
+  private track(job: Promise<void>): Promise<void> {
+    const p = job.finally(() => {
       if (this.loading === p) this.loading = null
     })
     this.loading = p

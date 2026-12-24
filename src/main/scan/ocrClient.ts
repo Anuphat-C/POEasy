@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import type { OcrLine } from './matcher'
-import type { GridGuess, GridIcon, GridResult } from './ritualGrid'
+import type { GridGuess, GridIcon, GridLook, GridResult } from './ritualGrid'
 
 export interface ReadResult {
   changed: boolean
@@ -95,7 +95,25 @@ export class OcrClient {
       min: 0.6,
       ...(path ? { path } : {})
     })
-    return { x: Number(res.x), y: Number(res.y), cell: Number(res.cell), cells: (res.cells as GridResult['cells']) ?? [] }
+    return {
+      x: Number(res.x),
+      y: Number(res.y),
+      cell: Number(res.cell),
+      cells: (res.cells as GridResult['cells']) ?? [],
+      print: res.print as string | undefined
+    }
+  }
+
+  /** Whether a grid found before is still on screen and unchanged; takes some milliseconds. */
+  async look(guess: GridGuess, since?: string, head?: string, path?: string): Promise<GridLook> {
+    const res = await this.request({
+      cmd: 'look',
+      ...guess,
+      ...(since ? { since } : {}),
+      ...(head ? { head } : {}),
+      ...(path ? { path } : {})
+    })
+    return { lines: Number(res.lines), changed: res.changed === true, sameHead: res.sameHead === true, head: String(res.head) }
   }
 
   dispose(): void {

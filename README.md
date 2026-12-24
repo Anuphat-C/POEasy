@@ -74,8 +74,11 @@ Phase 1B (panel prices) is in progress:
 - Unique prices come from poe.ninja's listings and always show as approximate (~): the rolls are
   not visible in the grid. Where a picture has several bases, the cheapest is shown. Rare and magic
   gear shows no price
-- Once the Favours window is found, only its grid is read (about 0.2 s, four times a second) with
-  a full read every 3 s; tags stay on their cell and survive one empty read. The overlay is left
+- Once the Favours window is found, a quick look (about 6 ms, twelve times a second) checks that its
+  grid lines or title are still there, so the tags go within about 0.1 s of closing it; the pictures
+  are matched again (about 0.2 s) only when they change, and the whole panel is read every 3 s. A tag
+  stays for 1.5 s after its picture is last seen, so an item's description passing over the grid does
+  not make it blink. The overlay is left
   out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots
   and streams do not show them either
 
@@ -84,7 +87,9 @@ Phase 2 (build compare) is in progress:
 - Pick a build on the Build page: from Path of Building (PoE2)'s own build folder on this PC
   (followed, so saving in PoB updates POEasy), or by pasting a PoB code or a pobb.in / pastebin link
 - POEasy runs Path of Building's calculation code without a window (`native/pob`, a small Rust host
-  for PoB's own LuaJIT), so the numbers match PoB's "Equipping this item will give you" list
+  for PoB's own LuaJIT), so the numbers match PoB's "Equipping this item will give you" list.
+  Its game data takes close to 300 MB of memory, so it is closed after 5 minutes without use; the
+  next comparison opens it again, which takes a few seconds
 - The price check panel shows what the item would change: DPS, effective HP, life / energy shield /
   mana / spirit and resistances, per slot it fits (e.g. Ring 1 / Ring 2), with every stat's before and
   after below

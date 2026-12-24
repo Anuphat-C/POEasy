@@ -44,7 +44,28 @@ export interface GridResult {
   y: number
   cell: number
   cells: GridCell[]
+  /** What the cells looked like, to tell a later `look` whether they changed. */
+  print?: string
 }
+
+/** A quick check of a grid found before. */
+export interface GridLook {
+  /** Share of the grid's lines that can be seen. */
+  lines: number
+  /** The cells differ from the `print` given. */
+  changed: boolean
+  /** The title above the grid looks like the `head` given. */
+  sameHead: boolean
+  head: string
+}
+
+/** Measured: 0.75 and up for an open window, about 0.6 under an item's description, 0.32 at most without it. */
+const LINES_OPEN = 0.42
+/** The window is there and hardly covered. */
+export const LINES_CLEAR = 0.7
+
+/** Whether the window is still there. One look settles it; a huge description leaves the title. */
+export const stillOpen = (look: GridLook): boolean => look.lines >= LINES_OPEN || look.sameHead
 
 /** Where the grid should be, from the title the OCR found (screen pixels), or null without one. */
 export function ritualGridGuess(lines: OcrLine[], gameHeight: number): GridGuess | null {
@@ -113,4 +134,51 @@ export function gridMatches(res: GridResult, items: ReadonlyMap<string, PriceEnt
     })
   }
   return out
+}
+
+/** How long a cell keeps its tag after its picture stops matching, e.g. under an item's description. */
+export const HOLD_MS = 1500
+
+type Box = PanelMatch['box']
+/** More than a sliver: neighbouring cells touch, and the grid may drift by a pixel between reads. */
+const overlap = (a: Box, b: Box): boolean =>
+  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 8 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 8
+
+/**
+ * Keeps the Ritual tags steady, because one read is not proof: the description of the item under
+ * the mouse covers other cells for a moment, a stack count is missed, or a match sits right at the
+ * line between sure and unsure.
+ */
+export class GridMemory {
+  private cells = new Map<string, { match: PanelMatch; seenAt: number }>()
+
+  /** The tags to show after a read that found `found`. */
+  steady(found: PanelMatch[], now = Date.now()): PanelMatch[] {
+    const next = new Map<string, { match: PanelMatch; seenAt: number }>()
+    for (const m of found) {
+      const key = `${m.cell?.col},${m.cell?.row}`
+      const before = this.cells.get(key)?.match
+      const match = { ...m }
+      if (before && before.entry.id === m.entry.id) {
+        if (m.quantity === 1) match.quantity = before.quantity
+        if (before.confidence === 'sure') match.confidence = 'sure'
+      }
+      next.set(key, { match, seenAt: now })
+    }
+    for (const [key, old] of this.cells) {
+      if (next.has(key) || now - old.seenAt > HOLD_MS) continue
+      // Another item lies there now.
+      if (found.some((m) => overlap(m.box, old.match.box))) continue
+      next.set(key, old)
+    }
+    this.cells = next
+    // Always in the same order, so a tag that is kept does not count as a change.
+    return [...next.values()]
+      .map((c) => c.match)
+      .sort((a, b) => (a.cell?.row ?? 0) - (b.cell?.row ?? 0) || (a.cell?.col ?? 0) - (b.cell?.col ?? 0))
+  }
+
+  clear(): void {
+    this.cells.clear()
+  }
 }

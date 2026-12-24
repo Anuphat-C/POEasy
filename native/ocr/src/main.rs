@@ -15,7 +15,11 @@
 //!   {"id":5,"cmd":"grid","x":307,"y":266,"cell":52.6,"cols":12,"rows":10,"reach":8,"min":0.35}
 //! "grid" copies the grid from the screen (or "path", a saved screenshot), lines the guess up with
 //! the grid's own lines and replies {"x","y","cell","cells":[{"col","row","w","h","grey","key",
-//! "score","second"}]}. w and h are the grid cells the item covers (1 when left out).
+//! "score","second"}],"print"}. w and h are the grid cells the item covers (1 when left out).
+//!   {"id":6,"cmd":"look","x":307,"y":266,"cell":52.6,"cols":12,"rows":10,"since":"...","head":"..."}
+//! "look" is a quick check of a grid found before (some milliseconds): "lines" is the share of its
+//! lines that can be seen, "changed" whether its cells differ from the "print" of an earlier
+//! "grid", "sameHead" whether the title above it still looks like the "head" of an earlier "look".
 
 mod icons;
 
@@ -296,11 +300,38 @@ impl Reader {
                 let guess = icons::Grid { x: gx, y: gy, cell, cols, rows };
                 let grid = icons::refine(&frame, &guess, reach);
                 let found = icons::match_cells(&frame, &grid, &self.icons.borrow(), min);
+                let print = icons::cells_print(&frame, &guess);
                 let cells: Vec<Value> = found
                     .iter()
                     .map(|m| json!({ "col": m.col, "row": m.row, "w": m.w, "h": m.h, "grey": m.grey, "key": m.key, "score": (m.score * 1000.0).round() / 1000.0, "second": (m.second * 1000.0).round() / 1000.0 }))
                     .collect();
-                Ok(json!({ "x": grid.x + ox, "y": grid.y + oy, "cell": grid.cell, "cells": cells }))
+                Ok(json!({ "x": grid.x + ox, "y": grid.y + oy, "cell": grid.cell, "cells": cells, "print": print }))
+            })(),
+            "look" => (|| -> std::result::Result<Value, String> {
+                let num = |k: &str| req[k].as_f64().unwrap_or(0.0);
+                let (cols, rows) = (num("cols").clamp(1.0, 40.0) as u32, num("rows").clamp(1.0, 40.0) as u32);
+                let cell = num("cell");
+                if cell < 8.0 {
+                    return Err("cell too small".into());
+                }
+                let margin = 8.0;
+                let (frame, gx, gy) = if let Some(path) = req["path"].as_str() {
+                    (icons::load_frame(path)?, num("x"), num("y"))
+                } else {
+                    let x = (num("x") - margin).round();
+                    let y = (num("y") - icons::HEAD * cell - margin).round();
+                    let w = (cell * cols as f64 + 2.0 * margin).round() as i32;
+                    let h = (cell * (rows as f64 + icons::HEAD) + 2.0 * margin).round() as i32;
+                    (capture(x as i32, y as i32, w, h, 1.0)?, num("x") - x, num("y") - y)
+                };
+                let grid = icons::Grid { x: gx, y: gy, cell, cols, rows };
+                let head = icons::head_print(&frame, &grid);
+                Ok(json!({
+                    "lines": (icons::visible_lines(&frame, &grid) * 1000.0).round() / 1000.0,
+                    "changed": !req["since"].as_str().is_some_and(|p| icons::same_cells(p, &icons::cells_print(&frame, &grid))),
+                    "sameHead": req["head"].as_str().is_some_and(|p| icons::same_head(p, &head)),
+                    "head": head,
+                }))
             })(),
             other => Err(format!("unknown command '{other}'")),
         };

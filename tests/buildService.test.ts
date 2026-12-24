@@ -99,7 +99,38 @@ describe('BuildService', () => {
     await service.useCode(CODE)
     engine.emit('restart')
     await service.compare('item')
-    expect(engine.calls).toEqual(['load', 'details', 'load', 'details', 'compare'])
+    expect(engine.calls).toEqual(['load', 'details', 'load', 'compare'])
+  })
+
+  it('wakes a closed engine without the Build page noticing, tried gear included', async () => {
+    const { engine, service } = setup()
+    await service.useCode(CODE)
+    await service.wear('Ring 1', 'Gale Coil', 'ring')
+    const state = service.state
+    const details = service.details()
+    let changes = 0
+    service.on('change', () => changes++)
+    engine.emit('restart')
+    engine.calls = []
+    // Two at once must not open the build twice.
+    await Promise.all([service.compare('item'), service.compare('item')])
+    expect(engine.calls).toEqual(['load', 'wear', 'compare', 'compare'])
+    expect(engine.worn).toEqual(['Ring 1'])
+    expect(changes).toBe(0)
+    expect(service.state).toBe(state)
+    expect(service.details()).toBe(details)
+  })
+
+  it('reads the build from the start when tried gear does not go back on', async () => {
+    const { engine, service } = setup()
+    await service.useCode(CODE)
+    await service.wear('Ring 1', 'Gale Coil', 'ring')
+    engine.emit('restart')
+    const request = engine.request.bind(engine)
+    engine.request = (cmd, payload) => (cmd === 'wear' ? request('wear', { ...payload, item: 'bad' }) : request(cmd, payload))
+    expect((await service.compare('item'))?.slots).toHaveLength(1)
+    expect(service.state.status).toBe('ready')
+    expect(service.details()?.trial).toBeNull()
   })
 
   it('reads gear, skills and the stat sheet after loading', async () => {

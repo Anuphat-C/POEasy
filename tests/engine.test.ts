@@ -85,6 +85,22 @@ describe.skipIf(!ready)('build engine', () => {
     expect(rows.find((r) => r.stat === 'Int')?.diff).toBe(13)
   }, 30_000)
 
+  it('closes itself when nobody asks anything, and opens again for the next question', async () => {
+    const idle = new PobClient(paths, 200)
+    try {
+      const closed = new Promise((done) => idle.once('restart', () => done(null)))
+      // Longer than the idle time: an engine at work must not be closed.
+      await idle.request('ping', {}, 90_000)
+      expect(idle.running).toBe(true)
+      await closed
+      expect(idle.running).toBe(false)
+      await idle.request('ping', {}, 90_000)
+      expect(idle.running).toBe(true)
+    } finally {
+      idle.dispose()
+    }
+  }, 120_000)
+
   it('explains an item it cannot read', async () => {
     await expect(pob.request('compare', { item: 'Item Class: Rings\nRarity: Rare\nOdd\nMade Up Ring\n' })).rejects.toThrow(
       /base type|could not read/

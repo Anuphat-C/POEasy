@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '' } }))
 import type { PriceEntry } from '../src/shared/types'
 import type { OcrLine } from '../src/main/scan/matcher'
-import { type GridResult, gridMatches, ritualGridGuess } from '../src/main/scan/ritualGrid'
+import { type GridLook, type GridResult, GridMemory, HOLD_MS, gridMatches, ritualGridGuess } from '../src/main/scan/ritualGrid'
 import { OcrClient } from '../src/main/scan/ocrClient'
 import { PanelScanner, type PanelLabels } from '../src/main/scan/panelScanner'
 import { buildCatalog } from '../src/main/scan/matcher'
@@ -135,15 +135,15 @@ describe('PanelScanner on the Ritual window', () => {
 })
 
 describe('PanelScanner fast Ritual reads', () => {
-  it('reads only the grid once the window is found, and lets the tags go after two empty reads', async () => {
-    const lines = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
-    const hit = { x: 307, y: 266, cell: 52.6, cells: [{ col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 }] }
-    const empty = { x: 307, y: 266, cell: 52.6, cells: [] }
-    const grids = [hit, hit, hit, empty, empty]
-    const read = vi.fn(async () => ({ changed: true, fingerprint: 'a', lines, ms: 5 }))
-    const grid = vi.fn(async () => grids.shift() ?? empty)
-    const ocr = { unavailable: null, read, grid } as unknown as OcrClient
-    const scanner = new PanelScanner(ocr, {
+  const lines = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
+  const hit = { x: 307, y: 266, cell: 52.6, print: 'p', cells: [{ col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 }] }
+  const open: GridLook = { lines: 0.85, changed: false, sameHead: true, head: 'h' }
+  const gone: GridLook = { lines: 0.18, changed: true, sameHead: false, head: 'x' }
+  const scan = (looks: GridLook[]) => {
+    const read = vi.fn(async () => ({ changed: true, fingerprint: 'a', lines: read.mock.calls.length > 1 ? [] : lines, ms: 5 }))
+    const grid = vi.fn(async () => hit)
+    const look = vi.fn(async () => looks.shift() ?? gone)
+    const scanner = new PanelScanner({ unavailable: null, read, grid, look } as unknown as OcrClient, {
       area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
       catalog: () => buildCatalog([entry('Divine Orb', 1)]),
       gridItems: () => new Map([['Art/G', [entry('Omen of Greater Exaltation', 0.2)]]])
@@ -156,13 +156,88 @@ describe('PanelScanner fast Ritual reads', () => {
       })
     )
     scanner.setActive(true, true)
-    await cleared
+    return { read, grid, look, shown, scanner, cleared }
+  }
+
+  it('matches pictures again only when they changed, and drops the tags at the first look without a window', async () => {
+    const s = scan([{ ...open, changed: true }, open, open, open])
+    await s.cleared
+    s.scanner.dispose()
+    // One full read with its grid, one grid for the change, then looks alone: no wait for another read.
+    expect(s.read).toHaveBeenCalledTimes(1)
+    expect(s.grid).toHaveBeenCalledTimes(2)
+    expect(s.look).toHaveBeenCalledTimes(5)
+    expect(s.shown).toEqual([1, 0])
+  })
+
+  it('keeps the tags while the title still shows under a huge description', async () => {
+    const s = scan([open, { ...open, lines: 0.28 }, { ...open, lines: 0.28 }, open])
+    await s.cleared
+    s.scanner.dispose()
+    expect(s.look).toHaveBeenCalledTimes(5)
+    expect(s.shown).toEqual([1, 0])
+  })
+})
+
+describe('steady Ritual tags', () => {
+  const items = new Map([
+    ['Art/A', [entry('Omen of Amelioration', 0.1)]],
+    ['Art/B', [entry('Omen of Light', 2)]]
+  ])
+  type Cell = GridResult['cells'][number]
+  const cell = (col: number, row: number, key: string, more: Partial<Cell> = {}): Cell => ({ col, row, key, score: 0.95, second: 0.6, ...more })
+  const found = (cells: Cell[], lines: OcrLine[] = []) => gridMatches({ x: 300, y: 200, cell: 50, cells }, items, lines)
+  const names = (ms: ReturnType<typeof found>): string[] => ms.map((m) => `${m.cell!.col},${m.cell!.row} ${m.quantity}x ${m.entry.name} ${m.confidence}`)
+
+  it('keeps a covered cell for a moment, then lets it go', () => {
+    const mem = new GridMemory()
+    const both = names(mem.steady(found([cell(0, 0, 'Art/A'), cell(1, 2, 'Art/B')]), 0))
+    expect(both).toHaveLength(2)
+    expect(names(mem.steady(found([cell(1, 2, 'Art/B')]), 300))).toEqual(both)
+    expect(names(mem.steady(found([cell(1, 2, 'Art/B')]), HOLD_MS))).toEqual(both)
+    expect(names(mem.steady(found([cell(1, 2, 'Art/B')]), HOLD_MS + 1))).toEqual([both[1]])
+  })
+
+  it('does not let one read change a count or its certainty', () => {
+    const mem = new GridMemory()
+    const first = names(mem.steady(found([cell(0, 0, 'Art/A')], [word('3', 302, 203)]), 0))
+    expect(first).toEqual(['0,0 3x Omen of Amelioration sure'])
+    expect(names(mem.steady(found([cell(0, 0, 'Art/A', { second: 0.9 })]), 250))).toEqual(first)
+  })
+
+  it('shows a new item at once, also when it covers the old one', () => {
+    const mem = new GridMemory()
+    mem.steady(found([cell(0, 0, 'Art/A')]), 0)
+    expect(names(mem.steady(found([cell(0, 0, 'Art/B')]), 250))).toEqual(['0,0 1x Omen of Light sure'])
+    mem.steady(found([cell(1, 1, 'Art/A')]), 500)
+    expect(names(mem.steady(found([cell(0, 0, 'Art/B', { w: 2, h: 3 })]), 750))).toEqual(['0,0 1x Omen of Light sure'])
+  })
+
+  it('sends the tags once while the mouse passes over the items', async () => {
+    const a = cell(0, 0, 'Art/A')
+    const b = cell(1, 2, 'Art/B')
+    const reads = [[a, b], [b], [a, b], [a], [a, b], [b], [a, b]]
+    const lines = [word('FAVOURS', 576, 143, 94, 19), word('Omen of Light', 700, 400, 90, 14)]
+    let done = (): void => undefined
+    const all = new Promise<void>((resolve) => (done = resolve))
+    const grid = vi.fn(async () => {
+      const cells = reads.shift()
+      if (!cells) done()
+      return { x: 307, y: 266, cell: 52.6, cells: cells ?? [a, b] }
+    })
+    const look = async (): Promise<GridLook> => ({ lines: 0.6, changed: true, sameHead: true, head: 'h' })
+    const ocr = { unavailable: null, read: async () => ({ changed: true, fingerprint: 'a', lines, ms: 5 }), grid, look } as unknown as OcrClient
+    const scanner = new PanelScanner(ocr, {
+      area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+      catalog: () => buildCatalog([entry('Omen of Light', 2)]),
+      gridItems: () => items
+    })
+    const sent: number[] = []
+    scanner.on('labels', (l: PanelLabels) => sent.push(l.matches.length))
+    scanner.setActive(true, true)
+    await all
     scanner.dispose()
-    // A full read found the window; then the grid alone (2 hits, 2 misses, tags kept); then a full
-    // read confirmed it gone. The tags were sent once (unchanged reads are not resent), cleared once.
-    expect(read).toHaveBeenCalledTimes(2)
-    expect(grid).toHaveBeenCalledTimes(6)
-    expect(shown).toEqual([1, 0])
+    expect(sent).toEqual([2])
   })
 })
 

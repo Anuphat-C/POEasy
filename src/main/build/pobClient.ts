@@ -5,6 +5,12 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 
+/**
+ * Path of Building's game data takes close to 300 MB, so the engine is closed when nothing has
+ * asked it anything for this long. Opening it again takes a few seconds.
+ */
+export const ENGINE_IDLE_MS = 5 * 60_000
+
 interface Pending {
   resolve: (v: Record<string, unknown>) => void
   reject: (e: Error) => void
@@ -34,16 +40,21 @@ export function enginePaths(): EnginePaths {
  * Talks to poeasy-pob.exe, which runs Path of Building's calculations without a window.
  * Requests run one at a time inside the engine; a crash rejects what was waiting and the
  * next request starts a fresh engine ('restart' is emitted so the build can be reloaded).
+ * The same goes for an engine closed because nobody was using it.
  */
 export class PobClient extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null
   private pending = new Map<number, Pending>()
   private nextId = 1
   private stderrTail: string[] = []
+  private idleTimer: NodeJS.Timeout | null = null
   /** Set when the engine cannot run at all (missing files). */
   unavailable: string | null = null
 
-  constructor(private readonly paths: EnginePaths = enginePaths()) {
+  constructor(
+    private readonly paths: EnginePaths = enginePaths(),
+    private readonly idleMs = ENGINE_IDLE_MS
+  ) {
     super()
   }
 
@@ -60,9 +71,11 @@ export class PobClient extends EventEmitter {
         reject(err as Error)
         return
       }
+      this.stopIdleTimer()
       const id = this.nextId++
       const timer = setTimeout(() => {
         this.pending.delete(id)
+        this.startIdleTimer()
         reject(new Error('Path of Building took too long to answer'))
       }, timeoutMs)
       this.pending.set(id, { resolve: resolve as Pending['resolve'], reject, timer })
@@ -70,7 +83,22 @@ export class PobClient extends EventEmitter {
     })
   }
 
+  private stopIdleTimer(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer)
+    this.idleTimer = null
+  }
+
+  private startIdleTimer(): void {
+    this.stopIdleTimer()
+    if (!this.child || this.pending.size) return
+    this.idleTimer = setTimeout(() => {
+      this.dispose()
+      this.emit('restart')
+    }, this.idleMs)
+  }
+
   dispose(): void {
+    this.stopIdleTimer()
     const child = this.child
     this.child = null
     child?.kill()
@@ -102,6 +130,7 @@ export class PobClient extends EventEmitter {
     child.on('exit', (code) => {
       if (this.child !== child) return
       this.child = null
+      this.stopIdleTimer()
       const tail = this.stderrTail.slice(-5).join(' | ')
       if (tail) console.error('[pob] exited', code, tail)
       this.failAll(new Error(`Path of Building stopped unexpectedly (${code ?? 'killed'})`))
@@ -132,6 +161,7 @@ export class PobClient extends EventEmitter {
     if (!p) return
     this.pending.delete(msg.id)
     clearTimeout(p.timer)
+    this.startIdleTimer()
     if (msg.ok) p.resolve(msg)
     else p.reject(new Error(msg.error ?? 'Path of Building error'))
   }

@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import type { PanelScanState, PriceEntry, Rect } from '@shared/types'
 import { type Catalog, type OcrLine, type PanelMatch, bestMatch, matchLines, panelKind } from './matcher'
 import type { OcrClient } from './ocrClient'
-import { type GridGuess, gridMatches, ritualGridGuess } from './ritualGrid'
+import { type GridGuess, GridMemory, LINES_CLEAR, gridMatches, ritualGridGuess, stillOpen } from './ritualGrid'
 
 /** Ritual and Expedition panels open on the left of the game picture; the right half is the inventory. */
 const REGION_WIDTH = 0.55
@@ -10,12 +10,29 @@ const INTERVAL_MS = 500
 /** After this long without finding anything, read less often to save CPU. */
 const IDLE_AFTER_MS = 20_000
 const IDLE_INTERVAL_MS = 900
-/** With the Ritual window found, only its picture grid is read (about 0.2 s), this often... */
+/** With the Ritual window found, a quick look (some milliseconds) checks this often that it is open... */
+const LOOK_MS = 80
+/** ...its pictures are matched again (about 0.2 s) when they changed, at most this often... */
 const GRID_MS = 250
-/** ...and the whole panel again this often, in case it moved or closed. */
+/** ...and the whole panel is read this often, for stack counts and in case it moved. */
 const FULL_EVERY_MS = 3000
-/** Grid reads in a row with nothing matched before the tags go (one miss keeps them steady). */
-const GRID_MISSES = 2
+/** After the window closed: a moment for it to fade, or its last glimpse would bring the tags back. */
+const AFTER_CLOSE_MS = 400
+
+interface RitualWindow {
+  guess: GridGuess
+  /** Text of the last full read; stack counts come from it. */
+  lines: OcrLine[]
+  cells: PanelMatch[]
+  /** Most cells matched since the last full read. */
+  hits: number
+  fullAt: number
+  gridAt: number
+  /** What the cells looked like when they were matched. */
+  print?: string
+  /** What the window's title looks like. */
+  head?: string
+}
 
 export interface PanelLabels {
   matches: PanelMatch[]
@@ -44,7 +61,8 @@ export class PanelScanner extends EventEmitter {
   private shown = false
   private current: PanelScanState = { status: 'off', message: null, lastReadMs: null, found: 0 }
   /** The Ritual grid found by the last full read, read on its own until the next full read. */
-  private ritual: { guess: GridGuess; lines: OcrLine[]; text: PanelMatch[]; fullAt: number; misses: number } | null = null
+  private ritual: RitualWindow | null = null
+  private readonly memory = new GridMemory()
   /** What the overlay shows now, so an identical read does not redraw it. */
   private signature = ''
 
@@ -76,6 +94,7 @@ export class PanelScanner extends EventEmitter {
       if (this.timer) clearTimeout(this.timer)
       this.timer = null
       this.ritual = null
+      this.memory.clear()
       this.clearLabels()
     }
   }
@@ -118,25 +137,52 @@ export class PanelScanner extends EventEmitter {
         // Only the Ritual favours window and the Expedition vendors get prices.
         const lines = res.lines ?? []
         const kind = panelKind(lines)
-        const text = kind ? matchLines(lines, catalog) : []
-        const matches = [...text]
+        let matches = kind ? matchLines(lines, catalog) : []
+        let kept: PanelMatch[] = []
         // The Ritual favours window shows pictures, not names: match those too. A read that misses
         // the title while the grid was just there tries the grid where it was.
         const items = kind === 'ritual' || this.ritual ? this.ctx.gridItems() : null
         const guess = items?.size ? (ritualGridGuess(lines, area.height) ?? this.ritual?.guess ?? null) : null
+        const before = this.ritual
         this.ritual = null
         if (guess && items) {
           try {
-            const grid = await this.ocr.grid(guess)
-            const cells = gridMatches(grid, items, lines)
-            matches.push(...cells)
-            if (cells.length)
-              this.ritual = { guess: { ...guess, x: grid.x, y: grid.y, cell: grid.cell }, lines, text, fullAt: Date.now(), misses: 0 }
+            let grid = await this.ocr.grid(guess)
+            let cells = gridMatches(grid, items, lines)
+            // An item's description over the grid hides the lines it is placed by. Fewer matches than
+            // last time: try the place that worked, or the tags would be off until the next full read.
+            if (before && cells.length < before.hits) {
+              const again = await this.ocr.grid(before.guess, undefined, 3)
+              const there = gridMatches(again, items, lines)
+              if (there.length >= cells.length) {
+                grid = { ...again, ...before.guess, cells: again.cells }
+                cells = there
+              }
+            }
+            // With the window still there, a covered cell keeps its tag for a moment.
+            if (kind === 'ritual' || cells.length) kept = this.memory.steady(cells)
+            if (kept.length)
+              this.ritual = {
+                guess: { ...guess, x: grid.x, y: grid.y, cell: grid.cell },
+                lines,
+                cells,
+                hits: cells.length,
+                fullAt: Date.now(),
+                gridAt: 0,
+                head: before?.head
+              }
           } catch (err) {
             console.warn('[scan] ritual grid:', err instanceof Error ? err.message : err)
+            // Not a reason to take the tags away; read again even if the picture stays the same.
+            if (kind === 'ritual') kept = this.memory.steady([])
+            this.fingerprint = undefined
           }
           if (!this.running) return
         }
+        // The grid says it all: a name read in an item's description would only add a second tag
+        // that comes and goes with the mouse.
+        if (kept.length) matches = kept
+        else this.memory.clear()
         if (matches.length) this.lastFoundAt = Date.now()
         this.show(matches)
         this.setState({ status: 'reading', message: null, lastReadMs: res.ms, found: matches.length })
@@ -152,32 +198,44 @@ export class PanelScanner extends EventEmitter {
       }
       this.setState({ status: 'error', message })
     }
-    if (this.ritual) return this.schedule(GRID_MS)
+    if (this.ritual) return this.schedule(0)
     const idle = Date.now() - this.lastFoundAt > IDLE_AFTER_MS
     this.schedule(idle ? IDLE_INTERVAL_MS : INTERVAL_MS)
   }
 
   /**
-   * Reads only the Ritual grid where the last full read found it (already lined up, so it barely
-   * needs nudging). Returns when to read next, or null to do a full read now.
+   * Checks on the Ritual grid where the last full read found it, and matches its pictures again when
+   * they changed. Returns when to check next, or null to do a full read now.
    */
   private async gridTick(): Promise<number | null> {
     const r = this.ritual!
     const items = this.ctx.gridItems()
     if (!items?.size) return null
     try {
-      const grid = await this.ocr.grid(r.guess, undefined, 3)
-      if (!this.running || this.ritual !== r) return GRID_MS
-      const cells = gridMatches(grid, items, r.lines)
-      if (cells.length) {
-        r.misses = 0
-        this.lastFoundAt = Date.now()
-        this.show([...r.text, ...cells])
-        return GRID_MS
+      const look = await this.ocr.look(r.guess, r.print, r.head)
+      if (!this.running || this.ritual !== r) return LOOK_MS
+      if (!stillOpen(look)) {
+        this.ritual = null
+        this.memory.clear()
+        this.fingerprint = undefined
+        this.clearLabels()
+        this.setState({ found: 0 })
+        return AFTER_CLOSE_MS
       }
-      // Nothing there: the window may be closing, or a tooltip is over it. Keep the tags for one
-      // read, then let a full read decide.
-      if (++r.misses < GRID_MISSES) return GRID_MS
+      if (look.lines >= LINES_CLEAR) r.head = look.head
+      if (look.changed && Date.now() - r.gridAt >= GRID_MS) {
+        const grid = await this.ocr.grid(r.guess, undefined, 3)
+        if (!this.running || this.ritual !== r) return LOOK_MS
+        r.gridAt = Date.now()
+        r.print = grid.print
+        r.cells = gridMatches(grid, items, r.lines)
+        r.hits = Math.max(r.hits, r.cells.length)
+        // The window may have closed meanwhile: look again before showing anything new.
+        return 0
+      }
+      if (r.cells.length) this.lastFoundAt = Date.now()
+      this.show(this.memory.steady(r.cells))
+      return LOOK_MS
     } catch (err) {
       console.warn('[scan] ritual grid:', err instanceof Error ? err.message : err)
     }

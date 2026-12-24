@@ -270,6 +270,83 @@ pub fn refine(frame: &Frame, guess: &Grid, reach: i32) -> Grid {
     Grid { x: best.1, y: best.2, cell: best.3, cols: guess.cols, rows: guess.rows }
 }
 
+/// How tall the window's head (title and tribute bar) above the grid is, in cells.
+pub const HEAD: f64 = 2.3;
+
+fn mean(frame: &Frame, x0: f64, y0: f64, x1: f64, y1: f64, step: usize) -> f32 {
+    let mut sum = 0f32;
+    let mut n = 0f32;
+    for y in (y0.round().max(0.0) as u32..(y1.round().max(0.0) as u32).min(frame.height)).step_by(step) {
+        for x in (x0.round().max(0.0) as u32..(x1.round().max(0.0) as u32).min(frame.width)).step_by(step) {
+            sum += brightness(frame, x, y);
+            n += 1.0;
+        }
+    }
+    if n > 0.0 { sum / n } else { 0.0 }
+}
+
+/// Share of the grid's line pieces (one side of one cell each) that can be seen: brighter than what
+/// lies 5 pixels to both sides. About 0.85 for an open window, 0.6 with an item's description over
+/// it, and at most 0.3 when the window is gone.
+pub fn visible_lines(frame: &Frame, grid: &Grid) -> f64 {
+    let (cols, rows, cell) = (grid.cols, grid.rows, grid.cell);
+    let piece = |pos: f64, from: f64, vertical: bool| -> bool {
+        let (a, b) = (from + cell * 0.2, from + cell * 0.8);
+        let at = |off: f64| {
+            let p = (pos + off).round();
+            if vertical { mean(frame, p, a, p + 1.0, b, 1) } else { mean(frame, a, p, b, p + 1.0, 1) }
+        };
+        at(-1.0).max(at(0.0)).max(at(1.0)) - at(-5.0).max(at(5.0)) > 4.0
+    };
+    let mut seen = 0;
+    for k in 0..=cols {
+        seen += (0..rows).filter(|&r| piece(grid.x + k as f64 * cell, grid.y + r as f64 * cell, true)).count();
+    }
+    for k in 0..=rows {
+        seen += (0..cols).filter(|&c| piece(grid.y + k as f64 * cell, grid.x + c as f64 * cell, false)).count();
+    }
+    seen as f64 / ((cols + 1) * rows + (rows + 1) * cols) as f64
+}
+
+/// Brightness levels (one hex digit each) of w x h patches of an area.
+fn levels(frame: &Frame, area: [f64; 4], w: u32, h: u32) -> String {
+    let [x, y, aw, ah] = area;
+    let (pw, ph) = (aw / w as f64, ah / h as f64);
+    let patch = |i: u32| {
+        let (px, py) = (x + (i % w) as f64 * pw, y + (i / w) as f64 * ph);
+        let level = mean(frame, px, py, px + pw, py + ph, 2) as u32 / 16;
+        char::from_digit(level.min(15), 16).unwrap_or('f')
+    };
+    (0..w * h).map(patch).collect()
+}
+
+/// What the cells look like, 4 x 4 patches each: tells whether matching them again is worth it.
+pub fn cells_print(frame: &Frame, grid: &Grid) -> String {
+    let area = [grid.x, grid.y, grid.cell * grid.cols as f64, grid.cell * grid.rows as f64];
+    levels(frame, area, grid.cols * 4, grid.rows * 4)
+}
+
+/// Whether two prints show the same cells. Strict: one patch may waver, a changed item may not hide.
+pub fn same_cells(a: &str, b: &str) -> bool {
+    let off = |(x, y): (char, char)| (x.to_digit(16).unwrap_or(0) as i32 - y.to_digit(16).unwrap_or(0) as i32).abs() > 1;
+    a.len() == b.len() && a.chars().zip(b.chars()).filter(|&p| off(p)).count() <= 1
+}
+
+/// What the window's head looks like.
+pub fn head_print(frame: &Frame, grid: &Grid) -> String {
+    let area = [grid.x, grid.y - HEAD * grid.cell, grid.cell * grid.cols as f64, (HEAD - 0.1) * grid.cell];
+    levels(frame, area, 48, 9)
+}
+
+/// Whether two head prints show the same thing, whatever their overall brightness.
+pub fn same_head(a: &str, b: &str) -> bool {
+    let feature = |s: &str| normalise(s.chars().map(|c| c.to_digit(16).unwrap_or(0) as f32).collect());
+    match (feature(a), feature(b)) {
+        (Some((a, _)), Some((b, _))) if a.len() == b.len() => dot(&a, &b) > 0.85,
+        _ => false,
+    }
+}
+
 pub struct CellMatch {
     pub col: u32,
     pub row: u32,
