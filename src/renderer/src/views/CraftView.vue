@@ -8,12 +8,12 @@ import {
   CURRENCIES,
   type CurrencyInfo,
   EQUAL_WEIGHTS,
-  LIMITS,
   type MeasuredWeights,
   OMENS,
   type OmenId,
   type PoolMod,
   type RolledMod,
+  type Upcoming,
   type WeightModel,
   affixCounts,
   applyChecked,
@@ -23,6 +23,7 @@ import {
   currencyInfo,
   itemGameText,
   itemName,
+  limitsOf,
   makeBench,
   measuredWeights,
   modOf,
@@ -34,8 +35,10 @@ import {
   reforge,
   rerollReveal,
   slotType,
-  startReveal
+  startReveal,
+  upcoming
 } from '@shared/craft'
+import { ALLOYS, EXTRA_ESSENCES, RUNE } from '@shared/craftExpedition'
 import { type Move, type Targets, isHit } from '@shared/craftSim'
 import { type ModFlag, addByHand, canAddByHand, removeByHand, removeEnchant, setValues, toggleFlag } from '@shared/craftEdit'
 import { parseGameItem } from '@shared/craftPaste'
@@ -44,7 +47,7 @@ import { type InventoryItem, type ItemDraft, type Spending, itemSize } from '@sh
 import type { PriceEntry } from '@shared/types'
 import ContextMenu, { type MenuItem } from '../components/ContextMenu.vue'
 import CraftGoal from '../components/craft/CraftGoal.vue'
-import CraftItemCard from '../components/craft/CraftItemCard.vue'
+import CraftItemCard, { type MenuTarget } from '../components/craft/CraftItemCard.vue'
 import CraftPool from '../components/craft/CraftPool.vue'
 import CraftSpending from '../components/craft/CraftSpending.vue'
 import CraftStart from '../components/craft/CraftStart.vue'
@@ -78,6 +81,7 @@ onMounted(async () => {
   const names = [
     ...CURRENCIES.map((c) => c.ninja),
     ...(answer.result?.essences ?? []).map((e) => e.name),
+    ...[...ALLOYS, ...EXTRA_ESSENCES].map((a) => a.name),
     ...Object.values(OMENS).map((o) => o.name),
     'Divine Orb',
     'Exalted Orb'
@@ -205,7 +209,7 @@ const omensFor = (id: string): OmenId[] => omens.value.filter((o) => info(id).om
 const check = (id: string, aim: Aim = {}) =>
   bench.value && item.value ? canApply(bench.value, item.value, id, omensFor(id), aim) : { ok: false, reason: '' }
 
-const stash = computed<CurrencyInfo[]>(() => (bench.value ? [...CURRENCIES, ...bench.value.essenceInfo.values()] : []))
+const stash = computed<CurrencyInfo[]>(() => (bench.value ? [...bench.value.alloyInfo.values(), ...CURRENCIES, ...bench.value.essenceInfo.values()] : []))
 const heldInfo = computed(() => (held.value ? info(held.value) : null))
 const heldCheck = computed(() => (held.value ? check(held.value) : null))
 const targeting = computed(() => (heldInfo.value?.target && heldCheck.value?.ok ? heldInfo.value.target : null))
@@ -215,6 +219,31 @@ const heldHint = computed(() => {
   if (heldInfo.value.target === 'suffix') return 'Click the suffix to replace'
   if (heldInfo.value.target) return 'Click the mod to replace'
   return omensFor(held.value!).length ? `Click to use with ${omensFor(held.value!).map(omenShort).join(', ')}` : 'Click to use'
+})
+
+/**
+ * The mods about to change, lit up as in the game: for the currency in hand, or with an omen on
+ * and nothing in hand, for the currency that omen changes.
+ */
+const preview = computed<(Upcoming & { id: string }) | null>(() => {
+  const b = bench.value
+  const it = item.value
+  if (!b || !it) return null
+  const ids = held.value ? [held.value] : omens.value.length ? [lastUsed.value, ...stash.value.map((c) => c.id)] : []
+  for (const id of ids) {
+    if (!held.value && !omens.value.every((o) => info(id).omens.includes(o))) continue
+    const next = upcoming(b, it, id, omensFor(id))
+    if (next) return { ...next, id }
+  }
+  return null
+})
+const VERB: Record<Upcoming['verb'], string> = { replace: 'replaces', remove: 'removes', reroll: 'rerolls', transform: 'transforms', fracture: 'fractures' }
+const previewNote = computed(() => {
+  const p = preview.value
+  if (!p) return ''
+  const n = p.mods.length
+  const which = p.count >= n ? (n === 1 ? 'the lit mod' : `all ${n} lit mods`) : `${p.count === 1 ? 'one' : 'two'} of the ${n} lit mods, at random`
+  return `${info(p.id).name} ${VERB[p.verb]} ${which}${p.maybe ? ', or takes the free slot' : ''}.`
 })
 
 function pick(id: string): void {
@@ -289,9 +318,9 @@ function removeMod(index: number): void {
   byHand(after, describe(it, after))
 }
 
-const menu = ref<{ x: number; y: number; index: number | 'enchant' | null; items: MenuItem[] } | null>(null)
+const menu = ref<{ x: number; y: number; index: MenuTarget | null; items: MenuItem[] } | null>(null)
 const modDialog = ref<{ index: number; view: 'values' | 'details' } | null>(null)
-function openMenu(index: number | 'enchant' | null, at: { x: number; y: number }): void {
+function openMenu(index: MenuTarget | null, at: { x: number; y: number }): void {
   const b = bench.value
   const it = item.value
   if (!b || !it) return
@@ -309,6 +338,7 @@ function openMenu(index: number | 'enchant' | null, at: { x: number; y: number }
       { id: 'clear', label: 'Remove all modifiers', disabled: !it.mods.length, danger: true, apart: true }
     ]
   } else if (index === 'enchant') items = [{ id: 'remove', label: 'Remove corruption', danger: true }]
+  else if (typeof index === 'string') items = [{ id: 'remove', label: 'Remove rune', danger: true }]
   else {
     const r = it.mods[index]
     const mod = modOf(b, r)
@@ -339,6 +369,10 @@ function pickMenu(id: string): void {
   else if (id === 'clear') byHand({ ...it, mods: [] }, 'Removed every modifier')
   else if (index === 'enchant') byHand(removeEnchant(it), 'Removed the corruption')
   else if (index === null) return
+  else if (typeof index === 'string') {
+    const rune = index.slice(5)
+    byHand({ ...it, runes: it.runes?.filter((r) => r !== rune) }, `Removed ${RUNE.get(rune)?.name ?? 'the rune'}`)
+  }
   else if (id === 'remove') removeMod(index)
   else if (id === 'details' || id === 'values') modDialog.value = { index, view: id }
   else {
@@ -361,6 +395,8 @@ function changeTier(mod: PoolMod): void {
 }
 
 /* ------------------------------------------------- Well of Souls, Reforge */
+/** Choices only a bone gives, said beside them. */
+const SPECIAL: Record<string, string> = { desecrated: 'Abyss only', otherworldly: 'Otherworldly' }
 const revealing = computed(() => {
   const it = item.value
   if (!it) return null
@@ -428,6 +464,7 @@ function describe(before: CraftItem, after: CraftItem): string {
   if (fractured.length) parts.push(`fractured ${fractured.map(label).join('; ')}`)
   const rerolled = after.mods.some((r) => was.has(key(r)) && was.get(key(r))!.values.join() !== r.values.join())
   if (!removed.length && !added.length && rerolled) parts.push('rerolled the numbers')
+  for (const r of after.runes ?? []) if (!before.runes?.includes(r)) parts.push(`socketed ${RUNE.get(r)?.name}`)
   if (after.corrupted && !before.corrupted) {
     if (after.enchant && !before.enchant) parts.push(`corrupted with ${modText(bench.value!.byId.get(after.enchant.id)!, after.enchant.values).join(', ')}`)
     else if ((after.sockets ?? 0) > (before.sockets ?? 0)) parts.push('corrupted with an extra socket')
@@ -447,7 +484,7 @@ watch(base, async (b) => {
   if (base.value === b) art.value = found[b.name] ?? null
 })
 const counts = computed(() => (bench.value && item.value ? affixCounts(bench.value, item.value) : { prefixes: 0, suffixes: 0 }))
-const limit = computed(() => (item.value ? LIMITS[item.value.rarity] : 0))
+const limit = computed(() => (item.value ? limitsOf(item.value) : { Prefix: 0, Suffix: 0 }))
 const wanted = (id: string): boolean => !!bench.value && isHit(bench.value, targets.value, id)
 
 const spent = computed(() => {
@@ -644,6 +681,7 @@ function tryOnBuild(): void {
             :item="item"
             :image="art"
             :targeting="targeting"
+            :upcoming="preview"
             :wanted="wanted"
             @pick-mod="pickMod"
             @reveal="reveal"
@@ -651,9 +689,10 @@ function tryOnBuild(): void {
           />
         </div>
         <p class="slots">
-          <span :class="{ full: counts.prefixes >= limit && limit > 0 }">Prefixes {{ counts.prefixes }} / {{ limit }}</span>
-          <span :class="{ full: counts.suffixes >= limit && limit > 0 }">Suffixes {{ counts.suffixes }} / {{ limit }}</span>
+          <span :class="{ full: counts.prefixes >= limit.Prefix && limit.Prefix > 0 }">Prefixes {{ counts.prefixes }} / {{ limit.Prefix }}</span>
+          <span :class="{ full: counts.suffixes >= limit.Suffix && limit.Suffix > 0 }">Suffixes {{ counts.suffixes }} / {{ limit.Suffix }}</span>
         </p>
+        <p class="about" role="status">{{ previewNote }}</p>
         <p v-if="message" class="message" role="status">{{ message }}</p>
         <CraftSpending :rows="spent.rows" :total="spent.divine" :unpriced="spent.unpriced" :money="money" />
         <div v-if="leftOff.length" class="left-off">
@@ -679,11 +718,11 @@ function tryOnBuild(): void {
             v-for="(opt, i) in revealing.slot.unrevealed!.options"
             :key="i"
             class="choice"
-            :class="{ abyss: bench.byId.get(opt.id)?.pool === 'desecrated' }"
+            :class="{ abyss: !!SPECIAL[bench.byId.get(opt.id)?.pool ?? ''] }"
             @click="choose(i)"
           >
             <span v-for="(t, j) in modText(bench.byId.get(opt.id)!, opt.values)" :key="j">{{ t }}</span>
-            <small v-if="bench.byId.get(opt.id)?.pool === 'desecrated'">Abyss only</small>
+            <small v-if="SPECIAL[bench.byId.get(opt.id)?.pool ?? '']">{{ SPECIAL[bench.byId.get(opt.id)?.pool ?? ''] }}</small>
           </button>
           <button v-if="revealing.slot.unrevealed!.rerolls" class="btn btn-small" @click="reroll">Reroll the choices (Abyssal Echoes)</button>
         </section>
@@ -826,6 +865,14 @@ h3 {
 .holding .drop.refuse {
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 55%, transparent);
   cursor: not-allowed;
+}
+/* Always there, so nothing below it jumps when a currency is picked up. */
+.about {
+  min-height: 1.4em;
+  margin: 0;
+  color: #e9b949;
+  font-size: var(--t-xs);
+  text-align: center;
 }
 .slots {
   display: flex;

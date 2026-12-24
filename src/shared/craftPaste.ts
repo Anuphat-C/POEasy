@@ -7,6 +7,7 @@ import {
   type CraftBase,
   type CraftData,
   type CraftItem,
+  type ModPool,
   type PoolMod,
   type Rarity,
   type RolledMod,
@@ -14,6 +15,7 @@ import {
   makeBench,
   rangesOf
 } from './craft'
+import { RUNES, runeSockets } from './craftExpedition'
 
 export interface PastedItem {
   base: CraftBase
@@ -70,6 +72,13 @@ function valuesFor(m: LineMatcher, lines: string[]): { values: number[]; off: nu
     else if (v > hi + 0.01) off += (v - hi) / Math.max(1, hi)
   }
   return { values, off }
+}
+
+/** How likely a line is from a pool (0 is likeliest), given what the game wrote after it. */
+function poolRank(pool: ModPool | undefined, tags: string[]): number {
+  if (tags.includes('desecrated')) return pool === 'desecrated' || pool === 'otherworldly' ? 0 : 1
+  if (tags.includes('crafted') && (pool === 'alloy' || pool === 'essence')) return 0
+  return pool === 'normal' ? 0 : pool === 'essence' || pool === 'alloy' || pool === 'rune' ? 1 : 2
 }
 
 const RARITY: Record<string, Rarity | 'unique'> = { normal: 'normal', magic: 'magic', rare: 'rare', unique: 'unique' }
@@ -131,7 +140,7 @@ export function parseGameItem(text: string, data: CraftData): PastedItem | { err
       type Found = { m: LineMatcher; values: number[]; n: number; off: number }
       let best: Found | null = null
       const rank = (x: LineMatcher): number =>
-        (tags.includes('desecrated') ? (x.mod.pool === 'desecrated' ? 0 : 1) : x.mod.pool === 'normal' ? 0 : x.mod.pool === 'essence' ? 1 : 2) * 10 - x.res.length
+        poolRank(x.mod.pool, tags) * 10 - x.res.length
       // In range beats out of range; then more lines, the likelier pool, and the nearer roll.
       const better = (a: Found, b: Found): boolean =>
         (a.off === 0) !== (b.off === 0) ? a.off === 0 : a.n !== b.n ? a.n > b.n : rank(a.m) !== rank(b.m) ? rank(a.m) < rank(b.m) : a.off < b.off
@@ -160,8 +169,9 @@ export function parseGameItem(text: string, data: CraftData): PastedItem | { err
         id: best.m.mod.id,
         values: best.values,
         fractured: tags.includes('fractured') || undefined,
-        desecrated: tags.includes('desecrated') || best.m.mod.pool === 'desecrated' || undefined,
+        desecrated: tags.includes('desecrated') || best.m.mod.pool === 'desecrated' || best.m.mod.pool === 'otherworldly' || undefined,
         essence: best.m.mod.pool === 'essence' || undefined,
+        alloy: best.m.mod.pool === 'alloy' || undefined,
         crafted: tags.includes('crafted') || undefined
       })
       i += best.n - 1
@@ -171,9 +181,21 @@ export function parseGameItem(text: string, data: CraftData): PastedItem | { err
     if (found.length) unmatched.push(...missed)
   }
 
+  // Runes that change what the item can have, and sockets past what an Artificer's Orb gives.
+  const socketed = lines.map((l) => l.replace(/\s*\((rune|augment)\)$/i, '').toLowerCase())
+  const runes = RUNES.filter((r) => socketed.some((l) => l.replace('modifiers', 'modifier') === r.line.toLowerCase().replace('modifiers', 'modifier')))
+  const sockets = Math.max(0, (/^Sockets:\s*([S ]+)$/m.exec(text)?.[1].match(/S/g)?.length ?? 0) - runeSockets(base))
   return {
     base,
-    item: { baseId: base.id, itemLevel: Math.max(1, Math.min(100, ilvl)), rarity, mods, corrupted: corrupted || undefined },
+    item: {
+      baseId: base.id,
+      itemLevel: Math.max(1, Math.min(100, ilvl)),
+      rarity,
+      mods,
+      corrupted: corrupted || undefined,
+      sockets: sockets || undefined,
+      runes: runes.length ? runes.map((r) => r.id) : undefined
+    },
     unmatched
   }
 }

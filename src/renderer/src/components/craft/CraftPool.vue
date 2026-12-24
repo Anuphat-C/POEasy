@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { type Bench, type CraftItem, type OmenId, type PoolMod, canApply, currencyInfo, modOf, modText, nextModOdds } from '@shared/craft'
 import { canAddByHand } from '@shared/craftEdit'
+import { RUNE } from '@shared/craftExpedition'
 import type { Targets } from '@shared/craftSim'
 import { type TagFilter, cycleTag, passesTags, tagsIn, tagsOf } from '@shared/craftTags'
 
@@ -22,12 +23,17 @@ const targets = defineModel<Targets>('targets', { required: true })
 const filter = defineModel<TagFilter>('filter', { required: true })
 const emit = defineEmits<{ toggle: [mod: PoolMod] }>()
 
-type Side = 'Prefix' | 'Suffix' | 'Desecrated' | 'Essence' | 'Corrupted'
+type Side = 'Prefix' | 'Suffix' | 'Rune' | 'Essence' | 'Alloy' | 'Desecrated' | 'Otherworldly' | 'Genesis' | 'Blood' | 'Corrupted'
 const SIDES: { id: Side; label: string; note?: string }[] = [
   { id: 'Prefix', label: 'Prefixes' },
   { id: 'Suffix', label: 'Suffixes' },
-  { id: 'Desecrated', label: 'Abyss only', note: 'These come only from bones, revealed at the Well of Souls.' },
-  { id: 'Essence', label: 'Essence only', note: 'These come only from essences.' },
+  { id: 'Rune', label: 'Rune' },
+  { id: 'Essence', label: 'Essence', note: 'These come only from essences.' },
+  { id: 'Alloy', label: 'Alloy', note: 'These come only from Alloys (Expedition).' },
+  { id: 'Desecrated', label: 'Abyss', note: 'These come only from bones, revealed at the Well of Souls.' },
+  { id: 'Otherworldly', label: 'Otherworldly', note: 'These come only from an Altered Collarbone, revealed at the Well of Souls.' },
+  { id: 'Genesis', label: 'Genesis Tree', note: 'Only jewellery born from the Genesis Tree (Breach) has these. No currency adds them, but you can put them on by hand.' },
+  { id: 'Blood', label: 'Bloodmark', note: 'These come only from Bloodvials, at the Reforging Bench.' },
   { id: 'Corrupted', label: 'Corrupted', note: 'Enchantments a Vaal Orb can add. An item holds one.' }
 ]
 const side = ref<Side>('Prefix')
@@ -37,14 +43,26 @@ const sources = computed<Record<Side, PoolMod[]>>(() => {
   return {
     Prefix: b.pool.filter((m) => m.type === 'Prefix'),
     Suffix: b.pool.filter((m) => m.type === 'Suffix'),
-    Desecrated: b.desecrated,
+    Rune: b.runeMods,
     Essence: all.filter((m) => m.pool === 'essence'),
+    Alloy: all.filter((m) => m.pool === 'alloy'),
+    Desecrated: b.desecrated,
+    Otherworldly: b.otherworldly,
+    Genesis: all.filter((m) => m.pool === 'genesis'),
+    Blood: all.filter((m) => m.pool === 'bloodmark'),
     Corrupted: all.filter((m) => m.pool === 'corrupted')
   }
 })
 const sides = computed(() => SIDES.filter((s) => sources.value[s.id].length))
 watch(sides, (list) => {
   if (!list.some((s) => s.id === side.value)) side.value = 'Prefix'
+})
+const runeName = (m: PoolMod): string => (m.rune ? (RUNE.get(m.rune)?.name ?? '') : '')
+const note = computed(() => {
+  if (side.value !== 'Rune') return SIDES.find((s) => s.id === side.value)?.note
+  const runes = [...new Set(props.bench.runeMods.map((m) => m.rune!))].map((id) => RUNE.get(id)!)
+  const names = runes.map((r) => `${r.name} (${r.mods})`).join(' or ')
+  return `Any currency can roll these once ${names} is in a socket. Their real weights are not known, so each counts as a typical mod.`
 })
 const lords = /^(amanamu|kurgal|ulaman)_mod$/
 const tags = computed(() =>
@@ -143,14 +161,14 @@ const pct = (p: number): string => (p <= 0 ? '' : p < 0.001 ? '<0.1%' : `${(p * 
       </button>
       <button v-if="filter.size" class="reset" @click="filter = new Map()">Clear filter</button>
     </div>
-    <p v-if="sides.find((s) => s.id === side)?.note" class="muted small">{{ sides.find((s) => s.id === side)!.note }}</p>
+    <p v-if="note" class="muted small">{{ note }}</p>
     <p v-if="!families.length" class="muted">No mod here has these tags.</p>
     <ul class="families">
       <li v-for="f in families" :key="f.key" :class="{ on: f.onItem, blocked: f.blocked, none: !f.chance }">
         <div class="fam-row">
           <button class="fam" :aria-expanded="open.has(f.key)" @click="toggle(f.key)">
             <span class="caret" aria-hidden="true">{{ open.has(f.key) ? '−' : '+' }}</span>
-            <span class="fam-text">{{ f.text }}<span v-for="t in tagsOf(f.tiers[0])" :key="t.id" class="tag" :style="{ color: t.color }">{{ t.label }}</span></span>
+            <span class="fam-text">{{ f.text }}<span v-if="f.tiers[0].rune" class="tag">{{ runeName(f.tiers[0]) }}</span><span v-for="t in tagsOf(f.tiers[0])" :key="t.id" class="tag" :style="{ color: t.color }">{{ t.label }}</span></span>
             <span v-if="f.onItem" class="badge">On the item</span>
             <span v-else-if="f.blocked" class="badge dim">Kind taken</span>
             <span class="muted small">{{ f.tiers.length === 1 ? '1 tier' : `${f.tiers.length} tiers` }}</span>
@@ -159,7 +177,7 @@ const pct = (p: number): string => (p <= 0 ? '' : p < 0.001 ? '<0.1%' : `${(p * 
           <button class="want put" :disabled="!!why(best(f))" :title="why(best(f)) ?? (f.onItem ? 'Take it off the item' : 'Put the best tier on the item')" @click="emit('toggle', best(f))">
             {{ f.onItem ? 'Remove' : 'Add' }}
           </button>
-          <button v-if="side === 'Prefix' || side === 'Suffix'" class="want" :class="{ on: targets.has(f.key) }" :aria-pressed="targets.has(f.key)" @click="toggleWant(f)">
+          <button v-if="side === 'Prefix' || side === 'Suffix' || side === 'Rune'" class="want" :class="{ on: targets.has(f.key) }" :aria-pressed="targets.has(f.key)" @click="toggleWant(f)">
             {{ targets.has(f.key) ? 'Wanted' : 'Want' }}
           </button>
         </div>
@@ -199,6 +217,7 @@ const pct = (p: number): string => (p <= 0 ? '' : p < 0.001 ? '<0.1%' : `${(p * 
 }
 .sets {
   display: inline-flex;
+  flex-wrap: wrap;
   border: 1px solid var(--stone-line);
   border-radius: var(--r-control);
 }

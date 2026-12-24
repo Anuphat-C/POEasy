@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { type Bench, type CraftItem, type RolledMod, itemName, modOf, modText, slotType } from '@shared/craft'
+import { type Bench, type CraftItem, type RolledMod, type Upcoming, itemName, modOf, modText, slotType } from '@shared/craft'
+import { RUNE } from '@shared/craftExpedition'
+
+/** A line that can be right-clicked: a mod by place, the corruption, or an Expedition rune. */
+export type MenuTarget = number | 'enchant' | `rune:${string}`
 
 /**
  * The item as the game's tooltip shows it, with each mod coloured by where it came from
@@ -14,11 +18,13 @@ const props = defineProps<{
   image?: string | null
   /** The currency in hand wants a mod picked: 'mod' any, 'suffix' suffixes only. */
   targeting?: 'mod' | 'suffix' | null
+  /** The mods the currency in use can change, lit up as the game does. */
+  upcoming?: Upcoming | null
   /** Mod ids the goal wants, to mark them. */
   wanted?: (id: string) => boolean
 }>()
-const emit = defineEmits<{ pickMod: [index: number]; reveal: [index: number]; menu: [index: number | 'enchant' | null, at: { x: number; y: number }] }>()
-function askMenu(e: MouseEvent, index: number | 'enchant' | null): void {
+const emit = defineEmits<{ pickMod: [index: number]; reveal: [index: number]; menu: [index: MenuTarget | null, at: { x: number; y: number }] }>()
+function askMenu(e: MouseEvent, index: MenuTarget | null): void {
   emit('menu', index, { x: e.clientX, y: e.clientY })
 }
 
@@ -33,6 +39,9 @@ const enchant = computed(() => {
   const m = e ? props.bench.byId.get(e.id) : undefined
   return m ? modText(m, e!.values).join(', ') : null
 })
+
+const runes = computed(() => (props.item.runes ?? []).flatMap((id) => RUNE.get(id) ?? []))
+const lit = computed(() => new Set(props.upcoming?.mods))
 
 const MARK_NAME: Record<string, string> = {
   forge: 'Forgemark',
@@ -63,6 +72,7 @@ function kind(l: { r: RolledMod; mod?: { pool?: string } }): string {
   if (r.fractured) return 'fractured'
   if (r.desecrated) return 'desecrated'
   if (r.essence || l.mod?.pool === 'essence') return 'essence'
+  if (r.alloy || l.mod?.pool === 'alloy') return 'alloy'
   if (r.crafted) return 'crafted'
   return 'plain'
 }
@@ -70,6 +80,7 @@ const SOURCE: Record<string, string> = {
   fractured: 'Fractured',
   desecrated: 'Desecrated',
   essence: 'Essence',
+  alloy: 'Alloy',
   crafted: 'Crafted',
   reforged: 'Reforged',
   mark: 'Mark',
@@ -87,8 +98,9 @@ const SOURCE: Record<string, string> = {
     <div class="body">
       <p class="kind">{{ bench.base.type }}<template v-if="bench.base.subType"> ({{ bench.base.subType }})</template></p>
       <p class="meta">Item level <span class="num">{{ item.itemLevel }}</span></p>
-      <template v-if="bench.base.implicits.length || enchant">
+      <template v-if="bench.base.implicits.length || enchant || runes.length">
         <hr />
+        <p v-for="r in runes" :key="r.id" class="rune" :title="r.name" @contextmenu.stop="askMenu($event, `rune:${r.id}`)">{{ r.line }}</p>
         <p v-if="enchant" class="enchant" @contextmenu.stop="askMenu($event, 'enchant')">{{ enchant }}</p>
         <p v-for="t in bench.base.implicits" :key="t" class="implicit">{{ t }}</p>
       </template>
@@ -98,7 +110,7 @@ const SOURCE: Record<string, string> = {
           v-for="l in lines"
           :key="l.index"
           class="line"
-          :class="[kind(l), { can: canPick(l), dim: !!targeting && !canPick(l) }]"
+          :class="[kind(l), { can: canPick(l), dim: !!targeting && !canPick(l), lit: lit.has(l.index) }]"
           @contextmenu.stop="askMenu($event, l.index)"
           @click.stop="canPick(l) ? emit('pickMod', l.index) : l.r.unrevealed ? emit('reveal', l.index) : undefined"
         >
@@ -124,7 +136,7 @@ const SOURCE: Record<string, string> = {
       <p v-if="!lines.length" class="empty">No mods</p>
       <template v-if="item.corrupted || item.sockets || item.reforged">
         <hr />
-        <p v-if="item.sockets" class="meta">+{{ item.sockets }} socket{{ item.sockets > 1 ? 's' : '' }} from corruption</p>
+        <p v-if="item.sockets" class="meta">+{{ item.sockets }} extra socket{{ item.sockets > 1 ? 's' : '' }}</p>
         <p v-if="item.reforged" class="meta">Reforged (Conquerors of Wraeclast)</p>
         <p v-if="item.corrupted" class="corrupted">Corrupted</p>
       </template>
@@ -191,7 +203,8 @@ hr {
 .implicit {
   color: #8888ff;
 }
-.enchant {
+.enchant,
+.rune {
   color: #b8daf2;
 }
 .mods {
@@ -276,6 +289,10 @@ hr {
   border-left-color: #c779d0;
   background: linear-gradient(90deg, rgba(199, 121, 208, 0.16), transparent 30%);
 }
+.line.alloy {
+  border-left-color: #5fb8c4;
+  background: linear-gradient(90deg, rgba(95, 184, 196, 0.16), transparent 30%);
+}
 .line.crafted {
   border-left-color: #b4b4ff;
   color: #b4b4ff;
@@ -294,6 +311,12 @@ hr {
   border-left-color: #2fbf5b;
   color: #6fd790;
   background: rgba(47, 191, 91, 0.12);
+}
+/* What the currency in use can change next. */
+.line.lit {
+  outline: 1px solid #e9b949;
+  outline-offset: -1px;
+  background: linear-gradient(90deg, rgba(233, 185, 73, 0.34), rgba(233, 185, 73, 0.16) 50%, rgba(233, 185, 73, 0.34));
 }
 .replaced {
   color: var(--bone-dim);

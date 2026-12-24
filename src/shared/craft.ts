@@ -12,9 +12,15 @@
  * Perfect Forgemarks guarantee, what a bone does on a full item), the choice made here is written
  * in the currency's description so the player can see it.
  */
+import { ALLOYS, type Alloy, EXTRA_ESSENCES, EXTRA_MODS, FLUX, RUNE, RUNES, fluxed, runeSockets } from './craftExpedition'
 
 export type Affix = 'Prefix' | 'Suffix'
-export type ModPool = 'normal' | 'desecrated' | 'bloodmark' | 'corrupted' | 'essence'
+/**
+ * Where a mod comes from. "rune" mods roll like normal ones once an Expedition rune is in the item,
+ * "otherworldly" ones come from an Altered Collarbone, and "genesis" ones only on jewellery born
+ * from the Genesis Tree, never from currency.
+ */
+export type ModPool = 'normal' | 'desecrated' | 'bloodmark' | 'corrupted' | 'essence' | 'alloy' | 'rune' | 'otherworldly' | 'genesis'
 
 export interface CraftBase {
   id: string
@@ -77,6 +83,8 @@ export interface RolledMod extends Rolled {
   desecrated?: boolean
   /** Added by an essence. */
   essence?: boolean
+  /** Added by an Alloy. */
+  alloy?: boolean
   /** Marked as a crafted modifier. */
   crafted?: boolean
   /** Made by the Reforging Bench from a Forgemark or Bloodmark. */
@@ -92,6 +100,8 @@ export interface Unrevealed {
   minLevel?: number
   maxLevel?: number
   lord?: Lord
+  /** From an Altered Collarbone: otherworldly mods can show up too. */
+  altered?: boolean
   /** The three choices once the player looks at the Well of Souls. */
   options?: Rolled[]
   /** Rerolls of the choices left (Omen of Abyssal Echoes). */
@@ -118,6 +128,8 @@ export interface CraftItem {
   sockets?: number
   /** The Reforging Bench has been used (only once per item). */
   reforged?: boolean
+  /** Expedition runes in its sockets that change what it can roll or hold. */
+  runes?: string[]
 }
 
 /** A mod that can roll on the chosen base, with its tier among mods of the same kind. */
@@ -127,6 +139,8 @@ export interface PoolMod extends CraftMod {
   /** 1 is the best tier. */
   tier: number
   tiers: number
+  /** The Expedition rune that lets the item roll it (pool "rune"). */
+  rune?: string
 }
 
 /* ------------------------------------------------------------------ data */
@@ -138,11 +152,11 @@ export interface PoolMod extends CraftMod {
 const SPECIAL_TAG = /^genesis_tree/
 
 /** GGG's spawn rule: walk the mod's tags in order, the first one the base has decides. */
-export function spawnWeight(mod: CraftMod, base: CraftBase): number {
+export function spawnWeight(mod: CraftMod, base: CraftBase, genesis = false): number {
   const tags = new Set(base.tags)
   for (let i = 0; i < mod.weightKey.length; i++) {
     const key = mod.weightKey[i]
-    if (SPECIAL_TAG.test(key)) continue
+    if (SPECIAL_TAG.test(key) && !genesis) continue
     if (tags.has(key)) return mod.weightVal[i] ?? 0
   }
   return 0
@@ -172,6 +186,15 @@ export function poolFor(data: CraftData, base: CraftBase, pool: ModPool = 'norma
   return withTiers(data.mods.filter((m) => poolOf(m) === pool && spawnWeight(m, base) > 0))
 }
 
+/** The mods one more tag on the base opens, without those it can have anyway. */
+export function openedBy(data: CraftData, base: CraftBase, tag: string, pool: 'rune' | 'otherworldly', rune?: string): PoolMod[] {
+  const from: ModPool = pool === 'rune' ? 'normal' : 'desecrated'
+  const wider = { ...base, tags: [...base.tags, tag] }
+  const mods = data.mods.filter((m) => poolOf(m) === from && m.weightKey.includes(tag) && spawnWeight(m, base) <= 0 && spawnWeight(m, wider) > 0)
+  // Their tiers count apart from the ordinary mods of the same kind.
+  return withTiers(mods).map((m) => ({ ...m, pool, rune, family: `${pool}|${m.family}` }))
+}
+
 /** Bases worth crafting: equipment with at least one mod that ordinary currency can roll. */
 export function craftableBases(data: CraftData): CraftBase[] {
   const skip = new Set(['Flask', 'Charm', 'Jewel', 'Fishing Rod', "Prospero's Coin", 'Transcendent Limb'])
@@ -194,13 +217,14 @@ export function pickableBases(data: CraftData): CraftBase[] {
 
 /** The key essences use for the base's item class. */
 export function essenceClass(base: CraftBase): string {
-  if (base.type === 'Shield') {
+  if (base.tags.includes('shield')) {
     if (base.tags.includes('buckler')) return 'Buckler'
     if (base.tags.includes('targe')) return 'Targe'
     if (base.tags.includes('crest')) return 'CrestShield'
     return 'TowerShield'
   }
-  if (base.type === 'Staff' && base.subType === 'Warstaff') return 'Warstaff'
+  if (base.tags.includes('warstaff')) return 'Warstaff'
+  if (base.type === 'Trap') return 'TrapTool'
   return base.type
 }
 
@@ -209,16 +233,14 @@ export function poe2dbPage(base: CraftBase): string | null {
   const attr = ['str_dex_int', 'str_dex', 'str_int', 'dex_int', 'str', 'dex', 'int'].find((a) => base.tags.includes(`${a}_armour`))
   const armour: Record<string, string> = { 'Body Armour': 'Body_Armours', Helmet: 'Helmets', Gloves: 'Gloves', Boots: 'Boots' }
   if (armour[base.type]) return attr ? `${armour[base.type]}_${attr}` : null
-  if (base.type === 'Shield')
-    return { Buckler: 'Bucklers', Targe: 'Targes', CrestShield: 'Crest_Shields', TowerShield: 'Tower_Shields' }[essenceClass(base)] ?? null
-  if (base.type === 'Staff') return base.subType === 'Warstaff' ? 'Quarterstaves' : 'Staves'
   const plain: Record<string, string> = {
-    Ring: 'Rings', Amulet: 'Amulets', Belt: 'Belts', Focus: 'Foci', Quiver: 'Quivers', Bow: 'Bows', Crossbow: 'Crossbows',
+    Buckler: 'Bucklers', Targe: 'Targes', CrestShield: 'Crest_Shields', TowerShield: 'Tower_Shields',
+    Staff: 'Staves', Warstaff: 'Quarterstaves', Ring: 'Rings', Amulet: 'Amulets', Belt: 'Belts', Focus: 'Foci', Quiver: 'Quivers', Bow: 'Bows', Crossbow: 'Crossbows',
     Claw: 'Claws', Dagger: 'Daggers', Wand: 'Wands', Sceptre: 'Sceptres', Spear: 'Spears', Flail: 'Flails', Talisman: 'Talismans',
     'One Hand Mace': 'One_Hand_Maces', 'Two Hand Mace': 'Two_Hand_Maces', 'One Hand Sword': 'One_Hand_Swords',
     'Two Hand Sword': 'Two_Hand_Swords', 'One Hand Axe': 'One_Hand_Axes', 'Two Hand Axe': 'Two_Hand_Axes', TrapTool: 'Traps'
   }
-  return plain[base.type] ?? null
+  return plain[essenceClass(base)] ?? null
 }
 
 /* ------------------------------------------------------------- mod text */
@@ -347,7 +369,7 @@ export function measuredWeights(pool: PoolMod[], measured: MeasuredMod[]): { mod
 /* ----------------------------------------------------------- currencies */
 
 export type CurrencyId = string
-export type CurrencyGroup = 'currency' | 'essence' | 'abyss' | 'conquerors'
+export type CurrencyGroup = 'currency' | 'essence' | 'expedition' | 'abyss' | 'conquerors'
 
 export type OmenId =
   | 'sinistralExaltation' | 'dextralExaltation' | 'greaterExaltation' | 'homogenisingExaltation'
@@ -379,6 +401,7 @@ const EXALT_OMENS: OmenId[] = ['sinistralExaltation', 'dextralExaltation', 'grea
 const REGAL_OMENS: OmenId[] = ['sinistralCoronation', 'dextralCoronation', 'homogenisingCoronation']
 const CHAOS_OMENS: OmenId[] = ['whittling', 'sinistralErasure', 'dextralErasure']
 const BONE_OMENS: OmenId[] = ['sinistralNecromancy', 'dextralNecromancy', 'putrefaction', 'liege', 'sovereign', 'blackblooded']
+const LORD_OMENS: OmenId[] = ['liege', 'sovereign', 'blackblooded']
 const ESSENCE_OMENS: OmenId[] = ['sinistralCrystallisation', 'dextralCrystallisation']
 
 const orb = (id: string, name: string, does: string, omens: OmenId[] = [], minLevel?: number): CurrencyInfo => ({
@@ -416,9 +439,26 @@ export const CURRENCIES: CurrencyInfo[] = [
       { id: `ancient${bone}`, name: `Ancient ${bone}`, ninja: `Ancient ${bone}`, group: 'abyss', does: `Desecrates a Rare ${on}. Its modifier is at least level 40`, omens: BONE_OMENS, minLevel: 40 }
     ]
     if (bone === 'Collarbone')
-      list.push({ id: 'alteredCollarbone', name: 'Altered Collarbone', ninja: 'Altered Collarbone', group: 'abyss', does: 'Desecrates a Rare Amulet, Ring or Belt with a chance for otherworldly modifiers (POEasy rolls it like a Preserved Collarbone)', omens: BONE_OMENS })
+      list.push({ id: 'alteredCollarbone', name: 'Altered Collarbone', ninja: 'Altered Collarbone', group: 'abyss', does: 'Desecrates a Rare Amulet, Ring or Belt with a chance for otherworldly modifiers, which nothing else gives', omens: BONE_OMENS.filter((o) => !LORD_OMENS.includes(o)) })
     return list
   }),
+  // Expedition: Fluxes change a resistance, runes change what the item can have (Alloys depend on the base).
+  ...(
+    [
+      ['blazingFlux', 'Blazing Flux', 'Cold or Lightning', 'Fire'],
+      ['chillingFlux', 'Chilling Flux', 'Fire or Lightning', 'Cold'],
+      ['cracklingFlux', 'Crackling Flux', 'Fire or Cold', 'Lightning'],
+      ['voidFlux', 'Void Flux', 'Fire, Cold or Lightning', 'Chaos']
+    ] as const
+  ).map(([id, name, from, to]): CurrencyInfo => ({
+    id,
+    name,
+    ninja: name,
+    group: 'expedition',
+    omens: [],
+    does: `Transforms a random ${from} Resistance modifier on a Magic or Rare item into an equivalent ${to} Resistance modifier, with new numbers`
+  })),
+  ...RUNES.map((r): CurrencyInfo => ({ id: r.id, name: r.name, ninja: r.name, group: 'expedition', omens: [], does: r.does })),
   // Conquerors of Wraeclast: marks replace a modifier of your choice; the Reforging Bench turns them into fractured modifiers.
   ...(
     [
@@ -494,8 +534,8 @@ export const OMENS: Record<OmenId, { name: string; does: string }> = {
   sinistralAnnulment: { name: 'Omen of Sinistral Annulment', does: 'Orb of Annulment removes only a prefix' },
   dextralAnnulment: { name: 'Omen of Dextral Annulment', does: 'Orb of Annulment removes only a suffix' },
   light: { name: 'Omen of Light', does: 'Orb of Annulment removes only Desecrated mods' },
-  sinistralCrystallisation: { name: 'Omen of Sinistral Crystallisation', does: 'Perfect or Corrupted Essence removes only a prefix' },
-  dextralCrystallisation: { name: 'Omen of Dextral Crystallisation', does: 'Perfect or Corrupted Essence removes only a suffix' },
+  sinistralCrystallisation: { name: 'Omen of Sinistral Crystallisation', does: 'Perfect or Corrupted Essence, or an Alloy, removes only a prefix' },
+  dextralCrystallisation: { name: 'Omen of Dextral Crystallisation', does: 'Perfect or Corrupted Essence, or an Alloy, removes only a suffix' },
   sinistralNecromancy: { name: 'Omen of Sinistral Necromancy', does: 'The next bone adds only a prefix' },
   dextralNecromancy: { name: 'Omen of Dextral Necromancy', does: 'The next bone adds only a suffix' },
   putrefaction: { name: 'Omen of Putrefaction', does: 'The next bone replaces every mod with unrevealed ones (up to six) and Corrupts the item' },
@@ -520,20 +560,26 @@ export function omensClash(omens: OmenId[]): boolean {
   return OMEN_CLASH.some((set) => set.filter((o) => omens.includes(o)).length > 1)
 }
 
-/** The currency's description; essences come from the bench, the rest are fixed. */
+/** The currency's description; essences and Alloys come from the bench, the rest are fixed. */
 export function currencyInfo(id: CurrencyId, bench?: Bench): CurrencyInfo {
-  const found = STATIC.get(id) ?? bench?.essenceInfo.get(id)
+  const found = STATIC.get(id) ?? bench?.essenceInfo.get(id) ?? bench?.alloyInfo.get(id)
   if (found) return found
   return { id, name: id, ninja: id, group: 'currency', does: '', omens: [] }
 }
 const kindOf = (id: CurrencyId): string => {
   if (id.startsWith('essence:')) return 'essence'
+  if (id.startsWith('alloy:')) return 'alloy'
+  if (FLUX[id]) return 'flux'
+  if (RUNE.has(id)) return 'rune'
   if (/^(gnawed|preserved|ancient|altered)(Rib|Collarbone|Jawbone)$/.test(id)) return 'bone'
   if (VIAL[id]) return 'blood'
   const info = STATIC.get(id)
   if (info?.group === 'conquerors') return 'mark'
   return id.replace(/\d$/, '')
 }
+
+/** What happens at the limit is our reading: the game only says how many an item holds. */
+const ONE_CRAFTED = 'An item holds one crafted modifier; when it has one, POEasy takes that one off to make room'
 
 /** Essence currencies for the data, Lesser to Perfect and the corrupted ones. */
 export function essenceCurrencies(data: CraftData): CurrencyInfo[] {
@@ -550,7 +596,7 @@ export function essenceCurrencies(data: CraftData): CurrencyInfo[] {
           e.type === 'Abyss'
             ? 'Removes a random modifier from a Rare item and adds the Mark of the Abyssal Lord; the next bone replaces the Mark'
             : replaces
-              ? 'Removes a random modifier and augments a Rare item with a new guaranteed modifier'
+              ? `Removes a random modifier and augments a Rare item with a new guaranteed modifier. ${ONE_CRAFTED}`
               : 'Upgrades a Magic item to a Rare item, adding a guaranteed modifier'
       }
     })
@@ -561,7 +607,25 @@ function essenceOrder(name: string): number {
   if (name.startsWith('Lesser')) return 0
   if (name.startsWith('Greater')) return 2
   if (name.startsWith('Perfect')) return 3
-  return /Hysteria|Delirium|Horror|Insanity|Abyss|Breach/.test(name) ? 4 : 1
+  return /Hysteria|Delirium|Horror|Insanity|Abyss|Breach|Sanguar|Bloodbound/.test(name) ? 4 : 1
+}
+
+/** The Alloys that work on this base, each saying what it adds. */
+function alloyCurrencies(base: CraftBase, byId: Map<string, PoolMod>): CurrencyInfo[] {
+  return ALLOYS.flatMap((a): CurrencyInfo[] => {
+    const mod = byId.get(a.mods[essenceClass(base)] ?? '')
+    if (!mod) return []
+    return [
+      {
+        id: a.id,
+        name: a.name,
+        ninja: a.name,
+        group: 'expedition',
+        omens: ESSENCE_OMENS,
+        does: `Removes a random modifier from a Rare item and adds this ${mod.type.toLowerCase()}: ${mod.lines.join(', ')}. ${ONE_CRAFTED}`
+      }
+    ]
+  })
 }
 
 /* -------------------------------------------------------------- the bench */
@@ -573,33 +637,47 @@ export interface Bench {
   pool: PoolMod[]
   /** Desecrated-only mods for this base (Abyss). */
   desecrated: PoolMod[]
+  /** Mods the Expedition runes that fit this base open, whether or not one is in the item. */
+  runeMods: PoolMod[]
+  /** Mods only an Altered Collarbone gives. */
+  otherworldly: PoolMod[]
   /** Every mod the item can have, by id (all pools). */
   byId: Map<string, PoolMod>
   weight: WeightModel
   essences: CraftEssence[]
   essenceInfo: Map<string, CurrencyInfo>
+  alloyInfo: Map<string, CurrencyInfo>
 }
 
-export function makeBench(data: CraftData, base: CraftBase, weight: WeightModel = EQUAL_WEIGHTS): Bench {
+export function makeBench(source: CraftData, base: CraftBase, weight: WeightModel = EQUAL_WEIGHTS): Bench {
+  const all = new Map([...EXTRA_MODS, ...source.mods].map((m) => [m.id, m]))
+  const data = { ...source, mods: [...all.values()] }
   const pool = poolFor(data, base)
   const desecrated = poolFor(data, base, 'desecrated')
   const byId = new Map<string, PoolMod>()
   for (const m of pool) byId.set(m.id, m)
   for (const m of desecrated) byId.set(m.id, m)
+  const runeMods = RUNES.filter((r) => r.tag && r.fits(base)).flatMap((r) => openedBy(data, base, r.tag!, 'rune', r.id))
+  const otherworldly = openedBy(data, base, 'breach_desecration', 'otherworldly')
+  for (const m of [...runeMods, ...otherworldly]) byId.set(m.id, m)
+  const born = data.mods.filter((m) => poolOf(m) === 'normal' && spawnWeight(m, base) <= 0 && spawnWeight(m, base, true) > 0)
+  for (const m of withTiers(born)) byId.set(m.id, { ...m, pool: 'genesis', family: `genesis|${m.family}` })
   for (const m of poolFor(data, base, 'bloodmark')) byId.set(m.id, m)
   for (const m of poolFor(data, base, 'corrupted')) byId.set(m.id, m)
-  // Essence mods (some only come from essences) and anything else the base's essences name.
+  // Essence and Alloy mods: some come from nothing else.
   const cls = essenceClass(base)
-  const essences = (data.essences ?? []).filter((e) => e.type === 'Abyss' || e.mods[cls])
-  const all = new Map(data.mods.map((m) => [m.id, m]))
-  for (const e of essences) {
+  const listed = data.essences ?? []
+  const unlisted = EXTRA_ESSENCES.filter((e) => all.has(e.mods[cls]) && !listed.some((x) => x.name === e.name))
+  const essences = [...listed, ...unlisted].filter((e) => e.type === 'Abyss' || e.mods[cls])
+  for (const e of [...essences, ...ALLOYS]) {
     const id = e.mods[cls]
     if (!id || byId.has(id)) continue
     const m = all.get(id)
     if (m) byId.set(id, { ...m, family: familyOf(m), tier: 1, tiers: 1 })
   }
   const essenceInfo = new Map(essenceCurrencies({ ...data, essences }).map((c) => [c.id, c]))
-  return { data, base, pool, desecrated, byId, weight, essences, essenceInfo }
+  const alloyInfo = new Map(alloyCurrencies(base, byId).map((c) => [c.id, c]))
+  return { data, base, pool, desecrated, runeMods, otherworldly, byId, weight, essences, essenceInfo, alloyInfo }
 }
 
 /** The mod a slot holds (undefined for unrevealed mods and marks). */
@@ -608,7 +686,23 @@ export const slotType = (bench: Bench, r: RolledMod): Affix =>
   r.unrevealed?.type ?? r.mark?.type ?? ((modOf(bench, r)?.type as Affix | undefined) ?? 'Prefix')
 const isRealMod = (r: RolledMod): boolean => !r.unrevealed && !r.mark && !!r.id
 
-export const LIMITS: Record<Rarity, number> = { normal: 0, magic: 1, rare: 3 }
+/** What ordinary currency can roll on the item, with the mods its runes open. */
+export function rollable(bench: Bench, item: CraftItem): PoolMod[] {
+  if (!item.runes?.length) return bench.pool
+  return [...bench.pool, ...bench.runeMods.filter((m) => item.runes!.includes(m.rune!))]
+}
+
+const LIMITS: Record<Rarity, number> = { normal: 0, magic: 1, rare: 3 }
+/** Prefixes and suffixes the item can hold; Serle's Triumph makes room for one more suffix. */
+export function limitsOf(item: Pick<CraftItem, 'rarity' | 'runes'>, rarity: Rarity = item.rarity): Record<Affix, number> {
+  const n = LIMITS[rarity]
+  return { Prefix: n, Suffix: n + (n && item.runes?.includes('serlesTriumph') ? 1 : 0) }
+}
+
+/** Essences and Alloys add crafted modifiers. An item holds one, or two with Astrid's Creativity. */
+export const isCrafted = (r: RolledMod): boolean => !!(r.crafted || r.essence || r.alloy)
+const craftedFull = (item: CraftItem): boolean =>
+  item.mods.filter(isCrafted).length >= (item.runes?.includes('astridsCreativity') ? 2 : 1)
 
 export function affixCounts(bench: Bench, item: CraftItem): { prefixes: number; suffixes: number } {
   let prefixes = 0
@@ -656,11 +750,11 @@ function atLeast(list: PoolMod[], min: number | undefined): PoolMod[] {
  * whole kind of mod, that kind keeps its best tier the item can roll (the wiki says such kinds
  * are not excluded; which tiers remain is our reading).
  */
-export function addable(bench: Bench, item: CraftItem, rule: AddRule, from: PoolMod[] = bench.pool): { mod: PoolMod; weight: number }[] {
+export function addable(bench: Bench, item: CraftItem, rule: AddRule, from: PoolMod[] = rollable(bench, item)): { mod: PoolMod; weight: number }[] {
   const taken = new Set(item.mods.map((r) => modOf(bench, r)?.group))
   const { prefixes, suffixes } = affixCounts(bench, item)
-  const limit = LIMITS[rule.rarity]
-  const free = { Prefix: rule.anySlot || prefixes < limit, Suffix: rule.anySlot || suffixes < limit }
+  const limit = limitsOf(item, rule.rarity)
+  const free = { Prefix: rule.anySlot || prefixes < limit.Prefix, Suffix: rule.anySlot || suffixes < limit.Suffix }
   const tagsOnItem = rule.sameType ? new Set(item.mods.flatMap((r) => modOf(bench, r)?.tags ?? [])) : null
 
   const candidates = from.filter(
@@ -731,7 +825,7 @@ function removable(bench: Bench, item: CraftItem, id: CurrencyId, omens: OmenId[
       list = list.filter((r) => level(r) === lowest)
     }
   }
-  if (k === 'essence') {
+  if (k === 'essence' || k === 'alloy') {
     if (omens.includes('sinistralCrystallisation')) side('Prefix')
     if (omens.includes('dextralCrystallisation')) side('Suffix')
   }
@@ -775,6 +869,28 @@ function essenceFor(bench: Bench, id: CurrencyId): { essence: CraftEssence; mod?
   return { essence, mod: modId ? bench.byId.get(modId) : undefined }
 }
 
+const alloyFor = (id: CurrencyId): Alloy | undefined => ALLOYS.find((a) => a.id === id)
+const alloyMod = (bench: Bench, id: CurrencyId): PoolMod | undefined => bench.byId.get(alloyFor(id)?.mods[essenceClass(bench.base)] ?? '')
+
+/** The mods a Flux may transform, with what each becomes. Never into a kind the item has already. */
+function fluxTargets(bench: Bench, item: CraftItem, id: CurrencyId): { slot: RolledMod; into: PoolMod }[] {
+  const out: { slot: RolledMod; into: PoolMod }[] = []
+  const groups = new Set(item.mods.map((r) => modOf(bench, r)?.group))
+  for (const slot of item.mods) {
+    const mod = slot.fractured || !isRealMod(slot) ? undefined : modOf(bench, slot)
+    const want = mod && fluxed(mod.group, mod.tier, FLUX[id])
+    if (!want || groups.has(want.group)) continue
+    const from = want.anyPool ? 'normal' : poolOf(mod)
+    const options = [...bench.byId.values()].filter((m) => m.group === want.group && poolOf(m) === from)
+    const into = options.sort((a, b) => Math.abs(a.tier - want.tier) - Math.abs(b.tier - want.tier))[0]
+    if (into) out.push({ slot, into })
+  }
+  return out
+}
+
+/** The rune a new one would take the place of: only Astrid's Creativity can be replaced. */
+const replaceableRune = (item: CraftItem): string | undefined => item.runes?.find((r) => RUNE.get(r)?.replaceable)
+
 const hasDesecration = (item: CraftItem): boolean => item.mods.some((r) => r.desecrated || r.unrevealed)
 const conquerorsItem = (item: CraftItem): boolean => !!item.reforged || item.mods.some((r) => r.mark && r.mark.kind !== 'abyss')
 
@@ -790,6 +906,7 @@ export function canApply(bench: Bench, item: CraftItem, id: CurrencyId, omens: O
   if (item.corrupted) return { ok: false, reason: 'Corrupted items cannot be changed.' }
   const k = kindOf(id)
   const count = item.mods.length
+  const holds = (rarity: Rarity): number => limitsOf(item, rarity).Prefix + limitsOf(item, rarity).Suffix
   const need = (cond: boolean, reason: string): Check => (cond ? { ok: true } : { ok: false, reason })
   const canAdd = (rule: AddRule, n = 1): Check => {
     const options = addable(bench, item, rule)
@@ -803,7 +920,7 @@ export function canApply(bench: Bench, item: CraftItem, id: CurrencyId, omens: O
       return item.rarity !== 'normal' ? { ok: false, reason: 'Needs a normal item.' } : canAdd(ruleFor(id, omens, 'magic'))
     case 'augment':
       if (item.rarity !== 'magic') return { ok: false, reason: 'Needs a magic item.' }
-      return count >= 2 ? { ok: false, reason: 'Magic items hold two mods at most.' } : canAdd(ruleFor(id, omens, 'magic'))
+      return count >= holds('magic') ? { ok: false, reason: `Magic items hold ${holds('magic') === 3 ? 'three mods at most with this rune' : 'two mods at most'}.` } : canAdd(ruleFor(id, omens, 'magic'))
     case 'regal':
       return item.rarity !== 'magic' ? { ok: false, reason: 'Needs a magic item.' } : canAdd(ruleFor(id, omens, 'rare'))
     case 'alchemy':
@@ -811,7 +928,7 @@ export function canApply(bench: Bench, item: CraftItem, id: CurrencyId, omens: O
     case 'exalt': {
       if (item.rarity !== 'rare') return { ok: false, reason: 'Needs a rare item.' }
       const n = omens.includes('greaterExaltation') ? 2 : 1
-      if (count + n > 6) return { ok: false, reason: n === 2 ? 'Needs room for two more mods.' : 'Rare items hold six mods at most.' }
+      if (count + n > holds('rare')) return { ok: false, reason: n === 2 ? 'Needs room for two more mods.' : `Rare items hold ${holds('rare') === 7 ? 'seven mods at most with this rune' : 'six mods at most'}.` }
       return canAdd(ruleFor(id, omens, 'rare'), n)
     }
     case 'chaos':
@@ -842,14 +959,33 @@ export function canApply(bench: Bench, item: CraftItem, id: CurrencyId, omens: O
       if (item.mods.some((r) => modOf(bench, r)?.group === mod.group)) return { ok: false, reason: 'The item already has a mod of this kind.' }
       if (!isReplacingEssence(essence)) {
         if (item.rarity !== 'magic') return { ok: false, reason: 'Needs a magic item.' }
-        return { ok: true }
+        return need(!craftedFull(item), 'The item already has a crafted modifier.')
       }
       if (item.rarity !== 'rare') return { ok: false, reason: 'Needs a rare item.' }
       return need(essenceRemovable(bench, item, id, omens, mod).length > 0, 'No mod it may remove to make room.')
     }
+    case 'alloy': {
+      const mod = alloyMod(bench, id)
+      if (!mod) return { ok: false, reason: 'This Alloy does nothing on this item class.' }
+      if (item.rarity !== 'rare') return { ok: false, reason: 'Needs a rare item.' }
+      if (item.mods.some((r) => modOf(bench, r)?.group === mod.group)) return { ok: false, reason: 'The item already has a mod of this kind.' }
+      return need(essenceRemovable(bench, item, id, omens, mod).length > 0, 'No mod it may remove to make room.')
+    }
+    case 'flux':
+      if (item.rarity === 'normal') return { ok: false, reason: 'Needs a magic or rare item.' }
+      return need(fluxTargets(bench, item, id).length > 0, 'No resistance it can transform.')
+    case 'rune': {
+      const rune = RUNE.get(id)!
+      if (!rune.fits(bench.base)) return { ok: false, reason: `Goes only in ${rune.where}.` }
+      const sockets = runeSockets(bench.base, item.sockets)
+      if (!sockets) return { ok: false, reason: 'This item has no rune socket.' }
+      if (item.runes?.includes(id)) return { ok: false, reason: 'This rune is in the item already.' }
+      return need((item.runes?.length ?? 0) < sockets || !!replaceableRune(item), 'No free socket, and the rune in it cannot be taken out.')
+    }
     case 'bone': {
       if (item.rarity !== 'rare') return { ok: false, reason: 'Needs a rare item.' }
       if (hasDesecration(item) && !conquerorsItem(item)) return { ok: false, reason: 'The item already has a Desecrated mod.' }
+      if (lordOf(omens) && id === 'alteredCollarbone') return { ok: false, reason: 'Lord omens do not work with an Altered Collarbone.' }
       if (lordOf(omens) && !(isWeapon(bench.base) || has(bench.base, 'amulet', 'ring', 'belt'))) return { ok: false, reason: 'Lord omens work only on Weapons and Jewellery.' }
       if (omens.includes('putrefaction')) return { ok: true }
       if (item.mods.some((r) => r.mark?.kind === 'abyss')) return { ok: true }
@@ -873,11 +1009,15 @@ export function canApply(bench: Bench, item: CraftItem, id: CurrencyId, omens: O
   return { ok: false, reason: 'Unknown currency.' }
 }
 
-/** Mods a Perfect or Corrupted Essence may remove so its mod fits. */
+/**
+ * Mods a Perfect or Corrupted Essence or an Alloy may remove so its mod fits. When the item holds
+ * all the crafted modifiers it can, only one of those makes room (see ONE_CRAFTED).
+ */
 function essenceRemovable(bench: Bench, item: CraftItem, id: CurrencyId, omens: OmenId[], mod: PoolMod): RolledMod[] {
-  const list = removable(bench, item, id, omens)
+  let list = removable(bench, item, id, omens)
+  if (craftedFull(item)) list = list.filter(isCrafted)
   const counts = affixCounts(bench, item)
-  const full = (mod.type === 'Prefix' ? counts.prefixes : counts.suffixes) >= LIMITS.rare
+  const full = (mod.type === 'Prefix' ? counts.prefixes : counts.suffixes) >= limitsOf(item, 'rare')[mod.type as Affix]
   return full ? list.filter((r) => slotType(bench, r) === mod.type) : list
 }
 
@@ -891,7 +1031,7 @@ function boneSlot(bench: Bench, item: CraftItem, omens: OmenId[]): { type: Affix
   const out: { type: Affix; remove: RolledMod | null }[] = []
   for (const s of sides) {
     const used = s === 'Prefix' ? counts.prefixes : counts.suffixes
-    if (used < LIMITS.rare) out.push({ type: s, remove: null })
+    if (used < limitsOf(item, 'rare')[s]) out.push({ type: s, remove: null })
     else for (const r of item.mods) if (!r.fractured && !r.mark && slotType(bench, r) === s) out.push({ type: s, remove: r })
   }
   return out.length ? out : null
@@ -966,9 +1106,25 @@ export function applyChecked(bench: Bench, item: CraftItem, id: CurrencyId, omen
       }
       const m = mod!
       const added: RolledMod = { id: m.id, values: rollValues(m, rng), essence: true }
+      // The Essence of the Breach's quality modifier comes fractured.
+      if (essence.type === 'Breach') added.fractured = true
       if (!isReplacingEssence(essence)) return { ...item, rarity: 'rare', mods: [...item.mods, added] }
       const target = pickOne(essenceRemovable(bench, item, id, omens, m), rng)!
       return { ...item, mods: [...item.mods.filter((r) => r !== target), added] }
+    }
+    case 'alloy': {
+      const mod = alloyMod(bench, id)!
+      const target = pickOne(essenceRemovable(bench, item, id, omens, mod), rng)!
+      return { ...item, mods: [...item.mods.filter((r) => r !== target), { id: mod.id, values: rollValues(mod, rng), alloy: true }] }
+    }
+    case 'flux': {
+      const { slot, into } = pickOne(fluxTargets(bench, item, id), rng)!
+      return { ...item, mods: item.mods.map((r) => (r === slot ? { ...r, id: into.id, values: rollValues(into, rng) } : r)) }
+    }
+    case 'rune': {
+      const runes = item.runes ?? []
+      const out = runes.length < runeSockets(bench.base, item.sockets) ? undefined : replaceableRune(item)
+      return { ...item, runes: [...runes.filter((r) => r !== out), id] }
     }
     case 'bone':
       return desecrate(bench, item, id, omens, rng)
@@ -1002,13 +1158,14 @@ function desecrate(bench: Bench, item: CraftItem, id: CurrencyId, omens: OmenId[
   const minLevel = STATIC.get(id)?.minLevel
   const maxLevel = id.startsWith('gnawed') ? 64 : undefined
   const lord = lordOf(omens)
-  const hidden = (type: Affix): RolledMod => ({ id: '', values: [], unrevealed: { type, minLevel, maxLevel, lord } })
+  const altered = id === 'alteredCollarbone' || undefined
+  const hidden = (type: Affix): RolledMod => ({ id: '', values: [], unrevealed: { type, minLevel, maxLevel, lord, altered } })
   if (omens.includes('putrefaction')) {
     const kept = item.mods.filter((r) => r.fractured)
     const counts = { Prefix: 0, Suffix: 0 }
     for (const r of kept) counts[slotType(bench, r)]++
     const added: RolledMod[] = []
-    for (const s of ['Prefix', 'Suffix'] as const) for (let i = counts[s]; i < 3; i++) added.push(hidden(s))
+    for (const s of ['Prefix', 'Suffix'] as const) for (let i = counts[s]; i < limitsOf(item, 'rare')[s]; i++) added.push(hidden(s))
     return { ...item, corrupted: true, mods: [...kept, ...added] }
   }
   // Essence of the Abyss: the next desecration replaces the Mark.
@@ -1030,7 +1187,7 @@ export function revealChoices(bench: Bench, item: CraftItem, index: number, rng:
   if (!u) return item
   const rest = { ...item, mods: item.mods.filter((_, i) => i !== index) }
   const rule: AddRule = { rarity: 'rare', only: u.type, minLevel: u.minLevel, maxLevel: u.maxLevel, anySlot: true }
-  let exclusive = addable(bench, rest, rule, bench.desecrated)
+  let exclusive = addable(bench, rest, rule, u.altered ? [...bench.desecrated, ...bench.otherworldly] : bench.desecrated)
   if (u.lord) exclusive = exclusive.filter((e) => e.mod.tags.includes(LORD_TAG[u.lord!]))
   const normal = addable(bench, rest, rule)
   const options: Rolled[] = []
@@ -1096,7 +1253,7 @@ export function reforge(bench: Bench, item: CraftItem, rng: Rng): CraftItem {
     if (mark.kind === 'upgrade' && mark.replaced) {
       // One tier up when there is one, ignoring the item level; the mod stays otherwise.
       const old = bench.byId.get(mark.replaced.id)
-      const better = old && bench.pool.find((m) => m.family === old.family && m.tier === old.tier - 1)
+      const better = old && rollable(bench, item).find((m) => m.family === old.family && m.tier === old.tier - 1)
       const mod = better ?? old
       if (mod) made = { id: mod.id, values: better ? rollValues(mod, rng) : mark.replaced.values }
     } else if (mark.kind === 'blood') {
@@ -1141,6 +1298,11 @@ export function nextModOdds(bench: Bench, item: CraftItem, id: CurrencyId, omens
     const mod = essenceFor(bench, id)?.mod
     return mod ? [{ mod, chance: 1 }] : []
   }
+  if (k === 'alloy') return [{ mod: alloyMod(bench, id)!, chance: 1 }]
+  if (k === 'flux') {
+    const list = fluxTargets(bench, item, id)
+    return list.map((t) => ({ mod: t.into, chance: 1 / list.length }))
+  }
   if (!['transmute', 'augment', 'regal', 'alchemy', 'exalt', 'chaos'].includes(k)) return []
   const starts: CraftItem[] =
     k === 'chaos'
@@ -1166,6 +1328,63 @@ export function nextModOdds(bench: Bench, item: CraftItem, id: CurrencyId, omens
     }
   }
   return [...chances.values()].sort((a, b) => b.chance - a.chance)
+}
+
+/* ------------------------------------------------ what is about to change */
+
+export interface Upcoming {
+  /** What happens to the marked mods. */
+  verb: 'replace' | 'remove' | 'reroll' | 'transform' | 'fracture'
+  /** Places in `item.mods` of the mods it can happen to, each as likely as the next. */
+  mods: number[]
+  /** How many of them it happens to. */
+  count: number
+  /** It may also find a free slot and leave them all alone. */
+  maybe?: boolean
+}
+
+/**
+ * The mods on the item the next use of the currency can change, as the game marks them: with an
+ * Omen of Whittling, every mod sharing the lowest level. The same lists decide what `apply` does.
+ */
+export function upcoming(bench: Bench, item: CraftItem, id: CurrencyId, omens: OmenId[] = []): Upcoming | null {
+  if (!canApply(bench, item, id, omens).ok) return null
+  const mark = (verb: Upcoming['verb'], list: RolledMod[], count = 1, maybe?: boolean): Upcoming | null =>
+    list.length ? { verb, mods: list.map((r) => item.mods.indexOf(r)), count: Math.min(count, list.length), maybe } : null
+  switch (kindOf(id)) {
+    case 'alchemy':
+      return mark('replace', item.mods, item.mods.length)
+    case 'chaos':
+      return mark('replace', removable(bench, item, id, omens))
+    case 'annul':
+      return mark('remove', removable(bench, item, id, omens), omens.includes('greaterAnnulment') ? 2 : 1)
+    case 'divine': {
+      const list = item.mods.filter((r) => !r.fractured && isRealMod(r) && rangesOf(modOf(bench, r)!).length)
+      return mark('reroll', list, list.length)
+    }
+    case 'fracture':
+      return mark('fracture', item.mods.filter(isRealMod))
+    case 'essence': {
+      const { essence, mod } = essenceFor(bench, id)!
+      if (essence.type === 'Abyss') return mark('replace', removable(bench, item, id, omens))
+      return isReplacingEssence(essence) ? mark('replace', essenceRemovable(bench, item, id, omens, mod!)) : null
+    }
+    case 'alloy':
+      return mark('replace', essenceRemovable(bench, item, id, omens, alloyMod(bench, id)!))
+    case 'flux':
+      return mark('transform', fluxTargets(bench, item, id).map((t) => t.slot))
+    case 'bone': {
+      if (omens.includes('putrefaction')) {
+        const list = item.mods.filter((r) => !r.fractured)
+        return mark('replace', list, list.length)
+      }
+      const abyss = item.mods.filter((r) => r.mark?.kind === 'abyss')
+      if (abyss.length) return mark('replace', abyss.slice(0, 1))
+      const slots = boneSlot(bench, item, omens) ?? []
+      return mark('replace', slots.flatMap((s) => (s.remove ? [s.remove] : [])), 1, slots.some((s) => !s.remove))
+    }
+  }
+  return null
 }
 
 /* ---------------------------------------------------------------- naming */
@@ -1210,13 +1429,14 @@ export function itemGameText(bench: Bench, item: CraftItem, title = 'Crafted Ite
   const enchant = item.enchant?.id ? bench.byId.get(item.enchant.id) : undefined
   if (enchant) implicits.push(...modText(enchant, item.enchant!.values).map((l) => `${middleOfRanges(l)} (enchant)`))
   implicits.push(...base.implicits.filter((l) => !l.startsWith('Grants Skill:')).map((l) => `${middleOfRanges(l)} (implicit)`))
+  implicits.unshift(...(item.runes ?? []).flatMap((id) => (RUNE.has(id) ? [`${RUNE.get(id)!.line} (rune)`] : [])))
   if (implicits.length) sections.push(implicits)
 
   const explicits: string[] = []
   for (const r of item.mods) {
     const mod = isRealMod(r) ? modOf(bench, r) : undefined
     if (!mod) continue
-    const flag = r.fractured ? ' (fractured)' : r.desecrated ? ' (desecrated)' : r.crafted ? ' (crafted)' : ''
+    const flag = r.fractured ? ' (fractured)' : r.desecrated ? ' (desecrated)' : isCrafted(r) ? ' (crafted)' : ''
     explicits.push(...modText(mod, r.values).map((l) => middleOfRanges(l) + flag))
   }
   if (explicits.length) sections.push(explicits)

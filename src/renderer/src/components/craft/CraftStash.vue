@@ -21,6 +21,7 @@ type Tab = CurrencyGroup | 'omens'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'currency', label: 'Currency' },
   { id: 'essence', label: 'Essences' },
+  { id: 'expedition', label: 'Expedition' },
   { id: 'omens', label: 'Omens' },
   { id: 'abyss', label: 'Abyss' },
   { id: 'conquerors', label: 'Conquerors' }
@@ -44,6 +45,8 @@ const short = (name: string): string =>
     .replace(/ Orb$/, '')
     .replace(/^Omen of (the )?/, '')
     .replace(/^Essence of (the )?/, '')
+    .replace(/^The (.*) Alloy$/, '$1')
+    .replace(/ Alloy$/, '')
 const initials = (name: string): string =>
   short(name)
     .split(/\s+/)

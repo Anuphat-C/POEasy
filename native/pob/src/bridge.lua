@@ -962,7 +962,8 @@ function handlers.craftdata()
 		end
 	end
 	-- Mods by the pool they come from: "normal" (currency), "desecrated" (Abyss bones),
-	-- "bloodmark" (Bloodvials), "corrupted" (Vaal Orb enchantments) and "essence" (only from essences).
+	-- "bloodmark" (Bloodvials), "corrupted" (Vaal Orb enchantments), "essence" (only from essences)
+	-- and "alloy" (only from Alloys).
 	local mods = { }
 	local seen = { }
 	local function add(id, mod, pool, needWeight, typeOverride)
@@ -976,16 +977,26 @@ function handlers.craftdata()
 		if not rolls then return end
 		seen[id] = true
 		local lines = { }
-		for i = 1, #mod do lines[i] = mod[i] end
+		-- One shield mod comes with its second range unfilled; the numbers are poe2db's.
+		for i = 1, #mod do lines[i] = mod[i]:gsub("{0:%+%%}", "+(8-15)") end
+		-- One Bloodmark names its item class as Americans do; the bases never do.
+		local keys = { }
+		for i, key in ipairs(mod.weightKey or { }) do keys[i] = key == "scepter" and "sceptre" or key end
 		mods[#mods + 1] = {
 			id = id, type = mod.type or typeOverride, affix = mod.affix or "", lines = lines, level = mod.level or 1,
 			group = mod.group or id, statOrder = mod.statOrder or { },
-			weightKey = mod.weightKey or { }, weightVal = mod.weightVal or { }, tags = mod.modTags or { },
+			weightKey = keys, weightVal = mod.weightVal or { }, tags = mod.modTags or { },
 			pool = pool,
 		}
 	end
 	for id, mod in pairs(data.itemMods.Item) do
 		if mod.type == "Prefix" or mod.type == "Suffix" then add(id, mod, "normal", true) end
+	end
+	-- Alloys (Expedition): the game gives these mods no spawn weight, since nothing rolls them.
+	for id, mod in pairs(data.itemMods.Item) do
+		if id:match("^Alloy") then add(id, mod, "alloy", false) end
+		-- The Vampire essences are not in Path of Building's essence list; POEasy names them itself.
+		if id:match("^EssenceVampire") then add(id, mod, "essence", false) end
 	end
 	for id, mod in pairs(data.itemMods.Desecrated) do
 		if mod.type == "Prefix" or mod.type == "Suffix" then add(id, mod, "desecrated", true) end

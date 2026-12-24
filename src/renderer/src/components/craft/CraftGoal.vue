@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { Bench, CraftItem, PoolMod } from '@shared/craft'
+import { RUNE } from '@shared/craftExpedition'
 import {
   type Grade,
   type Move,
@@ -15,7 +16,8 @@ import {
   nextMove,
   percentile,
   targetProblems,
-  unmet
+  unmet,
+  wantable
 } from '@shared/craftSim'
 
 /**
@@ -41,7 +43,7 @@ interface Family {
 }
 const families = computed<Family[]>(() => {
   const map = new Map<string, PoolMod[]>()
-  for (const m of props.bench.pool) {
+  for (const m of wantable(props.bench)) {
     const list = map.get(m.family)
     if (list) list.push(m)
     else map.set(m.family, [m])
@@ -49,7 +51,7 @@ const families = computed<Family[]>(() => {
   return [...map.entries()]
     .map(([key, tiers]) => {
       tiers.sort((a, b) => a.tier - b.tier)
-      return { key, type: tiers[0].type, text: hashed(tiers[0]), tiers }
+      return { key, type: tiers[0].type, text: hashed(tiers[0]) + (tiers[0].rune ? ` (needs ${RUNE.get(tiers[0].rune)?.name})` : ''), tiers }
     })
     .sort((a, b) => (a.type === b.type ? a.text.localeCompare(b.text) : a.type === 'Prefix' ? -1 : 1))
 })

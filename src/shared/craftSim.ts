@@ -16,9 +16,11 @@ import {
   slotType,
   canApply,
   currencyInfo,
+  limitsOf,
   newItem,
   nextModOdds
 } from './craft'
+import { runeSockets } from './craftExpedition'
 
 /** A wanted mod: any tier of the family from 1 up to `maxTier` counts. */
 export interface Target {
@@ -65,13 +67,16 @@ export function isHit(bench: Bench, targets: Targets, modId: string): boolean {
   return !!modId && hitBy(targets, bench.byId.get(modId))
 }
 
+/** Mods a goal can ask for: what ordinary currency rolls, with or without an Expedition rune. */
+export const wantable = (bench: Bench): PoolMod[] => (bench.runeMods.length ? [...bench.pool, ...bench.runeMods] : bench.pool)
+
 /** Families the item still lacks (at a good enough tier). */
 export function unmet(bench: Bench, item: CraftItem, targets: Targets): PoolMod[] {
   const have = new Set(item.mods.map((r) => modOf(bench, r)).filter((m) => hitBy(targets, m)).map((m) => m!.family))
   const out: PoolMod[] = []
   for (const family of targets.keys()) {
     if (have.has(family)) continue
-    const any = bench.pool.find((m) => m.family === family)
+    const any = wantable(bench).find((m) => m.family === family)
     if (any) out.push(any)
   }
   return out
@@ -94,13 +99,14 @@ export function stillPossible(bench: Bench, item: CraftItem, targets: Targets, k
   for (const r of staying) used[slotType(bench, r)]++
   const need = { Prefix: 0, Suffix: 0 }
   for (const m of missing) need[m.type as 'Prefix' | 'Suffix']++
-  return need.Prefix <= 3 - used.Prefix && need.Suffix <= 3 - used.Suffix
+  const limit = limitsOf(item, 'rare')
+  return need.Prefix <= limit.Prefix - used.Prefix && need.Suffix <= limit.Suffix - used.Suffix
 }
 
 /** Reasons the goal cannot be reached on this item, in words the player can act on. */
 export function targetProblems(bench: Bench, item: CraftItem, targets: Targets): string[] {
   const out: string[] = []
-  const picked = [...targets].map(([family, maxTier]) => ({ maxTier, tiers: bench.pool.filter((m) => m.family === family) }))
+  const picked = [...targets].map(([family, maxTier]) => ({ maxTier, tiers: wantable(bench).filter((m) => m.family === family) }))
   const side = { Prefix: 0, Suffix: 0 }
   const groups = new Map<string, number>()
   for (const { maxTier, tiers } of picked) {
@@ -113,8 +119,13 @@ export function targetProblems(bench: Bench, item: CraftItem, targets: Targets):
       out.push(`${hashed(tiers[0])} at tier ${maxTier} or better needs item level ${lowest}.`)
     }
   }
-  if (side.Prefix > 3) out.push('More than three wanted prefixes: an item holds three.')
-  if (side.Suffix > 3) out.push('More than three wanted suffixes: an item holds three.')
+  const limit = limitsOf(item, 'rare')
+  if (side.Prefix > limit.Prefix) out.push('More than three wanted prefixes: an item holds three.')
+  if (side.Suffix > limit.Suffix)
+    out.push(limit.Suffix === 4 ? 'More than four wanted suffixes: this item holds four.' : "More than three wanted suffixes: an item holds three (four with Serle's Triumph).")
+  const lacking = [...new Set(picked.flatMap((p) => p.tiers[0]?.rune ?? []))].filter((r) => !item.runes?.includes(r))
+  if (lacking.length > runeSockets(bench.base, item.sockets) - (item.runes?.length ?? 0))
+    out.push('The runes these mods need do not all fit in the sockets.')
   if ([...groups.values()].some((n) => n > 1)) out.push('Two wanted mods are of the same group and cannot both be on an item.')
   if (!out.length && !stillPossible(bench, item, targets, false))
     out.push('A fractured mod is in the way: start again on a new base to reach this goal.')
@@ -164,7 +175,13 @@ export function nextMove(
   const can = (m: Move): Move | 'stuck' =>
     m.currency === 'base' || canApply(bench, item, m.currency, m.omens).ok ? m : 'stuck'
   const missing = unmet(bench, item, targets)
+  // A wanted mod only a rune opens: the rune goes in first.
+  const rune = missing.find((m) => m.rune && !item.runes?.includes(m.rune))?.rune
+  if (rune) return can({ currency: rune, omens: [] })
   const oneSide = missing.length && missing.every((m) => m.type === missing[0].type) ? missing[0].type : null
+
+  const { Prefix, Suffix } = limitsOf(item, 'rare')
+  const full = Prefix + Suffix
 
   switch (strategy) {
     case 'chaos': {
@@ -180,7 +197,7 @@ export function nextMove(
       if (item.rarity === 'normal') return can({ currency: graded('transmute', opts.grade), omens: [] })
       if (item.rarity === 'magic')
         return can({ currency: item.mods.length < 2 ? graded('augment', opts.grade) : graded('regal', opts.grade), omens: [] })
-      if (item.mods.length >= 6 || !stillPossible(bench, item, targets)) {
+      if (item.mods.length >= full || !stillPossible(bench, item, targets)) {
         const omens: OmenId[] = []
         if (opts.omens) {
           const s = safeSide(bench, item, targets)
@@ -196,7 +213,10 @@ export function nextMove(
     }
     case 'restart': {
       const fresh: Move = { currency: 'base', omens: [] }
-      if (!stillPossible(bench, item, targets) || (item.rarity === 'rare' && item.mods.length >= 6)) return fresh
+      if (!stillPossible(bench, item, targets) || (item.rarity === 'rare' && item.mods.length >= full)) {
+        // What this item has room for only thanks to a rune, a new base would not.
+        return stillPossible(bench, newItem(bench.base, item.itemLevel), targets) ? fresh : 'stuck'
+      }
       const pick: CurrencyId =
         item.rarity === 'normal'
           ? graded('transmute', opts.grade)

@@ -121,12 +121,18 @@ Phase 3 (crafting) is in progress:
   Ctrl+Alt+C) and keep crafting it
 - Edit by hand: press a mod or tier in the pool to put it on the item, right-click a mod for its
   details, values, Fractured / Crafted / Desecrated mark, or to remove it. Filter the pool by tag
+- Mods about to change light up as in game: with a currency in hand, or an omen on, every mod it can
+  replace, remove or transform is marked. With Whittling that is each mod of the lowest level, and one
+  of them goes at random
+- Expedition: Alloys, Fluxes, and the runes that open special mods (Decay, Marksman, Chronomancy,
+  Berserking, Soul, Destruction), one more suffix or one more crafted modifier. The pool also lists mods
+  that come only from Alloys, essences, bones, an Altered Collarbone, Bloodvials or the Genesis Tree
 - Total spending stays in view under the item, with a price for each currency used
 - Inventory: 12 by 12 tabs that keep crafted items until you delete them, with drag and drop, import
   and export. Drag one onto a gear slot on the Build page to try it on; your build file never changes
 - Send an item straight to the Build page's Try an item to see what it changes
 - The Craft page keeps the item and its history while other pages are open, until POEasy closes
-- Base picker: armour, boots, gloves, helmets and shields split by attribute (Str, Str/Dex, Dex,
+- Base picker: armour, boots, gloves and helmets split by attribute (Str, Str/Dex, Dex,
   Dex/Int, Int, Str/Int, Str/Dex/Int); same-size tiles, Runeforged bases marked with a tag
 - Pictures follow the current patch. Which picture belongs to which base, gem or unique comes from
   the game files as exported by [RePoE](https://github.com/repoe-fork/repoe-fork) (MIT), and the

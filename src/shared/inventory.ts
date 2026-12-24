@@ -52,12 +52,13 @@ const SIZE: Record<string, [number, number]> = {
   Ring: [1, 1], Amulet: [1, 1], Belt: [2, 1], Jewel: [1, 1], Charm: [1, 1], Flask: [1, 2],
   Helmet: [2, 2], Gloves: [2, 2], Boots: [2, 2], 'Body Armour': [2, 3], Focus: [2, 2], Quiver: [2, 3],
   Claw: [2, 2], Dagger: [1, 3], Wand: [1, 3], Sceptre: [2, 3], Spear: [1, 4], Flail: [2, 3], Staff: [1, 4],
+  Quarterstaff: [1, 4], Buckler: [2, 2], Targe: [2, 3], 'Crest Shield': [2, 3], 'Tower Shield': [2, 4],
   Bow: [2, 4], Crossbow: [2, 4], Talisman: [2, 2], Trap: [2, 2], TrapTool: [2, 2],
   'One Hand Mace': [2, 3], 'One Hand Sword': [2, 3], 'One Hand Axe': [2, 3],
   'Two Hand Mace': [2, 4], 'Two Hand Sword': [2, 4], 'Two Hand Axe': [2, 4]
 }
 export function itemSize(type: string, subType?: string): { w: number; h: number } {
-  // Tower shields are tall, bucklers small, the rest in between.
+  // Items saved before Path of Building 0.28 say only "Shield": tower shields are tall, bucklers small.
   if (type === 'Shield') return { w: 2, h: subType === 'Armour' ? 4 : subType === 'Evasion' ? 2 : 3 }
   const [w, h] = SIZE[type] ?? [2, 2]
   return { w, h }
@@ -65,8 +66,8 @@ export function itemSize(type: string, subType?: string): { w: number; h: number
 
 /* ------------------------------------------------------------ gear slots */
 
-const TWO_HANDS = new Set(['Bow', 'Crossbow', 'Staff', 'Talisman', 'Two Hand Mace', 'Two Hand Sword', 'Two Hand Axe'])
-const OFF_HAND = new Set(['Shield', 'Focus', 'Quiver'])
+const TWO_HANDS = new Set(['Bow', 'Crossbow', 'Staff', 'Quarterstaff', 'Talisman', 'Trap', 'Two Hand Mace', 'Two Hand Sword', 'Two Hand Axe'])
+const OFF_HAND = new Set(['Shield', 'Buckler', 'Targe', 'Crest Shield', 'Tower Shield', 'Focus', 'Quiver'])
 const WORN = new Set(['Helmet', 'Body Armour', 'Gloves', 'Boots', 'Belt', 'Amulet'])
 
 /** Whether the class goes in the build's slot ("Ring 2", "Weapon 1 Swap"). Path of Building has the last word. */

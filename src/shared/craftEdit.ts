@@ -3,11 +3,13 @@
  * it fractured, crafted or Desecrated. Chance and currency play no part; the only rules kept are
  * what an item can hold: three prefixes and three suffixes, one mod of a kind, the item level.
  */
-import { type Bench, type Check, type CraftItem, type PoolMod, type RolledMod, type Rng, LIMITS, modOf, rangesOf, rollValues, slotType } from './craft'
+import { type Bench, type Check, type CraftItem, type PoolMod, type RolledMod, type Rng, limitsOf, modOf, rangesOf, rollValues, slotType } from './craft'
 
 export type ModFlag = 'fractured' | 'crafted' | 'desecrated'
 
 const familyAt = (bench: Bench, item: CraftItem, mod: PoolMod): number => item.mods.findIndex((r) => modOf(bench, r)?.family === mod.family)
+
+const fromBones = (mod: PoolMod): boolean => mod.pool === 'desecrated' || mod.pool === 'otherworldly'
 
 /** Whether the mod can be put on the item. Another tier of a mod already there takes its place. */
 export function canAddByHand(bench: Bench, item: CraftItem, mod: PoolMod): Check {
@@ -17,9 +19,10 @@ export function canAddByHand(bench: Bench, item: CraftItem, mod: PoolMod): Check
   const swap = familyAt(bench, item, mod)
   const others = item.mods.filter((_, i) => i !== swap)
   if (others.some((r) => modOf(bench, r)?.group === mod.group)) return no('The item already has a mod of this kind.')
-  if (others.filter((r) => slotType(bench, r) === mod.type).length >= LIMITS.rare)
-    return no(`All three ${mod.type.toLowerCase()}es are taken. Remove one first.`)
-  if (mod.pool === 'desecrated' && others.some((r) => r.desecrated || r.unrevealed)) return no('The item already has a Desecrated mod.')
+  const limit = limitsOf(item, 'rare')[mod.type]
+  if (others.filter((r) => slotType(bench, r) === mod.type).length >= limit)
+    return no(`All ${limit === 4 ? 'four' : 'three'} ${mod.type.toLowerCase()}es are taken. Remove one first.`)
+  if (fromBones(mod) && others.some((r) => r.desecrated || r.unrevealed)) return no('The item already has a Desecrated mod.')
   return { ok: true }
 }
 
@@ -33,11 +36,14 @@ export function addByHand(bench: Bench, item: CraftItem, mod: PoolMod, rng: Rng)
   const added: RolledMod = { id: mod.id, values }
   if (old?.fractured) added.fractured = true
   if (old?.crafted) added.crafted = true
-  if (mod.pool === 'desecrated' || old?.desecrated) added.desecrated = true
+  if (fromBones(mod) || old?.desecrated) added.desecrated = true
   if (mod.pool === 'essence') added.essence = true
+  if (mod.pool === 'alloy') added.alloy = true
+  // The Reforging Bench makes these, always fractured.
+  if (mod.pool === 'bloodmark') added.fractured = added.reforged = true
   const mods = old ? item.mods.map((r, i) => (i === swap ? added : r)) : [...item.mods, added]
   const side = (type: string): number => mods.filter((r) => slotType(bench, r) === type).length
-  const needsRare = side('Prefix') > 1 || side('Suffix') > 1 || mod.pool === 'desecrated' || mod.pool === 'essence'
+  const needsRare = side('Prefix') > 1 || side('Suffix') > 1 || fromBones(mod) || ['essence', 'alloy', 'bloodmark'].includes(mod.pool ?? '')
   return { ...item, mods, rarity: item.rarity === 'rare' || needsRare ? 'rare' : 'magic' }
 }
 

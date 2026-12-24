@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { type Bench, type CraftItem, type PoolMod, modOf, modText, rangesOf } from '@shared/craft'
 import { canAddByHand } from '@shared/craftEdit'
+import { RUNE } from '@shared/craftExpedition'
 import { tagsOf } from '@shared/craftTags'
 
 /** One mod on the item, up close: change its numbers, or see what it is and its other tiers. */
@@ -23,8 +24,7 @@ const setAll = (side: 'min' | 'max'): void => void (draft.value = ranges.value.m
 const tiers = computed(() => {
   const m = mod.value
   if (!m) return []
-  const list = [...props.bench.pool, ...props.bench.desecrated].filter((t) => t.family === m.family)
-  return (list.length ? list : [m]).sort((a, b) => a.tier - b.tier)
+  return [...props.bench.byId.values()].filter((t) => t.family === m.family && t.pool === m.pool).sort((a, b) => a.tier - b.tier)
 })
 const tags = computed(() => (mod.value ? tagsOf(mod.value) : []))
 const POOL: Record<string, string> = {
@@ -32,8 +32,12 @@ const POOL: Record<string, string> = {
   desecrated: 'Only from bones, at the Well of Souls',
   bloodmark: 'Only from Bloodvials',
   essence: 'Only from essences',
-  corrupted: 'Only from Vaal Orbs'
+  corrupted: 'Only from Vaal Orbs',
+  alloy: 'Only from an Alloy',
+  otherworldly: 'Only from an Altered Collarbone, at the Well of Souls',
+  genesis: 'Only on jewellery born from the Genesis Tree'
 }
+const from = computed(() => (mod.value?.rune ? `Any currency, with ${RUNE.get(mod.value.rune)?.name} in a socket` : POOL[mod.value?.pool ?? 'normal']))
 </script>
 
 <template>
@@ -64,7 +68,7 @@ const POOL: Record<string, string> = {
           <div><dt>Name</dt><dd>{{ mod.affix || 'None' }}</dd></div>
           <div><dt>Kind</dt><dd>{{ mod.type }}, tier {{ mod.tier }} of {{ mod.tiers }}</dd></div>
           <div><dt>Needs item level</dt><dd class="num">{{ mod.level }}</dd></div>
-          <div><dt>Comes from</dt><dd>{{ POOL[mod.pool ?? 'normal'] }}</dd></div>
+          <div><dt>Comes from</dt><dd>{{ from }}</dd></div>
           <div v-if="tags.length"><dt>Tags</dt><dd><span v-for="t in tags" :key="t.id" class="tag" :style="{ color: t.color }">{{ t.label }}</span></dd></div>
         </dl>
         <table v-if="tiers.length > 1">

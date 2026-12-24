@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { PobClient } from '../src/main/build/pobClient'
-import { type CraftData, craftableBases, makeBench } from '../src/shared/craft'
+import { type CraftData, craftableBases, essenceClass, makeBench, pickableBases, poe2dbPage } from '../src/shared/craft'
+import { ALLOYS, EXTRA_ESSENCES, EXTRA_MODS } from '../src/shared/craftExpedition'
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildTree } from '../src/shared/build'
 import type { BuildCalcs, CalcsCell } from '../src/shared/calcs'
 
@@ -190,6 +191,24 @@ describe.skipIf(!ready)('build engine', () => {
     // Genesis Tree only mods (spell damage on rings) do not roll from currency.
     expect(bench.pool.some((m) => m.group === 'SpellDamage')).toBe(false)
     expect(craftableBases(d).length).toBeGreaterThan(800)
+
+    // Every base is of a class POEasy knows (Path of Building renames them at times).
+    const bases = pickableBases(d)
+    expect(bases.filter((b) => !b.name.startsWith('Golden ') && !poe2dbPage(b)).map((b) => b.name)).toEqual([])
+    // Every Alloy and unlisted essence names a mod that exists, on a class that exists.
+    const known = new Set([...EXTRA_MODS, ...d.mods].map((m) => m.id))
+    const classes = new Set(bases.map(essenceClass))
+    for (const source of [...ALLOYS, ...EXTRA_ESSENCES])
+      for (const [cls, id] of Object.entries(source.mods)) expect([source.name, cls, id, known.has(id), classes.has(cls)]).toEqual([source.name, cls, id, true, true])
+    // The special pools, as many as the game has of each.
+    const count = (type: string, rune: string): number => makeBench(d, bases.find((b) => b.type === type)!).runeMods.filter((m) => m.rune === rune).length
+    expect(count('Gloves', 'katlasGloom')).toBe(23)
+    expect(count('Gloves', 'kolrsHunt')).toBe(28)
+    expect(count('Boots', 'uhtredsSidereus')).toBe(17)
+    expect(count('Helmet', 'voranasCarnage')).toBe(30)
+    expect(count('Wand', 'thrudsMight')).toBe(7)
+    expect(bench.otherworldly.length).toBe(16)
+    expect([...bench.byId.values()].some((m) => m.pool === 'genesis' && m.group === 'SpellDamage')).toBe(true)
   }, 120_000)
 
   it('gives the passive tree with positions and links', async () => {
