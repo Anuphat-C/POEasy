@@ -69,9 +69,14 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
   add('es', 'Energy shield', num(p['Energy Shield']))
   add('block', 'Block chance (%)', num(p['Block chance'] ?? p['Chance to Block']))
   add('spirit', 'Spirit', num(p['Spirit']))
-  add('rune_sockets', 'Rune sockets', item.runeSockets || null)
+  // A socket more than the Artificer's Orb can give is worth paying for, so it is searched right away.
+  add('rune_sockets', 'Sockets', item.runeSockets || null, item.runeSockets > usualSockets(item.itemClass))
   return out
 }
+
+const TWO_SOCKETS = /^(body armours?|two hand \w+|quarterstav(es|f)|staves|staff|bows?|crossbows?|talismans?)$/i
+/** Sockets an Artificer's Orb can take an item to; exceptional bases and Vaal Orbs go past it. */
+const usualSockets = (itemClass: string): number => (TWO_SOCKETS.test(itemClass.trim()) ? 2 : 1)
 
 export function isWaystone(item: Pick<ParsedItem, 'itemClass'>): boolean {
   return /^waystones?$/i.test(item.itemClass)

@@ -92,6 +92,10 @@ const statGroups = computed(() =>
     .filter((g) => g.stats.length)
 )
 
+/** The socket count sits by the item level; the other numbers are rows of their own. */
+const sockets = computed(() => filters.value?.equipment?.find((e) => e.id === 'rune_sockets') ?? null)
+const equipmentRows = computed(() => filters.value?.equipment?.filter((e) => e.id !== 'rune_sockets') ?? [])
+
 /** Gear can be searched as its exact base or as any item of its class; uniques name their base. */
 const hasBaseChoice = computed(
   () =>
@@ -364,14 +368,26 @@ const kindLabel: Record<string, string> = {
             @input="filters.itemLevelMin = numberOrNull(($event.target as HTMLInputElement).value); filters.useItemLevel = filters.itemLevelMin !== null"
           />
         </label>
+        <label v-if="sockets" class="inline-check ilvl" title="Only items with at least this many sockets for runes">
+          <input v-model="sockets.enabled" type="checkbox" />
+          <span>Sockets</span>
+          <input
+            class="field num small"
+            inputmode="numeric"
+            aria-label="Sockets at least"
+            :value="sockets.min ?? ''"
+            placeholder="any"
+            @input="sockets!.min = numberOrNull(($event.target as HTMLInputElement).value); sockets!.enabled = sockets!.min !== null"
+          />
+        </label>
         <label v-if="hasBaseChoice" class="inline-check base" :title="`Only ${view.baseType}, not any item of its class`">
           <input v-model="filters.useBaseType" type="checkbox" />
           <span class="base-name">Base: {{ view.baseType }}</span>
         </label>
       </div>
 
-      <ul v-if="filters.equipment?.length || searchable.length" class="mods">
-        <li v-for="e in filters.equipment ?? []" :key="e.id" class="equip" :class="{ off: !e.enabled }">
+      <ul v-if="equipmentRows.length || searchable.length" class="mods">
+        <li v-for="e in equipmentRows" :key="e.id" class="equip" :class="{ off: !e.enabled }">
           <label class="mod-check">
             <input v-model="e.enabled" type="checkbox" />
             <span class="mod-text">

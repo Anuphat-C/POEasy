@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { PobClient } from '../src/main/build/pobClient'
 import { type CraftData, craftableBases, makeBench } from '../src/shared/craft'
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildTree } from '../src/shared/build'
+import type { BuildCalcs, CalcsCell } from '../src/shared/calcs'
 
 const base = resolve('native/pob')
 const paths = {
@@ -148,6 +149,35 @@ describe.skipIf(!ready)('build engine', () => {
     expect(life(none)).toBe(loaded.stats.Life)
     expect(none.details.gear.map((g) => g.slot)).toEqual(['Ring 1'])
     expect(none.details.gear[0].item.title).toContain('Gale Coil')
+  }, 120_000)
+
+  it('gives the Calcs numbers and where they come from', async () => {
+    const loaded = await pob.request<{ stats: Record<string, number> }>('load', { xml: WITH_RING, name: 'Ring' }, 90_000)
+    const cell = (c: BuildCalcs, section: string, row: string): CalcsCell =>
+      c.sections.find((s) => s.id === section)!.parts.flatMap((p) => p.rows).find((r) => r.label === row)!.cells[0]
+    const table = (c: CalcsCell) => {
+      const t = c.source!.find((b) => b.kind === 'table')!
+      if (t.kind !== 'table') throw new Error('no table')
+      return t.rows.map((r) => Object.fromEntries(t.cols.map((col, i) => [col.key, r.cells[i]])))
+    }
+    const own = await pob.request<BuildCalcs>('calcs', {}, 30_000)
+    expect(own.chosen.mode).toBe('EFFECTIVE')
+    expect(Number(cell(own, 'Life', 'Total').text.replace(/,/g, ''))).toBe(loaded.stats.Life)
+    expect(cell(own, 'Life', 'Base from Gear').text).toBe('69')
+    const cold = table(cell(own, 'Resist', 'Cold Resist')).find((r) => r.source === 'Item')!
+    expect(cold.displayValue).toBe('+22 base')
+    expect(cold.sourceName).toContain('Gale Coil')
+    // Gear being tried counts, a price check in between changes nothing, and the build keeps its numbers.
+    const better = RING.replace('+69 to maximum Life', '+100 to maximum Life').replace('Gale Coil', 'Doom Loop')
+    await pob.request('wear', { slot: 'Ring 1', item: better }, 30_000)
+    await pob.request('compare', { item: RING, gear: 'real' })
+    const tried = await pob.request<BuildCalcs>('calcs', { mode: 'UNBUFFED', group: 99 }, 30_000)
+    expect(tried.chosen.mode).toBe('UNBUFFED')
+    expect(cell(tried, 'Life', 'Base from Gear').text).toBe('100')
+    expect(table(cell(tried, 'Life', 'Base from Gear'))[0].sourceName).toContain('Doom Loop')
+    await pob.request('unwear', {}, 30_000)
+    const summary = await pob.request<{ stats: Record<string, number> }>('summary', {})
+    expect(summary.stats).toEqual(loaded.stats)
   }, 120_000)
 
   it('gives bases and mods for crafting', async () => {

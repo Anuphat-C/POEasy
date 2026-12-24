@@ -1,4 +1,5 @@
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, BuildTree, LocalBuildList } from './build'
+import type { BuildCalcs, CalcsQuery } from './calcs'
 import type { AppConfig } from './config'
 import type { CraftData, MeasuredWeights } from './craft'
 import type { Inventory } from './inventory'
@@ -215,6 +216,8 @@ export interface PoeasyApi {
     art(names: string[], cachedOnly?: boolean): Promise<Record<string, string>>
     /** The passive tree with the build's passives marked. */
     tree(): Promise<EngineAnswer<BuildTree>>
+    /** Every number of PoB's Calcs tab, with where it comes from. */
+    calcs(query: CalcsQuery): Promise<EngineAnswer<BuildCalcs>>
     /** Item text on the clipboard (copied in game with Ctrl+C), or null when there is none. */
     pasteItem(): Promise<string | null>
   }

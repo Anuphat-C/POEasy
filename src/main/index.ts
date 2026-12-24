@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell, session } from 'electron'
 import { dpsStatFor } from '@shared/build'
+import type { CalcsQuery } from '@shared/calcs'
 import type { AppConfig } from '@shared/config'
 import { type CraftData, pickableBases } from '@shared/craft'
 import { passiveArtKey } from '@shared/itemArtNames'
@@ -542,6 +543,14 @@ function start(): void {
   ipcMain.handle('poeasy:build-tree', async () => {
     try {
       return { ok: true, result: await build.tree() }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('poeasy:build-calcs', async (_e, query: unknown) => {
+    try {
+      const q = (query && typeof query === 'object' ? query : {}) as CalcsQuery
+      return { ok: true, result: await build.calcs(q) }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
     }

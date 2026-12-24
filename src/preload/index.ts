@@ -53,6 +53,7 @@ const api: PoeasyApi = {
     unwear: (slot) => ipcRenderer.invoke('poeasy:build-unwear', slot),
     art: (names, cachedOnly) => ipcRenderer.invoke('poeasy:item-art', names, !!cachedOnly),
     tree: () => ipcRenderer.invoke('poeasy:build-tree'),
+    calcs: (query) => ipcRenderer.invoke('poeasy:build-calcs', query),
     pasteItem: () => ipcRenderer.invoke('poeasy:build-paste')
   },
   onState: (cb) => listen<AppState>('poeasy:state', cb),

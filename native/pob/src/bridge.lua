@@ -649,6 +649,8 @@ end
 -- when the build was loaded, so the player's own gear can always be put back.
 local trial, real = { }, nil
 local wearing = "real"
+-- The choices the Calcs numbers on hand were worked out with; nil when they must be worked out anew.
+local calcsKey
 
 local function resetTrial()
 	trial, real, wearing = { }, nil, "real"
@@ -668,6 +670,8 @@ local function dress(which, force)
 	-- PoB empties slots whose item cannot stay, such as a shield next to a new bow.
 	itemsTab:PopulateSlots()
 	wearing = which
+	-- Skills granted by items come and go with them, which moves the others in the list.
+	calcsKey = nil
 	build.buildFlag = true
 	runCallback("OnFrame")
 end
@@ -706,6 +710,191 @@ local function dressed()
 end
 
 ---------------------------------------------------------------------------------------------
+-- Calcs: PoB's Calcs tab as data. PoB's own section list, formats and breakdown control are used,
+-- so the numbers and where they come from are the ones Path of Building shows.
+---------------------------------------------------------------------------------------------
+local CALC_MODES = { UNBUFFED = true, BUFFED = true, COMBAT = true, EFFECTIVE = true }
+
+local function clampIndex(value, count, fallback)
+	value = math.floor(tonumber(value) or fallback or 1)
+	return math.max(1, math.min(math.max(count, 1), value))
+end
+
+-- Points PoB's Calcs tab at a skill. Whatever is not asked for follows the main skill's own setup
+-- (skill part, stages, minion), so Calcs opens on the numbers of the side bar.
+local function chooseCalcs(req)
+	local tab = build.calcsTab
+	local groups = build.skillsTab.socketGroupList or { }
+	local group = clampIndex(req.group, #groups, build.mainSocketGroup)
+	local socketGroup = groups[group]
+	local list = socketGroup and socketGroup.displaySkillList or { }
+	local skill = clampIndex(req.skill, #list, socketGroup and socketGroup.mainActiveSkill)
+	local mode = CALC_MODES[req.mode] and req.mode or "EFFECTIVE"
+	local effect = list[skill] and list[skill].activeEffect
+	local instance = effect and effect.srcInstance
+	local statSet, part
+	if instance then
+		local sets = effect.grantedEffect.statSets or { }
+		statSet = clampIndex(req.statSet, #sets, instance.statSet and instance.statSet[effect.grantedEffect.id])
+		local parts = effect.grantedEffect.parts
+		part = parts and #parts > 1 and clampIndex(req.part, #parts, instance.skillPart) or nil
+	end
+	local key = table.concat({ group, skill, mode, statSet or 0, part or 0 }, "|")
+	if key ~= calcsKey then
+		tab.input.skill_number = group
+		tab.input.misc_buffMode = mode
+		if socketGroup then socketGroup.mainActiveSkillCalcs = skill end
+		if instance then
+			for _, field in ipairs({ "skillStageCount", "skillMineCount", "skillMinion", "skillMinionItemSet", "skillMinionSkill", "skillMinionSkillStatSetIndexLookup" }) do
+				instance[field .. "Calcs"] = instance[field]
+			end
+			instance.skillPartCalcs = part
+			instance.statSetCalcs = instance.statSet and copyTable(instance.statSet) or { }
+			instance.statSetCalcs[effect.grantedEffect.id] = statSet
+		end
+		build.buildFlag = true
+		runCallback("OnFrame")
+		calcsKey = key
+	end
+	local env = tab.calcsEnv
+	tab.input.showMinion = (req.minion and env.minion and env.player.mainSkill.minion and true) or false
+	return { group = group, skill = skill, mode = mode, statSet = statSet, part = part, minion = tab.input.showMinion }
+end
+
+local function calcsActor()
+	local tab = build.calcsTab
+	return tab.input.showMinion and tab.calcsEnv.minion or tab.calcsEnv.player
+end
+
+-- What the skill pickers offer.
+local function calcsChoices(chosen)
+	local groups, skillNames, statSets, parts = { }, { }, { }, { }
+	for i, group in ipairs(build.skillsTab.socketGroupList or { }) do
+		groups[i] = strip(group.displayLabel or group.label or "") or ""
+		if groups[i] == "" then groups[i] = "Socket group " .. i end
+	end
+	local socketGroup = build.skillsTab.socketGroupList[chosen.group]
+	local list = socketGroup and socketGroup.displaySkillListCalcs or { }
+	for i, skill in ipairs(list) do
+		local from = skill.activeEffect.srcInstance and skill.activeEffect.srcInstance.explodeSource
+		skillNames[i] = strip(from and ("From " .. (from.name or from.dn or "?")) or build.calcsTab.calcs.getActiveSkillDisplayName(skill))
+	end
+	local effect = list[chosen.skill] and list[chosen.skill].activeEffect
+	if effect then
+		for i, set in ipairs(effect.grantedEffect.statSets or { }) do statSets[i] = strip(set.label) or tostring(i) end
+		for i, p in ipairs(effect.grantedEffect.parts or { }) do parts[i] = strip(p.name) or tostring(i) end
+	end
+	local env = build.calcsTab.calcsEnv
+	return {
+		groups = groups, skills = skillNames, statSets = statSets, parts = parts,
+		hasMinion = (env.minion and env.player.mainSkill.minion and true) or false,
+	}
+end
+
+-- One breakdown table: its columns, and the rows as PoB prints them.
+local function breakdownTable(section)
+	local cols, rows = { }, { }
+	for _, col in ipairs(section.colList) do
+		for _, row in ipairs(section.rowList) do
+			if row[col.key] then
+				cols[#cols + 1] = col
+				break
+			end
+		end
+	end
+	for i, row in ipairs(section.rowList) do
+		local cells = { }
+		for c, col in ipairs(cols) do
+			local value = row[col.key]
+			-- PoB leaves a cell blank for false as well as for nothing.
+			if not value then
+				cells[c] = ""
+			else
+				value = tostring(value)
+				cells[c] = value:find("%a") and value or (formatNumSep(value))
+			end
+		end
+		local total
+		if row.sourceTooltip then
+			local lines = { }
+			row.sourceTooltip({ AddLine = function(_, _, text) lines[#lines + 1] = strip(text) end })
+			if #lines > 1 then total = table.concat(lines, "\n") end
+		end
+		rows[i] = { cells = cells, total = total }
+	end
+	local heads = { }
+	for c, col in ipairs(cols) do heads[c] = { label = col.label, key = col.key, right = col.right or nil } end
+	return { kind = "table", label = strip(section.label), footer = strip(section.footer), cols = heads, rows = rows }
+end
+
+-- Where one number comes from: the lines and tables PoB shows when you point at it.
+local function calcSource(cell)
+	local control = build.calcsTab.controls.breakdown
+	control:SetBreakdownData()
+	control:SetBreakdownData(cell)
+	local blocks = { }
+	for _, block in ipairs(control.shown and control.sectionList or { }) do
+		if block.type == "TEXT" then
+			local lines = { }
+			for i, line in ipairs(block.lines) do lines[i] = (formatNumSep(line)) end
+			blocks[#blocks + 1] = { kind = "text", lines = lines }
+		elseif block.type == "TABLE" then
+			blocks[#blocks + 1] = breakdownTable(block)
+		end
+	end
+	control:SetBreakdownData()
+	return #blocks > 0 and blocks or nil
+end
+
+local CALC_AREAS = { "offence", "resources", "defence" }
+local function calcSections()
+	local tab, actor = build.calcsTab, calcsActor()
+	local sections = { }
+	for _, section in ipairs(tab.sectionList) do
+		if tab:CheckFlag(section) then
+			local parts = { }
+			for _, part in ipairs(section.subSection) do
+				local rows, numbers = { }, false
+				for _, rowData in ipairs(part.data) do
+					if tab:CheckFlag(rowData) then
+						local cells, filled = { }, false
+						-- The row of column names over a wide table.
+						local heads = not rowData.label
+						for c, cell in ipairs(rowData) do
+							local text = ""
+							if cell.format and tab:CheckFlag(cell) then text = formatCalcStr(cell.format, actor, cell) end
+							if text ~= "" then filled = true end
+							cells[c] = { text = text, source = text ~= "" and #cell > 0 and calcSource(cell) or nil }
+						end
+						-- A row of pickers has nothing to read; a row PoB leaves blank is left out too.
+						if filled then
+							numbers = numbers or not heads
+							rows[#rows + 1] = { label = strip(rowData.label), color = cssColor(rowData.color), cells = cells }
+						end
+					end
+				end
+				if numbers then
+					parts[#parts + 1] = {
+						id = part.id, label = section.id == "SkillSelect" and "Buffs and debuffs" or strip(part.label),
+						extra = part.data.extra and formatCalcStr(part.data.extra, actor) or nil,
+						folded = part.defaultCollapsed or nil, rows = rows,
+					}
+				end
+			end
+			if #parts > 0 then
+				sections[#sections + 1] = {
+					id = section.id, wide = section.widthCols > 1 or nil, color = cssColor(section.colour),
+					-- PoB keeps Damage Taken by the damage tables for its width; it is a defence.
+					area = section.id == "DamageTaken" and "defence" or CALC_AREAS[section.group] or "offence",
+					parts = parts,
+				}
+			end
+		end
+	end
+	return sections
+end
+
+---------------------------------------------------------------------------------------------
 -- Requests
 ---------------------------------------------------------------------------------------------
 local loaded = false
@@ -725,6 +914,7 @@ function handlers.load(req)
 		error("Path of Building could not open this build", 0)
 	end
 	loaded = true
+	calcsKey = nil
 	resetTrial()
 	return summary()
 end
@@ -849,6 +1039,13 @@ function handlers.details()
 	if not loaded then error("no build loaded", 0) end
 	dress("trial")
 	return details()
+end
+
+function handlers.calcs(req)
+	if not loaded then error("no build loaded", 0) end
+	dress("trial")
+	local chosen = chooseCalcs(req)
+	return { chosen = chosen, choices = calcsChoices(chosen), sections = calcSections() }
 end
 
 function handlers.remove(req)

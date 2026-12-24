@@ -22,6 +22,7 @@ import ItemCard from '../components/ItemCard.vue'
 import PassiveTree from '../components/PassiveTree.vue'
 import SlotGlyph, { type SlotKind } from '../components/SlotGlyph.vue'
 import StatChanges from '../components/StatChanges.vue'
+import CalcsView from '../components/CalcsView.vue'
 import GearChoices from '../components/GearChoices.vue'
 import { type InventoryItem, fitsSlot } from '@shared/inventory'
 import { inventoryOpen, items as keptItems } from '../inventory'
@@ -209,13 +210,14 @@ watch(details, (d) => {
   void loadTree()
 })
 
-type Tab = 'gear' | 'skills' | 'tree' | 'stats' | 'try'
+type Tab = 'gear' | 'skills' | 'tree' | 'stats' | 'calcs' | 'try'
 const tab = ref<Tab>('gear')
 const tabs: { id: Tab; label: string }[] = [
   { id: 'gear', label: 'Gear' },
   { id: 'skills', label: 'Skills' },
   { id: 'tree', label: 'Passive tree' },
   { id: 'stats', label: 'Stats' },
+  { id: 'calcs', label: 'Calcs' },
   { id: 'try', label: 'Try an item' }
 ]
 
@@ -742,6 +744,14 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
             </dl>
           </div>
         </div>
+
+        <!-- Calcs -->
+        <CalcsView
+          v-if="tab === 'calcs' && details"
+          :build="b.source.path ?? b.source.link ?? b.source.name"
+          :rev="`${b.loadedAt}|${b.gearRev}`"
+          :trying="trial?.items.map((t) => t.name) ?? []"
+        />
 
         <!-- Try an item -->
         <div v-if="tab === 'try'" class="try">

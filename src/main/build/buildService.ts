@@ -17,6 +17,7 @@ import {
   type LocalBuildList,
   diffSheets
 } from '@shared/build'
+import type { BuildCalcs, CalcsPart, CalcsQuery, CalcsSection } from '@shared/calcs'
 import { userAgent } from '../http'
 import { BuildCodeError, checkBuildXml, decodeBuildCode, parseBuildInput, readBuildHeader } from './buildCode'
 import { findBuildsFolder, listLocalBuilds } from './localBuilds'
@@ -328,6 +329,23 @@ export class BuildService extends EventEmitter {
     }
     this.treeCache = tree
     return tree
+  }
+
+  /** Path of Building's Calcs tab for the gear on show, with where every number comes from. */
+  async calcs(query: CalcsQuery): Promise<BuildCalcs | null> {
+    if (!(await this.ensureEngine())) return null
+    const raw = await this.engine.request<BuildCalcs>('calcs', { ...query }, COMPARE_TIMEOUT_MS)
+    return {
+      chosen: raw.chosen,
+      choices: {
+        groups: asArray(raw.choices.groups),
+        skills: asArray(raw.choices.skills),
+        statSets: asArray(raw.choices.statSets),
+        parts: asArray(raw.choices.parts),
+        hasMinion: raw.choices.hasMinion === true
+      },
+      sections: asArray<CalcsSection>(raw.sections).map((s) => ({ ...s, parts: asArray<CalcsPart>(s.parts) }))
+    }
   }
 
   /** What taking the item out of a slot would change. Null when no build is loaded. */

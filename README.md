@@ -40,8 +40,12 @@ Phase 1A (price check) is in progress:
   DPS, attack speed, crit, armour, evasion, energy shield, block, spirit; a Corruption switch
   (red and bold: corrupted only; grey: not corrupted), set from the item
 - Rate limits: follows the trade site's own count of searches from your IP (the browser and other
-  trade tools share it), waits up to a minute in line instead of failing, and reuses a result for
-  the same search for three minutes
+  trade tools count too): five searches in ten seconds, then a short countdown and the search goes on
+  by itself (it waits up to a minute). Searches made elsewhere earlier only hold a search up while the
+  site still counts them, and up to three places stay free while another trade tool searches too, so
+  the two do not lock each other out. The same search within three minutes reuses its result
+- Rune sockets can be searched next to the item level; an item with more than an Artificer's Orb gives
+  (over 2 on body armours and two-handed weapons, over 1 on the rest) is searched by them right away
 - Mods are listed by type like the game's tooltip: enchants, implicits and runes first, then totals and
   the rolled modifiers
 - Matches the game's wording to the trade site's: rolls that are words (Mageblood legacies), mods over
@@ -98,6 +102,10 @@ Phase 2 (build compare) is in progress:
   Picking an item shows what it gives the build (without / with, in plain grey); "Try an item"
   compares an item copied in game (Ctrl+C or Ctrl+Alt+C, one button) or pasted, exactly as copied;
   saving the build again in PoB lists every stat that moved since the last save
+- Calcs tab: PoB's own Calcs sections (hit damage, rates, crits, ailments, life, armour, damage
+  taken...) for any skill of the build. Pointing at a number shows how it is worked out and every item,
+  passive and skill it comes from; clicking keeps that open. Searching for an item or a passive finds
+  every number it adds to. Gear being tried on counts too
 - Passive tree tab: PoB's own tree data drawn with the build's passives lit (weapon set I / II in
   their own colours), jewels in their sockets, search, zoom and pan, and lists of keystones,
   ascendancy passives, jewel sockets and notables

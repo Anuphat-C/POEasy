@@ -430,6 +430,25 @@ Energy Shield: 260
 Item Level: 82`)!)
     expect(got.map((e) => [e.id, e.value, e.enabled])).toEqual([['ar', 812, false], ['es', 260, false]])
   })
+  it('offers the sockets, ticked when there are more than an Artificer\'s Orb gives', () => {
+    const sockets = (itemClass: string, s: string) =>
+      equipmentStats(parseItemText(`Item Class: ${itemClass}\nRarity: Normal\nX\n--------\nSockets: ${s} \n--------\nItem Level: 82`)!).find((e) => e.id === 'rune_sockets')
+    expect(sockets('Body Armours', 'S S S')).toMatchObject({ label: 'Sockets', value: 3, min: 3, enabled: true })
+    expect(sockets('Body Armours', 'S S')).toMatchObject({ min: 2, enabled: false })
+    expect(sockets('Two Hand Maces', 'S S')).toMatchObject({ enabled: false })
+    expect(sockets('Helmets', 'S S')).toMatchObject({ enabled: true })
+    expect(sockets('Helmets', 'S')).toMatchObject({ enabled: false })
+    expect(sockets('Rings', '')).toBeUndefined()
+  })
+  it('searches items with at least that many sockets', () => {
+    const item = parseItemText(ARMOUR)!
+    const equipment = equipmentStats(item).map((e) => ({ ...e, enabled: e.id === 'rune_sockets' }))
+    const q = buildQuery({
+      item, baseType: item.typeLine, category: 'armour.chest',
+      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: null, corrupted: null, equipment, stats: [] }
+    }) as { query: { filters: Record<string, { filters: unknown }> } }
+    expect(q.query.filters.equipment_filters.filters).toEqual({ rune_sockets: { min: 2 } })
+  })
   it('knows which weapon mods only change its own damage', () => {
     expect(isLocalDamageMod('Adds 10 to 20 Physical Damage')).toBe(true)
     expect(isLocalDamageMod('120% increased Physical Damage')).toBe(true)
@@ -445,7 +464,7 @@ describe('RateLimiter', () => {
     const headers = new Headers({
       'x-rate-limit-rules': 'Ip',
       'x-rate-limit-ip': '5:10:60,15:60:300',
-      'x-rate-limit-ip-state': '4:10:0,4:60:0'
+      'x-rate-limit-ip-state': '5:10:0,5:60:0'
     })
     limiter.update(headers, 200)
     await expect(limiter.acquire(1000)).rejects.toBeInstanceOf(RateLimitedError)
@@ -461,13 +480,14 @@ describe('RateLimiter', () => {
       { max: 15, periodMs: 60_000 }
     ])
   })
-  it('refuses when the wait is long, keeping one request of headroom', async () => {
+  it('refuses when the wait is long', async () => {
     let t = 0
     const limiter = new RateLimiter([{ max: 3, periodMs: 10_000 }], () => t)
     await limiter.acquire()
     await limiter.acquire()
+    await limiter.acquire()
     await expect(limiter.acquire(1000)).rejects.toBeInstanceOf(RateLimitedError)
-    t = 10_001
+    t = 12_001
     await expect(limiter.acquire(1000)).resolves.toBeUndefined()
   })
 })
