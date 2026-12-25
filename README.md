@@ -172,13 +172,13 @@ npm run build:pob
 npm run dev
 ```
 
-`npm run build:pob` downloads the Path of Building (PoE2) release named in `native/pob/POB_VERSION`
+`npm run build:pob` downloads the Path of Building (PoE2) version named in `native/pob/POB_VERSION`
 into `native/pob/upstream` (not committed) and builds `poeasy-pob.exe`, which links to PoB's own
 `lua51.dll` (PoB's LuaJIT adds syntax such as `+=` that stock LuaJIT cannot read). To move to a newer
 PoB, change `POB_VERSION` and run it again.
 
-GitHub checks for a newer PoB release every day (`.github/workflows/pob-release.yml`) and opens an issue
-when there is one. `node scripts/check-pob.mjs --dry-run` does the same check without opening anything.
+GitHub checks for a newer PoB every day (`.github/workflows/pob-release.yml`) and opens an issue when
+there is one. `node scripts/check-pob.mjs --dry-run` does the same check without opening anything.
 
 Other scripts: `npm run typecheck`, `npm test` (the engine tests run once `build:pob` has been run),
 `npm run build`, `npm run dist` (Windows installer, builds both helper programs first).

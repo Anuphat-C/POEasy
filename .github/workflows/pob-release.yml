@@ -1,4 +1,4 @@
-name: New Path of Building release
+name: New Path of Building version
 
 on:
   schedule:
