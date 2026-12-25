@@ -26,6 +26,9 @@ const CATEGORY: Record<ModKind, string> = {
   crafted: 'crafted'
 }
 
+/** The item's own modifiers, however it got them; not what comes with the base, runes or enchants. */
+export const isRolled = (kind: string): boolean => ['explicit', 'fractured', 'desecrated', 'crafted'].includes(kind)
+
 /** "+69 to maximum Life" and "# to maximum Life" both become "# to maximum life". */
 export function template(text: string): string {
   return text
@@ -129,14 +132,24 @@ export class StatIndex {
   /**
    * Finds the trade stat for a mod line. `local` prefers the "(Local)" variants that weapons and
    * armour use for their own defences and damage, `variant` the ones for a kind of item, such as
-   * "(Jewel)". Fractured mods the site lists only among the explicit ones are searched there; it
-   * finds fractured items too. Granted skills have a list of their own.
+   * "(Jewel)". Granted skills have a list of their own.
+   *
+   * Fractured, desecrated and crafted mods are searched as plain explicit ones: the site then finds
+   * the mod whichever way an item got it, while its own "fractured" and "desecrated" stats find only
+   * items that got it that same way, often none.
    */
   match(mod: Pick<ParsedMod, 'text' | 'kind' | 'values'>, local: boolean, variant = ''): StatMatch | null {
+    if (isRolled(mod.kind)) {
+      const plain = this.matchIn(CATEGORY.explicit, mod, local, variant)
+      if (plain) return plain
+    }
     const own = this.matchIn(CATEGORY[mod.kind], mod, local, variant)
-    if (own) return own
-    if (/^grants skill:/i.test(mod.text)) return this.matchIn('skill', mod, false, '')
-    return mod.kind === 'fractured' ? this.matchIn(CATEGORY.explicit, mod, local, variant) : null
+    if (own) {
+      // A few are worded differently among the explicit ones, under the same number.
+      const id = own.stat.id.replace(/^[a-z]+\./, 'explicit.')
+      return isRolled(mod.kind) && this.has(id) ? { ...own, stat: { ...own.stat, id, type: 'explicit' } } : own
+    }
+    return /^grants skill:/i.test(mod.text) ? this.matchIn('skill', mod, false, '') : null
   }
 
   private matchIn(category: string, mod: Pick<ParsedMod, 'text' | 'values'>, local: boolean, variant: string): StatMatch | null {

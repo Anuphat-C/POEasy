@@ -213,6 +213,25 @@ describe('mods the game writes differently from the trade site', () => {
     expect(idsOf(legacyBelt('Trigger Blood Nova when you use a Life Flask (fractured)'))).toEqual(['explicit.nova', 'explicit.life'])
   })
 
+  it('searches fractured, desecrated and crafted mods as plain ones', () => {
+    const kinds = ['fractured', 'desecrated', 'crafted'] as const
+    const site = new StatIndex({
+      result: [
+        { id: 'explicit', entries: [entry('explicit.stat_1', '# to maximum Life'), entry('explicit.stat_2', 'Map is overrun by the Abyssal')] },
+        ...kinds.map((k) => ({ id: k, entries: [entry(`${k}.stat_1`, '# to maximum Life'), entry(`${k}.stat_2`, 'Area is overrun by the Abyssal')] })),
+        { id: 'rune', entries: [entry('rune.stat_1', '# to maximum Life')] }
+      ]
+    })
+    const find = (text: string, kind: (typeof kinds)[number] | 'rune') => site.match({ text, kind, values: [] }, false)?.stat.id
+    for (const kind of kinds) {
+      expect(find('+133 to maximum Life', kind), kind).toBe('explicit.stat_1')
+      // Worded differently among the explicit ones, but the same stat.
+      expect(find('Area is overrun by the Abyssal', kind), kind).toBe('explicit.stat_2')
+    }
+    // Runes are not the item's own modifiers.
+    expect(find('+40 to maximum Life', 'rune')).toBe('rune.stat_1')
+  })
+
   it('knows the ways the site words a line differently', () => {
     const site = new StatIndex({
       result: [
@@ -361,6 +380,17 @@ describe('buildQuery', () => {
     expect(q.query.filters.type_filters.filters.category.option).toBe('accessory.ring')
     expect(q.query.stats[0].filters).toEqual([{ id: 'explicit.stat_1', value: { min: 62 } }])
     expect(q.query.status.option).toBe('securable')
+  })
+  it('adds up a stat the item has twice, as the trade site does', () => {
+    const item = parseItemText(RING)!
+    const life = filters.stats[0]
+    const search = (stats: CheckFilters['stats']) =>
+      (buildQuery({ item, baseType: 'Sapphire Ring', category: 'accessory.ring', filters: { ...filters, stats } }) as any).query.stats[0].filters
+    const abyss = { ...life, key: 'd', kind: 'desecrated' as const, min: 119 }
+    expect(search([life, abyss])).toEqual([{ id: 'explicit.stat_1', value: { min: 181 } }])
+    expect(search([life, { ...abyss, enabled: false }])).toEqual([{ id: 'explicit.stat_1', value: { min: 62 } }])
+    expect(search([life, { ...abyss, min: null }])).toEqual([{ id: 'explicit.stat_1', value: { min: 62 } }])
+    expect(search([{ ...life, max: 80 }, abyss])).toEqual([{ id: 'explicit.stat_1', value: { min: 181 } }])
   })
   it('searches uniques by name and base', () => {
     const item = parseItemText(UNIQUE)!

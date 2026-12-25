@@ -1,5 +1,5 @@
 import type { ParsedItem } from '@shared/item'
-import type { CheckFilters, Listing, SearchResult } from '@shared/pricecheck'
+import type { CheckFilters, Listing, SearchResult, StatFilter } from '@shared/pricecheck'
 import { userAgent } from '../http'
 import { RateLimiter, RateLimitedError } from './rateLimiter'
 
@@ -29,6 +29,21 @@ export interface QueryInput {
   baseType: string
   category: string | null
   filters: CheckFilters
+}
+
+/**
+ * An item can have one stat twice, e.g. a plain and a desecrated life mod. The trade site compares a
+ * filter with their sum, so such lines are searched as one with their numbers added up.
+ */
+function sameStatOnce(stats: StatFilter[]): StatFilter[] {
+  const lower = (a: number | null, b: number | null): number | null => (a === null || b === null ? (a ?? b) : a + b)
+  const upper = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b)
+  const byId = new Map<string, StatFilter>()
+  for (const s of stats) {
+    const first = byId.get(s.statId!)
+    byId.set(s.statId!, first ? { ...first, min: lower(first.min, s.min), max: upper(first.max, s.max) } : s)
+  }
+  return [...byId.values()]
 }
 
 export function buildQuery({ item, baseType, category, filters }: QueryInput): Record<string, unknown> {
@@ -65,14 +80,13 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
 
   const stats: unknown[] = []
   const anyOf: unknown[] = []
-  for (const s of filters.stats) {
-    if (!s.enabled || !s.statId) continue
+  for (const s of sameStatOnce(filters.stats.filter((f) => f.enabled && f.statId))) {
     const value: Record<string, number> = {}
     if (s.min !== null) value.min = s.min
     if (s.max !== null) value.max = s.max
     const filter = (id: string): unknown => ({ id, ...(Object.keys(value).length ? { value } : {}) })
-    if (s.others?.length) anyOf.push({ type: 'count', value: { min: 1 }, filters: [s.statId, ...s.others].map(filter) })
-    else stats.push(filter(s.statId))
+    if (s.others?.length) anyOf.push({ type: 'count', value: { min: 1 }, filters: [s.statId!, ...s.others].map(filter) })
+    else stats.push(filter(s.statId!))
   }
   query.stats = [{ type: 'and', filters: stats }, ...anyOf]
 

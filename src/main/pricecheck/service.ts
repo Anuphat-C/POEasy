@@ -6,7 +6,7 @@ import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
-import { hasLocalMods, statVariant } from './stats'
+import { hasLocalMods, isRolled, statVariant } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
 import { pseudoTotals } from './pseudo'
@@ -48,7 +48,7 @@ export function defaultMin(value: number | null, percent = 10): number | null {
 /** Mods that usually decide a rare's price are on by default; implicits, runes and enchants are off. */
 function enabledByDefault(item: ParsedItem, kind: StatFilter['kind']): boolean {
   if (item.rarity === 'Unique') return false
-  return kind === 'explicit' || kind === 'fractured' || kind === 'desecrated'
+  return isRolled(kind)
 }
 
 export class PriceCheckService extends EventEmitter {

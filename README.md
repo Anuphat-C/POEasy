@@ -48,6 +48,9 @@ Phase 1A (price check) is in progress:
   (over 2 on body armours and two-handed weapons, over 1 on the rest) is searched by them right away
 - Mods are listed by type like the game's tooltip: enchants, implicits and runes first, then totals and
   the rolled modifiers
+- Fractured, desecrated (Abyss) and crafted mods are searched as plain ones, so items with the mod turn
+  up whichever way they got it; the small label by the mod only says where it came from. Two lines with
+  the same stat are added up, as the trade site does
 - Matches the game's wording to the trade site's: rolls that are words (Mageblood legacies), mods over
   several lines, plurals, granted skills; lines the site cannot search are listed as such
 - The panel opens right beside the mouse, next to the item
