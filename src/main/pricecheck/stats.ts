@@ -15,6 +15,11 @@ export interface StatMatch {
   others: string[]
 }
 
+export type LocalMods = 'weapon' | 'armour' | null
+
+/** Local on a weapon only: attack speed or accuracy on gloves is the player's own. */
+const WEAPON_ONLY = /attack speed|accuracy/
+
 /** Trade stat categories as named in /data/stats, keyed by the item text tag. */
 const CATEGORY: Record<ModKind, string> = {
   explicit: 'explicit',
@@ -107,7 +112,7 @@ export class StatIndex {
    * Finds the trade stat of every mod line. Some mods take several lines in the game's text and are
    * one stat on the trade site, so the longest run of lines that is a stat wins.
    */
-  matchAll(mods: ParsedMod[], local: boolean, variant = ''): { mod: ParsedMod; line: number; match: StatMatch | null }[] {
+  matchAll(mods: ParsedMod[], local: LocalMods, variant = ''): { mod: ParsedMod; line: number; match: StatMatch | null }[] {
     const out: { mod: ParsedMod; line: number; match: StatMatch | null }[] = []
     for (let i = 0; i < mods.length; i++) {
       let mod = mods[i]
@@ -138,7 +143,7 @@ export class StatIndex {
    * the mod whichever way an item got it, while its own "fractured" and "desecrated" stats find only
    * items that got it that same way, often none.
    */
-  match(mod: Pick<ParsedMod, 'text' | 'kind' | 'values'>, local: boolean, variant = ''): StatMatch | null {
+  match(mod: Pick<ParsedMod, 'text' | 'kind' | 'values'>, local: LocalMods, variant = ''): StatMatch | null {
     if (isRolled(mod.kind)) {
       const plain = this.matchIn(CATEGORY.explicit, mod, local, variant)
       if (plain) return plain
@@ -149,10 +154,10 @@ export class StatIndex {
       const id = own.stat.id.replace(/^[a-z]+\./, 'explicit.')
       return isRolled(mod.kind) && this.has(id) ? { ...own, stat: { ...own.stat, id, type: 'explicit' } } : own
     }
-    return /^grants skill:/i.test(mod.text) ? this.matchIn('skill', mod, false, '') : null
+    return /^grants skill:/i.test(mod.text) ? this.matchIn('skill', mod, null, '') : null
   }
 
-  private matchIn(category: string, mod: Pick<ParsedMod, 'text' | 'values'>, local: boolean, variant: string): StatMatch | null {
+  private matchIn(category: string, mod: Pick<ParsedMod, 'text' | 'values'>, local: LocalMods, variant: string): StatMatch | null {
     const map = this.byCategory.get(category)
     if (!map) return null
     const key = template(mod.text)
@@ -160,7 +165,7 @@ export class StatIndex {
     const value = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null
 
     const pick = (k: string): TradeStat[] | null => {
-      const names = [...(local ? [' (local)'] : []), ...(variant ? [` (${variant})`] : []), '', ' (global)']
+      const names = [...(local === 'weapon' || (local && !WEAPON_ONLY.test(k)) ? [' (local)'] : []), ...(variant ? [` (${variant})`] : []), '', ' (global)']
       for (const n of names) {
         const list = map.get(k + n)
         if (list?.length) return list
@@ -214,9 +219,8 @@ export function statVariant(itemClass: string): string {
   return ''
 }
 
-/** Whether an item class has local defence/damage mods. */
-export function hasLocalMods(itemClass: string): boolean {
-  return /armour|helmet|glove|boot|shield|bucklers?|foci|focus|sword|axe|mace|dagger|claw|spear|flail|quarterstav|staff|staves|bow|crossbow|wand|sceptre|talisman/i.test(
-    itemClass
-  )
+/** Whether an item class has mods that work on the item's own numbers: a weapon's, or an armour piece's. */
+export function localMods(itemClass: string): LocalMods {
+  if (/armour|helmet|glove|boot|shield|bucklers?|foci|focus/i.test(itemClass)) return 'armour'
+  return /sword|axe|mace|dagger|claw|spear|flail|quarterstav|staff|staves|bow|crossbow|wand|sceptre|talisman/i.test(itemClass) ? 'weapon' : null
 }

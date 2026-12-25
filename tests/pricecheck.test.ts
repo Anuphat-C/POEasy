@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseItemText } from '../src/main/pricecheck/parser'
-import { StatIndex, hasLocalMods, template } from '../src/main/pricecheck/stats'
+import { StatIndex, localMods, template } from '../src/main/pricecheck/stats'
 import { tradeCategory } from '../src/main/pricecheck/categories'
 import { equipmentStats, isLocalDamageMod } from '../src/main/pricecheck/itemStats'
 import { priceCheckBounds } from '../src/main/panelPlace'
@@ -175,7 +175,7 @@ describe('advanced descriptions', () => {
         { id: 'implicit', entries: [{ id: 'implicit.stat_1', text: 'Has # Charm Slot', type: 'implicit' }] }
       ]
     })
-    expect(index.match(parseItemText(BELT)!.mods[1], false)).toMatchObject({ stat: { id: 'implicit.stat_1' }, value: 2 })
+    expect(index.match(parseItemText(BELT)!.mods[1], null)).toMatchObject({ stat: { id: 'implicit.stat_1' }, value: 2 })
   })
 })
 
@@ -196,7 +196,7 @@ describe('mods the game writes differently from the trade site', () => {
       { id: 'fractured', entries: [entry('fractured.legacy|14', 'Legacy of Topaz')] }
     ]
   })
-  const idsOf = (text: string) => index.matchAll(parseItemText(text)!.mods, false).map((m) => m.match?.stat.id)
+  const idsOf = (text: string) => index.matchAll(parseItemText(text)!.mods, null).map((m) => m.match?.stat.id)
 
   it('finds a Mageblood legacy on a rare belt, however the item was copied', () => {
     const header = '{ Fractured Suffix Modifier "of Blood" (Tier: 1) }\n'
@@ -222,7 +222,7 @@ describe('mods the game writes differently from the trade site', () => {
         { id: 'rune', entries: [entry('rune.stat_1', '# to maximum Life')] }
       ]
     })
-    const find = (text: string, kind: (typeof kinds)[number] | 'rune') => site.match({ text, kind, values: [] }, false)?.stat.id
+    const find = (text: string, kind: (typeof kinds)[number] | 'rune') => site.match({ text, kind, values: [] }, null)?.stat.id
     for (const kind of kinds) {
       expect(find('+133 to maximum Life', kind), kind).toBe('explicit.stat_1')
       // Worded differently among the explicit ones, but the same stat.
@@ -252,7 +252,7 @@ describe('mods the game writes differently from the trade site', () => {
       ]
     })
     const find = (text: string, kind: 'explicit' | 'implicit' = 'explicit', variant = '') => {
-      const m = site.match({ text, kind, values: (text.match(/\d+/g) ?? []).map(Number) }, false, variant)
+      const m = site.match({ text, kind, values: (text.match(/\d+/g) ?? []).map(Number) }, null, variant)
       return m && [m.stat.id, m.value, ...m.others]
     }
     expect(find('Bow Attacks fire an additional Arrow')).toEqual(['explicit.arrows', 1])
@@ -308,27 +308,53 @@ describe('StatIndex', () => {
 
   it('matches explicit and implicit mods', () => {
     const item = parseItemText(RING)!
-    const [implicit, life] = item.mods.map((m) => stats.match(m, false))
+    const [implicit, life] = item.mods.map((m) => stats.match(m, null))
     expect(implicit?.stat.id).toMatch(/^implicit\./)
     expect(life).toMatchObject({ stat: { id: 'explicit.stat_3299347043' }, value: 69 })
   })
 
   it('prefers local stats on armour and weapons', () => {
     const item = parseItemText(ARMOUR)!
-    expect(hasLocalMods(item.itemClass)).toBe(true)
-    const armour = stats.match(item.mods[1], true)
+    expect(localMods(item.itemClass)).toBe('armour')
+    const armour = stats.match(item.mods[1], 'armour')
     expect(armour?.stat.text).toBe('# to Armour (Local)')
+  })
+
+  it('takes attack speed and accuracy as local on weapons only', () => {
+    const one = (id: string, text: string) => ({ id: `explicit.${id}`, text, type: 'explicit' })
+    const site = new StatIndex({
+      result: [
+        {
+          id: 'explicit',
+          entries: [
+            one('speed', '#% increased Attack Speed'),
+            one('speedLocal', '#% increased Attack Speed (Local)'),
+            one('acc', '# to Accuracy Rating'),
+            one('accLocal', '# to Accuracy Rating (Local)'),
+            one('es', '# to maximum Energy Shield'),
+            one('esLocal', '# to maximum Energy Shield (Local)')
+          ]
+        }
+      ]
+    })
+    const find = (itemClass: string) =>
+      ['8% increased Attack Speed', '+200 to Accuracy Rating', '+40 to maximum Energy Shield'].map(
+        (text) => site.match({ text, kind: 'explicit', values: [8] }, localMods(itemClass))?.stat.id
+      )
+    expect(find('Gloves')).toEqual(['explicit.speed', 'explicit.acc', 'explicit.esLocal'])
+    expect(find('Bows').slice(0, 2)).toEqual(['explicit.speedLocal', 'explicit.accLocal'])
+    expect(find('Rings')).toEqual(['explicit.speed', 'explicit.acc', 'explicit.es'])
   })
 
   it('maps "reduced" onto the "increased" stat with a negative value', () => {
     const item = parseItemText(ARMOUR)!
-    const regen = stats.match(item.mods[3], true)
+    const regen = stats.match(item.mods[3], 'armour')
     expect(regen?.stat.text).toBe('#% increased Mana Regeneration Rate')
     expect(regen?.value).toBe(-20)
   })
 
   it('averages two-number mods', () => {
-    const m = stats.match({ text: 'Adds 5 to 11 Physical Damage', kind: 'explicit', values: [5, 11] }, true)
+    const m = stats.match({ text: 'Adds 5 to 11 Physical Damage', kind: 'explicit', values: [5, 11] }, 'weapon')
     expect(m?.value).toBe(8)
   })
 })

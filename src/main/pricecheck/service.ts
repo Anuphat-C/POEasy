@@ -6,7 +6,7 @@ import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
-import { hasLocalMods, isRolled, statVariant } from './stats'
+import { isRolled, localMods, statVariant } from './stats'
 import { type TradeData, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
 import { pseudoTotals } from './pseudo'
@@ -90,7 +90,7 @@ export class PriceCheckService extends EventEmitter {
 
     const baseType = item.rarity === 'Magic' ? resolveBaseType(item.typeLine, baseTypes) : item.typeLine
     const category = tradeCategory(item.itemClass)
-    const local = hasLocalMods(item.itemClass)
+    const local = localMods(item.itemClass)
 
     const statFilters: StatFilter[] = (stats?.matchAll(item.mods, local, statVariant(item.itemClass)) ?? item.mods.map((mod, line) => ({ mod, line, match: null })))
       // Lines with no numbers and no trade stat are lore or hints, not worth a row, unless the game
