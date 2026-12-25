@@ -11,7 +11,7 @@ export interface StatMatch {
   stat: TradeStat
   /** Value to search with: the single number, or the average of a range like "Adds 5 to 10". */
   value: number | null
-  /** Other stats with the very same words (the site has a few twice); a search takes any of them. */
+  /** Other stats that say the same (the site has a few twice); a search takes any of them. */
   others: string[]
 }
 
@@ -48,7 +48,11 @@ export function template(text: string): string {
  * The same line without the small differences between the game and the site: every word in the
  * singular ("2 Charm Slots", "# Charm Slot") and "an additional Arrow" as "# additional Arrow".
  */
-const loose = (key: string): string => key.replace(/\ban additional\b/g, '# additional').replace(/([a-z]{3,})s\b/g, '$1')
+const loose = (key: string): string =>
+  key
+    .replace(/\ban additional\b/g, '# additional')
+    .replace(/boxes\b/g, 'box')
+    .replace(/([a-z]{3,})s\b/g, '$1')
 
 /** Lines the site words in its own way, by the number of the stat they are. */
 const ALIASES: Record<string, string> = {
@@ -72,8 +76,8 @@ const MAX_LINES = 5
 export class StatIndex {
   /** category → template → stats */
   private readonly byCategory = new Map<string, Map<string, TradeStat[]>>()
-  /** category → loose template → its first template, for lines worded a little differently */
-  private readonly looseKeys = new Map<string, Map<string, string>>()
+  /** category → loose template → its templates, for lines worded a little differently */
+  private readonly looseKeys = new Map<string, Map<string, string[]>>()
 
   constructor(statsJson: unknown) {
     const groups = ((statsJson as { result?: unknown[] })?.result ?? []) as {
@@ -89,8 +93,8 @@ export class StatIndex {
         map.set(key, list)
       }
       this.byCategory.set(g.id, map)
-      const byLoose = new Map<string, string>()
-      for (const key of map.keys()) if (!byLoose.has(loose(key))) byLoose.set(loose(key), key)
+      const byLoose = new Map<string, string[]>()
+      for (const key of map.keys()) byLoose.set(loose(key), [...(byLoose.get(loose(key)) ?? []), key])
       this.looseKeys.set(g.id, byLoose)
     }
   }
@@ -175,11 +179,17 @@ export class StatIndex {
     const found = (list: TradeStat[], v: number | null): StatMatch => ({
       stat: list[0],
       value: v,
-      others: list.slice(1).map((s) => s.id)
+      others: [...new Set(list.map((s) => s.id))].filter((id) => id !== list[0].id)
     })
+    // Tablets have two stats for "Map contains 2 additional Azmeri Spirits" (and for Strongboxes): a
+    // plain one, and one that only Overseer Tablets carry. The words do not tell which, so take both.
+    const near = this.looseKeys.get(category)?.get(loose(key)) ?? []
+    const same = near.length > 1 ? near.flatMap((k) => map.get(k) ?? []) : []
+    // "an additional Arrow" is one.
+    const one = /\ban additional\b/.test(key) ? 1 : null
 
     const direct = pick(key)
-    if (direct) return found(direct, value)
+    if (direct) return found([...direct, ...(same.includes(direct[0]) ? same : [])], value ?? (same.length ? one : null))
 
     // The trade site lists most "reduced"/"less"/"slower" stats under their "increased"/"more"/
     // "faster" form with a negative value.
@@ -199,10 +209,8 @@ export class StatIndex {
       if (flipped) return found(flipped, value === null ? null : -value)
     }
 
-    const near = this.looseKeys.get(category)?.get(loose(key))
-    const list = near ? pick(near) : null
-    // "an additional Arrow" is one.
-    if (list) return found(list, value ?? (/\ban additional\b/.test(key) ? 1 : null))
+    const list = near.length ? pick(near[0]) : null
+    if (list) return found([...list, ...same], value ?? one)
 
     const id = ALIASES[key] && `${category}.stat_${ALIASES[key]}`
     if (id) for (const l of map.values()) for (const stat of l) if (stat.id === id) return found([stat], value)

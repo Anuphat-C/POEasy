@@ -320,6 +320,39 @@ describe('StatIndex', () => {
     expect(armour?.stat.text).toBe('# to Armour (Local)')
   })
 
+  it('searches both stats of a tablet mod the trade site has twice', () => {
+    const one = (id: string, text: string) => ({ id: `explicit.${id}`, text, type: 'explicit' })
+    const site = new StatIndex({
+      result: [
+        {
+          id: 'explicit',
+          entries: [
+            one('box', 'Area contains an additional Strongbox'),
+            one('box', 'Map contains # additional Strongboxes'),
+            one('spirit', 'Map contains # additional Azmeri Spirit'),
+            one('boxBoss', 'Map contains an additional Strongbox'),
+            one('spiritBoss', 'Map contains an additional Azmeri Spirit'),
+            one('shrine', 'Map contains # additional Shrines'),
+            one('bolt', 'Loads an additional bolt')
+          ]
+        }
+      ]
+    })
+    const find = (text: string) => {
+      const mod = parseItemText(`Item Class: Tablet\nRarity: Rare\nX\nOverseer Tablet\n--------\nItem Level: 82\n--------\n{ Suffix Modifier "of Wisps" (Tier: 1) }\n${text}\n`)!.mods[0]
+      const m = site.match(mod, null, 'tablets')
+      return m && [m.value, ...[m.stat.id, ...m.others].sort()]
+    }
+    const spirit = ['explicit.spirit', 'explicit.spiritBoss']
+    const box = ['explicit.box', 'explicit.boxBoss']
+    expect(find('Map contains 2(1-2) additional Azmeri Spirits — Unscalable Value')).toEqual([2, ...spirit])
+    expect(find('Map contains an additional Azmeri Spirit')).toEqual([1, ...spirit])
+    expect(find('Map contains 2 additional Strongboxes')).toEqual([2, ...box])
+    expect(find('Map contains an additional Strongbox')).toEqual([1, ...box])
+    expect(find('Map contains 2 additional Shrines')).toEqual([2, 'explicit.shrine'])
+    expect(find('Loads an additional bolt')).toEqual([null, 'explicit.bolt'])
+  })
+
   it('takes attack speed and accuracy as local on weapons only', () => {
     const one = (id: string, text: string) => ({ id: `explicit.${id}`, text, type: 'explicit' })
     const site = new StatIndex({

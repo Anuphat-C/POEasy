@@ -51,6 +51,8 @@ Phase 1A (price check) is in progress:
 - Fractured, desecrated (Abyss) and crafted mods are searched as plain ones, so items with the mod turn
   up whichever way they got it; the small label by the mod only says where it came from. Two lines with
   the same stat are added up, as the trade site does
+- Tablet mods the trade site has twice (additional Azmeri Spirits and Strongboxes, where Overseer Tablets
+  have a stat of their own) are searched by both
 - Matches the game's wording to the trade site's: rolls that are words (Mageblood legacies), mods over
   several lines, plurals, granted skills; lines the site cannot search are listed as such
 - The panel opens right beside the mouse, next to the item
