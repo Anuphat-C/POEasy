@@ -177,6 +177,9 @@ into `native/pob/upstream` (not committed) and builds `poeasy-pob.exe`, which li
 `lua51.dll` (PoB's LuaJIT adds syntax such as `+=` that stock LuaJIT cannot read). To move to a newer
 PoB, change `POB_VERSION` and run it again.
 
+GitHub checks for a newer PoB release every day (`.github/workflows/pob-release.yml`) and opens an issue
+when there is one. `node scripts/check-pob.mjs --dry-run` does the same check without opening anything.
+
 Other scripts: `npm run typecheck`, `npm test` (the engine tests run once `build:pob` has been run),
 `npm run build`, `npm run dist` (Windows installer, builds both helper programs first).
 

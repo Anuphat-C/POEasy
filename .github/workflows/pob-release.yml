@@ -1,0 +1,26 @@
+name: New Path of Building release
+
+on:
+  schedule:
+    # Every day at 03:17 UTC (10:17 in Thailand).
+    - cron: '17 3 * * *'
+  # Also from the Actions tab, by hand.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: pob-release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: node scripts/check-pob.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
