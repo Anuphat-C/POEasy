@@ -6,6 +6,7 @@ import type { PriceEntry } from '@shared/types'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
 import { importance, modRank } from './importance'
+import { joinLegacies } from './legacies'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { isRolled, localMods, statVariant } from './stats'
@@ -57,17 +58,20 @@ export function defaultMin(value: number | null, percent = 10): number | null {
 export function rollMin(value: number, bounds: { min: number; max: number }, percent = 10): number {
   const whole = [value, bounds.min, bounds.max].every(Number.isInteger)
   const v = value - ((bounds.max - bounds.min) * percent) / 100
-  return Math.max(bounds.min, whole ? Math.floor(v) : Math.floor(v * 10) / 10)
+  return Math.max(bounds.min, whole ? Math.round(v) : Math.round(v * 10) / 10)
 }
 
-/** What the mod can roll, as the same single number its value is searched by. */
+/**
+ * What the mod can roll, as the same single number its value is searched by. Corrupting can push a
+ * roll past either end; the span then reaches as far as this copy, so its minimum still finds it.
+ */
 function boundsOf(mod: ParsedMod, value: number | null): { min: number; max: number } | null {
   if (value === null || !mod.ranges?.length) return null
   const mean = (i: 0 | 1): number => Math.round((mod.ranges!.reduce((s, r) => s + r[i], 0) / mod.ranges!.length) * 100) / 100
   // "15% reduced" is searched as -15% increased, so its range turns around with it.
   const flipped = value < 0 && mod.values.reduce((a, b) => a + b, 0) > 0
   const [min, max] = flipped ? [-mean(1), -mean(0)] : [mean(0), mean(1)]
-  return max > min ? { min, max } : null
+  return max > min ? { min: Math.min(min, value), max: Math.max(max, value) } : null
 }
 
 /** Unique mods that differ from copy to copy without a number that rolls. */
@@ -155,7 +159,7 @@ export class PriceCheckService extends EventEmitter {
     const category = tradeCategory(item.itemClass)
     const local = localMods(item.itemClass)
 
-    const statFilters: StatFilter[] = (stats?.matchAll(item.mods, local, statVariant(item.itemClass)) ?? item.mods.map((mod, line) => ({ mod, line, match: null })))
+    let statFilters: StatFilter[] = (stats?.matchAll(item.mods, local, statVariant(item.itemClass)) ?? item.mods.map((mod, line) => ({ mod, line, match: null })))
       // Lines with no numbers and no trade stat are lore or hints, not worth a row, unless the game
       // itself says they are mods: then the panel lists them as not searchable.
       .filter(({ mod, match }) => match || mod.values.length || mod.headed || mod.kind !== 'explicit')
@@ -216,6 +220,7 @@ export class PriceCheckService extends EventEmitter {
       const rank = (f: StatFilter): number => modRank(f, inTotal.has(lineOf(f)))
       statFilters.sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed) || rank(b) - rank(a) || lineOf(a) - lineOf(b))
     }
+    if (stats && item.rarity === 'Unique') statFilters = joinLegacies(statFilters, (id) => stats!.optionsOf(id))
     statFilters.unshift(...totals)
 
     // Waystones are searched by their numbers; their mods stay listed, unticked, and the number of

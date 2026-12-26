@@ -106,6 +106,13 @@ export class StatIndex {
     return false
   }
 
+  /** Every choice of a stat that is picked from a list: "explicit.stat_1|14" gives |1, |2, ... */
+  optionsOf(id: string): string[] {
+    const prefix = id.slice(0, id.indexOf('|') + 1)
+    const group = this.byCategory.get(id.slice(0, id.indexOf('.')))
+    return [...(group?.values() ?? [])].flat().flatMap((s) => (prefix && s.id.startsWith(prefix) ? [s.id] : []))
+  }
+
   get size(): number {
     let n = 0
     for (const m of this.byCategory.values()) n += m.size

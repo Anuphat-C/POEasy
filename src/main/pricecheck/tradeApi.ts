@@ -1,6 +1,7 @@
 import type { ParsedItem } from '@shared/item'
 import type { CheckFilters, Listing, SearchResult, StatFilter } from '@shared/pricecheck'
 import { userAgent } from '../http'
+import { duplicatesQuery } from './legacies'
 import { RateLimiter, RateLimitedError } from './rateLimiter'
 
 const SITE = 'https://www.pathofexile.com'
@@ -82,7 +83,12 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
 
   const stats: unknown[] = []
   const anyOf: unknown[] = []
-  for (const s of sameStatOnce(filters.stats.filter((f) => f.enabled && f.statId))) {
+  const ticked = filters.stats.filter((f) => f.enabled && f.statId)
+  for (const s of ticked) {
+    const repeated = s.repeats ? duplicatesQuery(s, ticked) : null
+    if (repeated) anyOf.push(repeated)
+  }
+  for (const s of sameStatOnce(ticked.filter((f) => !f.repeats))) {
     const value: Record<string, number> = {}
     if (s.min !== null) value.min = s.min
     if (s.max !== null) value.max = s.max

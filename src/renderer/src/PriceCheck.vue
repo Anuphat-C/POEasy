@@ -471,10 +471,11 @@ const kindLabel: Record<string, string> = {
                 :min="s.min"
                 :max="s.max"
                 :bounds="s.bounds"
+                :no-max="!!s.repeats"
                 :tier="s.tier"
                 :tag="kindLabel[s.kind]"
                 :strong="s.kind === 'pseudo'"
-                :hint="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : undefined"
+                :hint="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : s.repeats ? 'At least this many Legacies the belt has more than once, whichever they are.' : undefined"
                 @update:min="(n) => { s.min = n; s.enabled = true }"
                 @update:max="(n) => { s.max = n; s.enabled = true }"
               />

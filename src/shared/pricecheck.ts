@@ -20,6 +20,8 @@ export interface StatFilter {
   tier?: number
   /** What this mod can roll on a unique; the panel draws the roll between them. */
   bounds?: { min: number; max: number }
+  /** Trade stats an item can have several times; `min` counts the repeats over all of them. */
+  repeats?: string[]
   /** A unique's mod that has no roll, so it does not tell one copy from another. */
   fixed?: boolean
 }

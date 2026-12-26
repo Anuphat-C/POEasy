@@ -358,6 +358,8 @@ function start(): void {
   }
 
   let checking = false
+  /** When the key was pressed, while its listings are on their way. */
+  let listingsSince: number | null = null
   async function priceCheckFromGame(): Promise<void> {
     // A second press while the first is still copying would only copy the same item again.
     if (!game.state.foreground || checking) return
@@ -368,6 +370,7 @@ function start(): void {
       const text = await copyHoveredItem()
       const copied = Date.now()
       if (!text) {
+        runLog.write(`price check: the game copied nothing in ${copied - pressed} ms`)
         toast('Hover an item, then press the price check key.')
         return
       }
@@ -375,6 +378,7 @@ function start(): void {
       const ready = Date.now()
       showPriceCheck(cursor)
       runLog.write(`price check: panel after ${Date.now() - pressed} ms (copy ${copied - pressed}, read ${ready - copied}, show ${Date.now() - ready})`)
+      listingsSince = priceCheck.view.phase === 'searching' ? pressed : null
     } finally {
       checking = false
     }
@@ -406,6 +410,10 @@ function start(): void {
   }
 
   priceCheck.on('change', (view) => {
+    if (listingsSince && (view.phase === 'done' || view.phase === 'error')) {
+      runLog.write(`price check: ${view.phase === 'done' ? 'listings' : 'no answer'} after ${Date.now() - listingsSince} ms`)
+      listingsSince = null
+    }
     checkWindow.webContents.send('poeasy:pc-view', view)
     // Developer aid: POEASY_CAPTURE_DIR saves a picture of the panel after each step.
     const dir = process.env.POEASY_CAPTURE_DIR

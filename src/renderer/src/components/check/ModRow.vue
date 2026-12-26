@@ -14,6 +14,8 @@ const props = defineProps<{
   /** Small word after the line: desecrated, fractured, ... */
   tag?: string
   strong?: boolean
+  /** The search has no upper end for this line. */
+  noMax?: boolean
   hint?: string
 }>()
 const emit = defineEmits<{
@@ -36,9 +38,10 @@ const step = computed(() => {
   const b = props.bounds
   return b && [b.min, b.max, props.value ?? 0].every(Number.isInteger) ? 1 : 0.1
 })
+/** Where a number sits on the bar, 0 to 1. */
 const at = (v: number): number => {
   const b = props.bounds!
-  return Math.max(0, Math.min(100, ((v - b.min) / (b.max - b.min)) * 100))
+  return Math.max(0, Math.min(1, (v - b.min) / (b.max - b.min)))
 }
 const from = computed(() => (props.bounds ? at(props.min ?? props.bounds.min) : 0))
 const roll = computed(() => (props.bounds && props.value !== null ? at(props.value) : null))
@@ -68,7 +71,9 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
       @input="emit('update:min', read($event))"
       @contextmenu.prevent="emit('update:min', null)"
     />
+    <span v-if="noMax" />
     <input
+      v-else
       class="field num"
       inputmode="decimal"
       :aria-label="`${text}, maximum`"
@@ -79,11 +84,11 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
       @input="emit('update:max', read($event))"
       @contextmenu.prevent="emit('update:max', null)"
     />
-    <div v-if="bounds" class="roll" title="This copy's roll between the lowest and the highest. Drag to set the minimum.">
+    <div v-if="bounds" class="roll">
       <span class="num end">{{ bounds.min }}</span>
-      <span class="track">
-        <span class="searched" :style="{ left: `${from}%` }" />
-        <span v-if="roll !== null" class="mark" :style="{ left: `${roll}%` }" />
+      <span class="track" :style="{ '--from': from }">
+        <span class="fill" />
+        <span v-if="roll !== null" class="mark" :style="{ '--at': roll }" />
         <input
           type="range"
           :min="bounds.min"
@@ -91,6 +96,7 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
           :step="step"
           :value="min ?? bounds.min"
           :aria-label="`${text}, minimum on its roll range`"
+          :title="`Drag to set the minimum. The line marks this copy's roll: ${value}`"
           @input="emit('update:min', Number(($event.target as HTMLInputElement).value))"
         />
       </span>
@@ -176,54 +182,88 @@ input[type='checkbox'] {
   color: color-mix(in srgb, var(--bone-dim) 55%, transparent);
   font-weight: 400;
 }
-/* Where this copy's roll sits, lined up with the text above it. */
+/* The roll range: a handle for the minimum, and a line where this copy rolled. The ends have a
+   fixed width, so the bars of all lines start and stop at the same place. */
 .roll {
   display: grid;
   grid-column: 1;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: 30px 1fr 30px;
   align-items: center;
   gap: 6px;
-  padding: 0 var(--space-3) 2px 24px;
+  padding: 0 var(--space-2) 4px 0;
   color: var(--bone-dim);
   font-size: var(--t-xs);
-  line-height: 14px;
+  line-height: 16px;
+}
+.end:first-child {
+  text-align: right;
 }
 .track {
+  --thumb: 12px;
   position: relative;
-  height: 6px;
-  border-radius: 3px;
-  background: var(--stone-2);
+  height: 16px;
 }
-.searched {
+.track::before,
+.fill {
   position: absolute;
-  inset: 0 0 0 auto;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--bone-dim) 45%, transparent);
+  top: 6px;
+  right: 0;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--stone-line);
+  content: '';
 }
-.on .searched {
-  background: color-mix(in srgb, var(--brass) 60%, transparent);
+/* The browser keeps the handle inside the bar, so its middle travels one handle less than the bar. */
+.fill {
+  right: auto;
+  width: calc(var(--thumb) / 2 + var(--from) * (100% - var(--thumb)));
+  background: color-mix(in srgb, var(--bone-dim) 60%, transparent);
+}
+.on .fill {
+  background: var(--brass);
 }
 .mark {
   position: absolute;
-  top: -3px;
-  width: 3px;
-  height: 12px;
-  margin-left: -1.5px;
-  border-radius: 1px;
-  background: var(--bone);
-  pointer-events: none;
+  top: 3px;
+  left: calc(var(--thumb) / 2 + var(--at) * (100% - var(--thumb)) - 1px);
+  width: 2px;
+  height: 10px;
+  background: var(--bone-dim);
 }
-/* The slider itself is only a place to drag; the bar under it is what you see. */
 .track input {
   position: absolute;
-  inset: -6px 0;
+  inset: 0;
   width: 100%;
-  height: 18px;
+  height: 16px;
   margin: 0;
-  opacity: 0;
-  cursor: ew-resize;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  box-shadow: none;
+  appearance: none;
+  cursor: pointer;
 }
-.track:focus-within {
-  box-shadow: var(--focus);
+.track input::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 2px solid var(--stone-0);
+  border-radius: 50%;
+  background: var(--bone-dim);
+  box-shadow: 0 0 0 1px var(--bone-dim);
+  appearance: none;
+  cursor: grab;
+}
+.on .track input::-webkit-slider-thumb {
+  background: var(--brass-hi);
+  box-shadow: 0 0 0 1px var(--brass-hi);
+}
+.track input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+.track input:hover::-webkit-slider-thumb,
+.track input:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--brass-hi);
 }
 </style>

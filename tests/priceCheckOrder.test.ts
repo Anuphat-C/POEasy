@@ -8,6 +8,7 @@ vi.mock('electron', () => ({ app: { getVersion: () => '0.0.0' } }))
 import { importance, modRank } from '../src/main/pricecheck/importance'
 import { parseItemText } from '../src/main/pricecheck/parser'
 import { PriceCheckService, rollMin } from '../src/main/pricecheck/service'
+import { buildQuery } from '../src/main/pricecheck/tradeApi'
 import { TradeData } from '../src/main/pricecheck/tradeData'
 import { uniquePrice } from '../src/main/pricecheck/uniques'
 
@@ -32,7 +33,9 @@ const STATS = {
         stat('int', '# to Intelligence'),
         stat('es', '#% increased Energy Shield'),
         stat('max', '+#% to Maximum Lightning Resistance'),
-        stat('light', '#% to Lightning Resistance')
+        stat('light', '#% to Lightning Resistance'),
+        stat('mage', "All Mage's Legacies have #% increased effect per duplicate Mage's Legacy you have"),
+        ...['Amethyst', 'Gold', 'Topaz'].map((n, i) => stat(`legacy|${i + 1}`, `Legacy of ${n}`))
       ]
     },
     { id: 'rune', entries: [{ id: 'rune.life', text: '# to maximum Life', type: 'rune' }] }
@@ -163,6 +166,19 @@ describe('rolls of a unique', () => {
     expect(rollMin(51, { min: 50, max: 70 }, 25)).toBe(50)
     expect(rollMin(-15, { min: -20, max: -10 })).toBe(-16)
     expect(rollMin(2.7, { min: 2.1, max: 3 })).toBe(2.6)
+    // A roll of a few steps is not taken down a whole one.
+    expect(rollMin(2, { min: 1, max: 2 })).toBe(2)
+  })
+  it('reach as far as a copy whose roll corrupting pushed past them', async () => {
+    const s = service()
+    await s.open(
+      `Item Class: Foci\nRarity: Unique\nThe Eternal Spark\nCrystal Focus\n--------\nItem Level: 81\n--------\n{ Unique Modifier — Defences }\n74(50-70)% increased Energy Shield\n{ Unique Modifier — Resistance }\n+18(20-30)% to Lightning Resistance\n--------\nCorrupted\n`
+    )
+    // The minimum never leaves the item itself out of its own search.
+    expect(s.view.filters!.stats.map((x) => [x.bounds, x.min])).toEqual([
+      [{ min: 50, max: 74 }, 72],
+      [{ min: 18, max: 30 }, 18]
+    ])
   })
   it('are read from the text, words that were picked included', () => {
     const [, es] = parseItemText(SPARK)!.mods
@@ -176,4 +192,53 @@ describe('rolls of a unique', () => {
 it('finds a price by name and base', () => {
   expect(uniquePrice(UNIQUES, 'Grand Spectrum', 'Emerald')?.divine).toBe(6)
   expect(uniquePrice(UNIQUES, 'Grand Spectrum', 'Sapphire')).toBeNull()
+})
+
+describe('the Legacies of a Mageblood', () => {
+  const belt = (...names: string[]): string =>
+    `Item Class: Belts\nRarity: Unique\nMageblood\nUtility Belt\n--------\nItem Level: 81\n--------\n${names.map((n) => `{ Unique Modifier }\nLegacy of ${n}(Amethyst-Topaz) — Unscalable Value\n`).join('')}{ Unique Modifier }\nAll Mage's Legacies have 40(25-50)% increased effect per duplicate Mage's Legacy you have\n`
+  const open = async (...names: string[]): Promise<PriceCheckService['view']> => {
+    const s = service()
+    await s.open(belt(...names))
+    return s.view
+  }
+  const statsOf = (v: PriceCheckService['view'], change: (s: any) => void = () => {}): any[] => {
+    const filters = structuredClone(v.filters!)
+    filters.stats.forEach(change)
+    return (buildQuery({ item: v.item!, baseType: v.baseType, category: v.category, filters }).query as any).stats
+  }
+  const ids = ['explicit.legacy|1', 'explicit.legacy|2', 'explicit.legacy|3']
+  const atLeast = (min: number): unknown[] => ids.map((id) => ({ id, value: { min } }))
+
+  it('are counted, and the duplicates ticked', async () => {
+    const v = await open('Topaz', 'Gold', 'Topaz', 'Topaz')
+    expect(v.filters!.stats.map((x) => [x.text, x.enabled, x.min])).toEqual([
+      ['Duplicates: 2', true, 2],
+      ["All Mage's Legacies have 40% increased effect per duplicate Mage's Legacy you have", false, 38],
+      ['3x Legacy of Topaz', false, 3],
+      ['Legacy of Gold', false, null]
+    ])
+    // Three of a kind passes both steps for one Legacy, two pairs pass the first step twice.
+    expect(statsOf(v)).toEqual([
+      { type: 'and', filters: [] },
+      { type: 'count', value: { min: 2 }, filters: [...atLeast(2), ...atLeast(3)] }
+    ])
+  })
+  it('are searched by the one that repeats when it is ticked', async () => {
+    const v = await open('Topaz', 'Gold', 'Topaz', 'Topaz')
+    expect(statsOf(v, (s) => { if (s.statId === 'explicit.legacy|3') s.enabled = true })).toEqual([
+      { type: 'and', filters: [{ id: 'explicit.legacy|3', value: { min: 3 } }] }
+    ])
+  })
+  it('take one filter a Legacy for one duplicate and for four of a kind', async () => {
+    const pair = await open('Topaz', 'Gold', 'Topaz', 'Amethyst')
+    expect(pair.filters!.stats[0].text).toBe('Duplicates: 1')
+    expect(statsOf(pair)[1]).toEqual({ type: 'count', value: { min: 1 }, filters: atLeast(2) })
+    expect(statsOf(await open('Gold', 'Gold', 'Gold', 'Gold'))[1]).toEqual({ type: 'count', value: { min: 1 }, filters: atLeast(4) })
+  })
+  it('add nothing to the search without duplicates', async () => {
+    const v = await open('Topaz', 'Gold', 'Amethyst')
+    expect(v.filters!.stats[0]).toMatchObject({ text: 'Duplicates: 0', enabled: false })
+    expect(statsOf(v, (s) => { if (s.repeats) s.enabled = true })).toEqual([{ type: 'and', filters: [] }])
+  })
 })
