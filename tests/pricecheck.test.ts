@@ -398,6 +398,13 @@ describe('tradeCategory', () => {
     expect(tradeCategory('Body Armours')).toBe('armour.chest')
     expect(tradeCategory('Quarterstaves')).toBe('weapon.warstaff')
     expect(tradeCategory('Stackable Currency')).toBeNull()
+    expect(['Traps', 'Targes', 'Crest Shields'].map((c) => tradeCategory(c))).toEqual(['weapon.trap', 'armour.targe', 'armour.crestshield'])
+    expect(['Traps', 'Targes', 'Crest Shields', 'Quivers'].map((c) => localMods(c, tradeCategory(c)))).toEqual(['weapon', 'armour', 'armour', null])
+    // A class the app has never heard of is found by its name on the trade site.
+    const site = new Map([['two hand scythe', 'weapon.scythe']])
+    expect(tradeCategory('Two Hand Scythes', site)).toBe('weapon.scythe')
+    expect(localMods('Two Hand Scythes', 'weapon.scythe')).toBe('weapon')
+    expect(tradeCategory('Stackable Currency', site)).toBeNull()
   })
 })
 

@@ -18,7 +18,7 @@ export interface StatFilter {
   max: number | null
   /** Tier of the mod, 1 being the best, when the copied text says. */
   tier?: number
-  /** What this mod can roll on a unique; the panel draws the roll between them. */
+  /** The ends of the bar the minimum is dragged on: a unique's roll range, or 0 up to the tier's best roll. */
   bounds?: { min: number; max: number }
   /** Trade stats an item can have several times; `min` counts the repeats over all of them. */
   repeats?: string[]

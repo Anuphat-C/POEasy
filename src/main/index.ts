@@ -69,7 +69,7 @@ function start(): void {
   app.on('render-process-gone', (_e, _wc, d) => runLog.write(`window process gone: ${d.reason} (${d.exitCode})`))
 
   const config = new ConfigStore(dataDir)
-  const prices = new PriceService(join(dataDir, 'price-cache'))
+  const prices = new PriceService(join(dataDir, 'price-cache'), () => tradeData.bulkGroups())
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
   const itemArt = new ItemArt(join(dataDir, 'game-art'), userAgent)

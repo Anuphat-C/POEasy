@@ -88,7 +88,7 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
   return out
 }
 
-const TWO_SOCKETS = /^(body armours?|two hand \w+|quarterstav(es|f)|staves|staff|bows?|crossbows?|talismans?)$/i
+const TWO_SOCKETS = /^(body armours?|two hand \w+|quarterstav(es|f)|staves|staff|bows?|crossbows?|talismans?|traps?)$/i
 /** Sockets an Artificer's Orb can take an item to; exceptional bases and Vaal Orbs go past it. */
 const usualSockets = (itemClass: string): number => (TWO_SOCKETS.test(itemClass.trim()) ? 2 : 1)
 

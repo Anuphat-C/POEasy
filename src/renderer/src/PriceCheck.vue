@@ -356,6 +356,7 @@ const kindLabel: Record<string, string> = {
             <template v-else>{{ emptyAdvice }}</template>
           </p>
         </template>
+        <p v-else-if="view.phase === 'ready' && !view.error" class="note">Tick the mods that matter. Listings appear a moment later.</p>
         <p v-if="view.ninja && (view.result || view.phase !== 'ready')" class="ninja">
           <span>poe.ninja</span>
           <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" class="small" />
@@ -449,9 +450,9 @@ const kindLabel: Record<string, string> = {
             />
             <FilterChip
               v-if="tickable.length"
-              :label="ticked ? `${ticked} of ${tickable.length} stats` : 'Stats ignored'"
+              :label="`${ticked} of ${tickable.length} stats`"
               :on="ticked > 0"
-              :hint="ticked ? 'Press to untick every line below.' : 'Press to tick the lines that decide the price.'"
+              :hint="ticked ? 'Press to untick every line below.' : 'Press to tick every line below.'"
               @toggle="toggleAll"
             />
           </div>
@@ -508,6 +509,7 @@ const kindLabel: Record<string, string> = {
                 :value="s.value"
                 :min="s.min"
                 :max="s.max"
+                :bounds="s.bounds"
                 :tier="s.tier"
                 :tag="kindLabel[s.kind] ?? (s.kind === 'explicit' ? undefined : s.kind)"
                 @update:min="(n) => { s.min = n; s.enabled = true }"

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseExchange, parseUniques, pictureInfo } from '../src/main/prices/ninja'
+import { EXCHANGE_CATEGORIES, exchangeCategories, parseExchange, parseUniques, pictureInfo } from '../src/main/prices/ninja'
 
 const sample = {
   core: { primary: 'divine', rates: { exalted: 300, chaos: 25 } },
@@ -71,5 +71,12 @@ describe('parseUniques', () => {
     expect(got[0]).toMatchObject({ id: 'unique:cowards-legacy-mail-belt', divine: 0.1, volume: 40, w: 2, h: 1 })
     expect(got[0].exalted).toBeCloseTo(30)
     expect(got[0].chaos).toBeCloseTo(2.5)
+  })
+})
+
+describe('categories', () => {
+  it('add what the trade site trades in bulk since, but not its own odd groups', () => {
+    expect(exchangeCategories([])).toEqual([...EXCHANGE_CATEGORIES])
+    expect(exchangeCategories(['Currency', 'Forgemarks', 'Vaal', 'Waystones', 'Misc', 'Scythes', '../x'])).toEqual([...EXCHANGE_CATEGORIES, 'Scythes'])
   })
 })

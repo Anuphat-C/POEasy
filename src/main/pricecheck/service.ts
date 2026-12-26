@@ -5,12 +5,12 @@ import type { CheckFilters, NinjaPrice, PriceCheckView, SearchResult, StatFilter
 import type { PriceEntry } from '@shared/types'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
-import { importance, modRank } from './importance'
+import { modRank } from './importance'
 import { joinLegacies } from './legacies'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { isRolled, localMods, statVariant } from './stats'
-import { type TradeData, plainBaseType, resolveBaseType } from './tradeData'
+import { type TradeData, type TradeLists, plainBaseType, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
 import { pseudoTotals } from './pseudo'
 import { uniquePrice } from './uniques'
@@ -78,15 +78,32 @@ function boundsOf(mod: ParsedMod, value: number | null): { min: number; max: num
 const VARIES = /^(allocates|passives in radius of|desecrated (prefix|suffix))/i
 
 /**
- * Mods that usually decide a rare's price are on by default. Off are implicits, runes and enchants,
- * and on gear the mods hardly anyone pays for, which would only hide the listings to compare with.
+ * The bar of a mod on a rare or magic item: from nothing up to the best roll of its tier. Lower tiers
+ * have the same mod with less, so unlike a unique's it does not stop at the lowest roll of the tier.
  */
-function enabledByDefault(item: ParsedItem, mod: ParsedMod, category: string | null): boolean {
-  if (item.rarity === 'Unique' || !isRolled(mod.kind)) return false
-  return !/^(weapon|armour|accessory)/.test(category ?? '') || importance(mod.text) > 1
+function barOf(value: number | null, ranges?: [number, number][]): { min: number; max: number } | null {
+  if (value === null || value <= 0) return null
+  const best = ranges?.length ? ranges.reduce((s, r) => s + r[1], 0) / ranges.length : 0
+  const max = Math.max(value, Number.isInteger(value) ? Math.floor(best) : Math.round(best * 10) / 10)
+  // One step either way is no choice.
+  return max >= 2 ? { min: 0, max } : null
 }
 
 const ninjaPrice = (e: PriceEntry): NinjaPrice => ({ divine: e.divine, exalted: e.exalted, chaos: e.chaos, change7d: e.change7d })
+
+function baseOf(item: ParsedItem, baseTypes: string[]): string {
+  const plain = item.name ? item.typeLine : plainBaseType(item.typeLine)
+  return item.rarity === 'Magic' ? resolveBaseType(plain, baseTypes) : plain
+}
+
+/** How much of a piece of gear the trade site's lists do not know: its class, its base, and each mod. */
+export function unknownIn(item: ParsedItem, { stats, baseTypes, classes }: TradeLists): number {
+  if (!['Normal', 'Magic', 'Rare', 'Unique'].includes(item.rarity)) return 0
+  const category = tradeCategory(item.itemClass, classes)
+  if (category && !isEquipment(category)) return 0
+  const mods = stats.matchAll(item.mods, localMods(item.itemClass, category), statVariant(item.itemClass))
+  return Number(!category) + Number(!baseTypes.includes(baseOf(item, baseTypes))) + mods.filter(({ mod, match }) => !match && mod.headed).length
+}
 
 export class PriceCheckService extends EventEmitter {
   private current: PriceCheckView = { ...EMPTY }
@@ -140,24 +157,24 @@ export class PriceCheckService extends EventEmitter {
     const run = ++this.run
     const openRun = ++this.openRun
 
-    let baseTypes: string[] = []
-    let stats: Awaited<ReturnType<TradeData['ready']>>['stats'] | null = null
+    let lists: TradeLists | null = null
     let loadError: string | null = null
     try {
-      ;({ stats, baseTypes } = await this.trade.ready())
+      lists = await this.trade.ready()
     } catch {
       loadError = 'Could not load trade site data. Check your connection and try again.'
     }
     if (run !== this.run) return true
 
-    const plain = item.name ? item.typeLine : plainBaseType(item.typeLine)
-    const baseType = item.rarity === 'Magic' ? resolveBaseType(plain, baseTypes) : plain
+    const stats = lists?.stats ?? null
+    const baseType = baseOf(item, lists?.baseTypes ?? [])
     // The game does not say which unique an unidentified one is, only its base.
     const choices = item.rarity === 'Unique' && !item.name ? this.uniqueChoices(baseType) : []
     if (choices.length) item.name = chosen ?? (choices.length === 1 ? choices[0].name : '')
     const undecided = choices.length > 1 && !item.name
-    const category = tradeCategory(item.itemClass)
-    const local = localMods(item.itemClass)
+    const category = tradeCategory(item.itemClass, lists?.classes)
+    const local = localMods(item.itemClass, category)
+    const hasBars = (item.rarity === 'Rare' || item.rarity === 'Magic') && !isWaystone(item)
 
     let statFilters: StatFilter[] = (stats?.matchAll(item.mods, local, statVariant(item.itemClass)) ?? item.mods.map((mod, line) => ({ mod, line, match: null })))
       // Lines with no numbers and no trade stat are lore or hints, not worth a row, unless the game
@@ -166,9 +183,10 @@ export class PriceCheckService extends EventEmitter {
       .map(({ mod, line, match }) => {
         const value = match?.value ?? null
         const unique = item.rarity === 'Unique'
-        const bounds = unique ? boundsOf(mod, value) : null
+        const span = unique ? boundsOf(mod, value) : null
+        const bounds = span ?? (hasBars ? barOf(value, mod.ranges) : null)
         // Only a detailed description tells a mod without a roll from one whose range is not shown.
-        const fixed = unique && !!mod.headed && !mod.affix && !mod.choice && !bounds && (isRolled(mod.kind) || mod.kind === 'implicit') && !VARIES.test(mod.text)
+        const fixed = unique && !!mod.headed && !mod.affix && !mod.choice && !span && (isRolled(mod.kind) || mod.kind === 'implicit') && !VARIES.test(mod.text)
         return {
           key: `${line}:${mod.text}`,
           statId: match?.stat.id ?? null,
@@ -176,8 +194,10 @@ export class PriceCheckService extends EventEmitter {
           text: mod.text,
           kind: mod.kind,
           value,
-          enabled: !!match && enabledByDefault(item, mod, category),
-          min: bounds ? rollMin(value!, bounds, this.fillPercent()) : defaultMin(value, this.fillPercent()),
+          // Every mod ticked together finds nothing, so the player picks what matters. Only a
+          // Mageblood's Legacies start ticked (joinLegacies).
+          enabled: false,
+          min: span ? rollMin(value!, span, this.fillPercent()) : defaultMin(value, this.fillPercent()),
           max: null,
           ...(mod.tier ? { tier: mod.tier } : {}),
           ...(bounds ? { bounds } : {}),
@@ -192,27 +212,25 @@ export class PriceCheckService extends EventEmitter {
     if (stats && item.rarity !== 'Unique') {
       const pseudo = pseudoTotals(item.mods).filter((p) => stats!.has(p.id))
       for (const p of pseudo) if (p.preferred) for (const line of p.sources) inTotal.add(line)
-      for (const f of statFilters) if (inTotal.has(lineOf(f))) f.enabled = false
-      totals = pseudo.map((p) => ({
-        key: `pseudo:${p.id}`,
-        statId: p.id,
-        text: p.text,
-        kind: 'pseudo' as const,
-        value: p.value,
-        enabled: p.preferred,
-        min: defaultMin(p.value, this.fillPercent()),
-        max: null
-      }))
+      totals = pseudo.map((p) => {
+        const bounds = barOf(p.value)
+        return {
+          key: `pseudo:${p.id}`,
+          statId: p.id,
+          text: p.text,
+          kind: 'pseudo' as const,
+          value: p.value,
+          enabled: false,
+          min: defaultMin(p.value, this.fillPercent()),
+          max: null,
+          ...(bounds ? { bounds } : {})
+        }
+      })
     }
     const allEquipment = equipmentStats(item, this.fillPercent())
     const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: e.enabled && e.id === 'rune_sockets' })) : allEquipment
     // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
-    if (equipment.some((e) => e.id === 'dps' && e.enabled))
-      for (const s of statFilters)
-        if (isLocalDamageMod(s.text)) {
-          s.enabled = false
-          inTotal.add(lineOf(s))
-        }
+    if (equipment.some((e) => e.id === 'dps' && e.enabled)) for (const s of statFilters) if (isLocalDamageMod(s.text)) inTotal.add(lineOf(s))
 
     // What decides the price is read first: the most sought after mods, best tiers on top. Tablets
     // and waystones keep the game's order; those words say nothing about their price.
@@ -226,7 +244,6 @@ export class PriceCheckService extends EventEmitter {
     // Waystones are searched by their numbers; their mods stay listed, unticked, and the number of
     // mods is offered as the trade site's "# Modifiers" total.
     if (isWaystone(item)) {
-      for (const s of statFilters) s.enabled = false
       const count = item.mods.filter((m) => m.kind === 'explicit' || m.kind === 'desecrated' || m.kind === 'fractured').length
       const id = 'pseudo.pseudo_number_of_affix_mods'
       if (count && stats?.has(id))
@@ -270,8 +287,24 @@ export class PriceCheckService extends EventEmitter {
       compare: isEquipment(category) && item.identified ? this.startCompare(this.text, openRun) : null
     })
 
+    // Without a mod picked, a rare would be compared with every other of its kind, whatever is on them.
+    const toPick =
+      hasBars &&
+      statFilters.some((s) => s.statId && isRolled(s.kind)) &&
+      !statFilters.some((s) => s.enabled) &&
+      !equipment.some((e) => e.enabled && e.id !== 'rune_sockets')
+    // Something the lists do not know may be new in the game: get newer ones, and read the item again
+    // if they know more of it.
+    const unknown = lists ? unknownIn(item, lists) : 0
+    if (unknown)
+      void this.trade.lookForNew().then(async (newer) => {
+        if (!newer || openRun !== this.openRun) return
+        const again = parseItemText(this.text)
+        if (again && unknownIn(again, await this.trade.ready()) < unknown && openRun === this.openRun) await this.show(again, chosen)
+      })
+
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
-    if (!loadError && !undecided && !(stackable && ninjaEntry)) void this.search(filters)
+    if (!loadError && !undecided && !toPick && !(stackable && ninjaEntry)) void this.search(filters)
     return true
   }
 

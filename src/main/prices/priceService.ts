@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import type { PriceEntry, PriceSummary } from '@shared/types'
 import { getJson } from '../http'
 import {
-  EXCHANGE_CATEGORIES,
   UNIQUE_CATEGORIES,
   type UniqueEntry,
+  exchangeCategories,
   exchangeUrl,
   parseExchange,
   parseUniques,
@@ -47,7 +47,11 @@ export class PriceService extends EventEmitter {
   private failures = 0
   private inflight: { league: string; done: Promise<void> } | null = null
 
-  constructor(private readonly dir: string) {
+  constructor(
+    private readonly dir: string,
+    /** The trade site's groups of bulk items, to notice categories newer than the app. */
+    private readonly tradeGroups: () => Promise<string[]> = async () => []
+  ) {
     super()
   }
 
@@ -146,7 +150,8 @@ export class PriceService extends EventEmitter {
     const failedCats = new Set<string>()
     let lastError = ''
     const uniqueCats = new Set<string>(UNIQUE_CATEGORIES)
-    const queue: string[] = [...EXCHANGE_CATEGORIES, ...UNIQUE_CATEGORIES]
+    const queue: string[] = [...exchangeCategories(await this.tradeGroups().catch(() => [])), ...UNIQUE_CATEGORIES]
+    const asked = queue.length
     const worker = async (): Promise<void> => {
       for (let cat = queue.shift(); cat; cat = queue.shift()) {
         try {
@@ -191,7 +196,7 @@ export class PriceService extends EventEmitter {
     this.apply(entries, uniques, fetchedAt, rate)
     this.patch({
       status: 'ready',
-      error: failed ? `${failed} of ${EXCHANGE_CATEGORIES.length + UNIQUE_CATEGORIES.length} categories failed to load; trying again shortly.` : null
+      error: failed ? `${failed} of ${asked} categories failed to load; trying again shortly.` : null
     })
     this.schedule(failed ? RETRY_MS[Math.min(this.failures - 1, RETRY_MS.length - 1)] : REFRESH_MS)
     // An incomplete list is not saved, so a restart does not keep the gap for an hour.

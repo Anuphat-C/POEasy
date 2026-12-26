@@ -15,7 +15,8 @@ export const EXCHANGE_CATEGORIES = [
   'Expedition',
   'Delirium',
   'Breach',
-  'Verisium'
+  'Verisium',
+  'Forgemarks'
 ] as const
 
 export type ExchangeCategory = (typeof EXCHANGE_CATEGORIES)[number]
@@ -25,14 +26,26 @@ export function exchangeUrl(league: string, category: string): string {
   return `https://poe.ninja/poe2/api/economy/exchange/current/overview?${q}`
 }
 
-/** Unique items poe.ninja prices from trade listings, for the kinds Ritual can offer. */
+/** The trade site's groups that poe.ninja has no page for, or spreads over others. */
+const NOT_ON_NINJA = new Set(['Vaal', 'Waystones', 'Misc'])
+/**
+ * Every category to ask for: the ones above, and groups the trade site added since. poe.ninja names
+ * its categories after them, and answers an unknown one with an empty list.
+ */
+export function exchangeCategories(tradeGroups: string[]): string[] {
+  const added = tradeGroups.filter((g) => /^[A-Za-z]{3,40}$/.test(g) && !NOT_ON_NINJA.has(g))
+  return [...new Set([...EXCHANGE_CATEGORIES, ...added])].slice(0, EXCHANGE_CATEGORIES.length + 10)
+}
+
+/** Unique items poe.ninja prices from trade listings. */
 export const UNIQUE_CATEGORIES = [
   'UniqueWeapons',
   'UniqueArmours',
   'UniqueAccessories',
   'UniqueFlasks',
   'UniqueCharms',
-  'UniqueJewels'
+  'UniqueJewels',
+  'UniqueTablets'
 ] as const
 
 export function uniqueUrl(league: string, category: string): string {

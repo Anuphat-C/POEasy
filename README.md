@@ -17,7 +17,10 @@ Phase 0 (foundation) is done:
 - `%APPDATA%\POEasy\poeasy.log` notes each start, why POEasy stopped and how long each price check took to open (never sent anywhere)
 - Layout adapts from a 520 px wide window to wide screens
 - Automatic updates from GitHub Releases
-- Exchange prices for 14 poe.ninja categories, cached on disk and refreshed hourly
+- Exchange prices for 15 poe.ninja categories, cached on disk and refreshed hourly; a category that a new
+  league adds is picked up from the trade site's own groups
+- New bases, uniques, mods and item classes come from the trade site's lists: fetched again every six hours
+  while POEasy runs, and right away (at most once an hour) for an item they do not know
 - Price lookup page and the price tag used by every overlay
 
 Phase 1A (price check) is in progress:
@@ -26,7 +29,7 @@ Phase 1A (price check) is in progress:
 - "Trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
 - Totals like the trade site's pseudo stats: total elemental resistance (all elemental counts three
-  times), total resistance with chaos (offered, not ticked), and life, mana or an attribute when two
+  times), total resistance with chaos, and life, mana or an attribute when two
   or more lines add to it, implicits and runes included; a ticked total replaces the lines it adds up
 - Item level, sockets, exact base, corrupted and unidentified are buttons in one row: press the name to
   switch it, type in its number to change it (item level and base are on for normal and magic bases).
@@ -47,8 +50,9 @@ Phase 1A (price check) is in progress:
 - Rune sockets can be searched next to the item level; an item with more than an Artificer's Orb gives
   (over 2 on body armours and two-handed weapons, over 1 on the rest) is searched by them right away
 - Enchants, runes and implicits are listed first, as on the item in game, then totals, then the rolled
-  modifiers with the most sought after and the best tiers on top. On gear, mods hardly anyone pays
-  for (stun threshold, life regeneration, light radius, ...) start unticked
+  modifiers with the most sought after and the best tiers on top.
+- Rare and magic items open with no mod ticked and search once you tick one (weapons search by Total DPS
+  right away): all mods at once would find nothing. Each has a bar to drag its minimum down
 - Uniques: each roll is drawn between the lowest and the highest it can be, and its minimum starts 10% of
   that range lower; mods without a roll and runes are folded away. poe.ninja's price and its change over
   seven days show next to the live listings

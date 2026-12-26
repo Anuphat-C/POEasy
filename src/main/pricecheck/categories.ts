@@ -9,6 +9,8 @@ const CLASS_TO_CATEGORY: [RegExp, string][] = [
   [/^boots$/i, 'armour.boots'],
   [/^quivers?$/i, 'armour.quiver'],
   [/^tower shields?$/i, 'armour.towershield'],
+  [/^targes?$/i, 'armour.targe'],
+  [/^crest shields?$/i, 'armour.crestshield'],
   [/^bucklers?$/i, 'armour.buckler'],
   [/^(foci|focus)$/i, 'armour.focus'],
   [/^shields?$/i, 'armour.shield'],
@@ -26,6 +28,7 @@ const CLASS_TO_CATEGORY: [RegExp, string][] = [
   [/^talismans?$/i, 'weapon.talisman'],
   [/^bows?$/i, 'weapon.bow'],
   [/^crossbows?$/i, 'weapon.crossbow'],
+  [/^traps?$/i, 'weapon.trap'],
   [/^wands?$/i, 'weapon.wand'],
   [/^sceptres?$/i, 'weapon.sceptre'],
   [/^(staves|staff)$/i, 'weapon.staff'],
@@ -44,9 +47,14 @@ const CLASS_TO_CATEGORY: [RegExp, string][] = [
   [/^soul cores?$/i, 'currency.soulcore']
 ]
 
-export function tradeCategory(itemClass: string): string | null {
+/** The game's "One Hand Swords" and the trade site's "One-Handed Sword" as the same word. */
+export const className = (name: string): string =>
+  name.trim().toLowerCase().replace(/-handed\b/, ' hand').replace(/staves$/, 'staff').replace(/s$/, '')
+
+/** `classes` are the ones the trade site lists now, for a class that is newer than the table above. */
+export function tradeCategory(itemClass: string, classes?: ReadonlyMap<string, string>): string | null {
   const found = CLASS_TO_CATEGORY.find(([re]) => re.test(itemClass.trim()))
-  return found ? found[1] : null
+  return found ? found[1] : (classes?.get(className(itemClass)) ?? null)
 }
 
 export function isEquipment(category: string | null): boolean {

@@ -1,36 +1,67 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getJson } from '../http'
+import { className } from './categories'
 import { StatIndex } from './stats'
 
-const MAX_AGE_MS = 24 * 60 * 60 * 1000
+/** A new league or patch adds bases, uniques and mods to the trade site within hours. */
+const MAX_AGE_MS = 6 * 60 * 60 * 1000
+/** An item the copy does not know may be brand new, or never be on the site: ask again no sooner than this. */
+const ASK_AGAIN_MS = 60 * 60 * 1000
 const BASE = 'https://www.pathofexile.com/api/trade2/data'
+
+/** Mods, items, the item classes to search in, and what trades in bulk. */
+const LISTS = ['stats', 'items', 'filters', 'static'] as const
+type List = (typeof LISTS)[number]
+/** Without these there is no price check; the others only add what is newer than the app. */
+const NEEDED: List[] = ['stats', 'items']
 
 interface Cached {
   at: number
   data: unknown
 }
 
+/** What a price check reads from them. */
+export interface TradeLists {
+  stats: StatIndex
+  baseTypes: string[]
+  /** The site's item classes: "trap" → "weapon.trap" */
+  classes: ReadonlyMap<string, string>
+}
+
+const groupsOf = (data: unknown): Record<string, unknown>[] => {
+  const list = (data as { result?: unknown } | null)?.result
+  return Array.isArray(list) ? list : []
+}
+
 /**
  * Reference data from the trade site (stat ids, base types). Public, no login.
- * Cached on disk, so a price check never waits on it after the first run: a copy older than a day is
- * used right away and replaced in the background.
+ * Cached on disk, so a price check never waits on it after the first run: an older copy is used
+ * right away and replaced in the background, also while the app stays open for days.
  */
 export class TradeData {
   private stats: StatIndex | null = null
   private baseTypes: string[] = []
   /** base type → the uniques made on it */
   private uniques = new Map<string, string[]>()
+  private classes: ReadonlyMap<string, string> = new Map()
+  private bulk: string[] = []
+  private readonly known = new Map<List, unknown>()
   private loading: Promise<void> | null = null
+  private refreshing: Promise<boolean> | null = null
+  /** When the copy in use was fetched, and when the site was last asked. */
+  private at = 0
+  private askedAt = 0
 
   constructor(private readonly dir: string) {}
 
-  async ready(): Promise<{ stats: StatIndex; baseTypes: string[] }> {
+  async ready(): Promise<TradeLists> {
     if (!this.stats) {
       this.loading ??= this.load().finally(() => (this.loading = null))
       await this.loading
     }
-    return { stats: this.stats!, baseTypes: this.baseTypes }
+    if (Date.now() - this.at >= MAX_AGE_MS) void this.lookForNew()
+    return { stats: this.stats!, baseTypes: this.baseTypes, classes: this.classes }
   }
 
   /** The uniques an unidentified unique on this base can be. */
@@ -38,46 +69,84 @@ export class TradeData {
     return this.uniques.get(baseType) ?? []
   }
 
-  private async load(): Promise<void> {
-    const [stats, items] = await Promise.all([this.get('stats'), this.get('items')])
-    this.use(stats.data, items.data)
-    if (stats.old || items.old)
-      void Promise.all([this.fetch('stats'), this.fetch('items')])
-        .then(([s, i]) => this.use(s, i))
-        // Offline or the site is down: the old copy is far better than nothing.
-        .catch(() => undefined)
+  /** Groups of things that trade in bulk ("Currency", "Forgemarks"); poe.ninja uses the same names. */
+  async bulkGroups(): Promise<string[]> {
+    await this.ready().catch(() => undefined)
+    return this.bulk
   }
 
-  private use(stats: unknown, items: unknown): void {
-    this.stats = new StatIndex(stats)
+  /** Asks the site for newer lists, unless it was asked a moment ago. True when they were replaced. */
+  lookForNew(): Promise<boolean> {
+    if (this.refreshing) return this.refreshing
+    if (Date.now() - Math.max(this.at, this.askedAt) < ASK_AGAIN_MS) return Promise.resolve(false)
+    this.askedAt = Date.now()
+    this.refreshing = this.fetchAll()
+      .then(() => true)
+      // Offline or the site is down: the old copy is far better than nothing.
+      .catch(() => false)
+      .finally(() => (this.refreshing = null))
+    return this.refreshing
+  }
+
+  private async load(): Promise<void> {
+    const saved = await Promise.all(LISTS.map((name) => this.read(name)))
+    if (LISTS.some((name, i) => NEEDED.includes(name) && !saved[i])) return this.fetchAll()
+    LISTS.forEach((name, i) => saved[i] && this.known.set(name, saved[i].data))
+    // One missing (saved by an older version) counts as old, so the next look fetches all of them.
+    this.at = Math.min(...saved.map((s) => s?.at ?? 0))
+    this.use()
+  }
+
+  private async fetchAll(): Promise<void> {
+    await Promise.all(
+      LISTS.map(async (name) => {
+        try {
+          this.known.set(name, await this.fetch(name))
+        } catch (err) {
+          if (NEEDED.includes(name)) throw err
+        }
+      })
+    )
+    this.at = Date.now()
+    this.use()
+  }
+
+  private use(): void {
+    this.stats = new StatIndex(this.known.get('stats'))
     this.uniques = new Map()
-    const groups = ((items as { result?: unknown[] })?.result ?? []) as { entries: { type: string; name?: string }[] }[]
     const types = new Set<string>()
-    for (const g of groups)
-      for (const e of g.entries ?? []) {
+    for (const g of groupsOf(this.known.get('items')))
+      for (const e of (g.entries ?? []) as { type: string; name?: string }[]) {
         // The site lists a few uniques the game never finished as "INCOMPLETE".
         if (!e.name) types.add(e.type)
         else if (e.name !== 'INCOMPLETE') this.uniques.set(e.type, [...new Set([...(this.uniques.get(e.type) ?? []), e.name])])
       }
     // Longest first, so "Advanced Chain Mail" wins over "Chain Mail" when resolving magic item names.
     this.baseTypes = [...types].sort((a, b) => b.length - a.length)
+
+    const filters = groupsOf(this.known.get('filters')).flatMap((g) => (g.filters ?? []) as { id?: string; option?: { options?: { id: string | null; text: string }[] } }[])
+    const options = filters.find((f) => f.id === 'category')?.option?.options ?? []
+    this.classes = new Map(options.flatMap((o) => (o.id && !/^any /i.test(o.text) ? [[className(o.text), o.id] as const] : [])))
+    this.bulk = groupsOf(this.known.get('static')).flatMap((g) => (typeof g.id === 'string' ? [g.id] : []))
   }
 
-  private file(name: 'stats' | 'items'): string {
+  private file(name: List): string {
     return join(this.dir, `trade-${name}.json`)
   }
 
-  private async get(name: 'stats' | 'items'): Promise<{ data: unknown; old: boolean }> {
+  private async read(name: List): Promise<Cached | null> {
     try {
-      const cached = JSON.parse(await readFile(this.file(name), 'utf8')) as Cached
-      return { data: cached.data, old: Date.now() - cached.at >= MAX_AGE_MS }
+      const saved = JSON.parse(await readFile(this.file(name), 'utf8')) as Cached
+      return groupsOf(saved.data).length ? saved : null
     } catch {
-      return { data: await this.fetch(name), old: false }
+      return null
     }
   }
 
-  private async fetch(name: 'stats' | 'items'): Promise<unknown> {
+  private async fetch(name: List): Promise<unknown> {
     const data = await getJson(`${BASE}/${name}`)
+    // An empty answer must not replace a good copy.
+    if (!groupsOf(data).some((g) => [g.entries, g.filters].some((l) => Array.isArray(l) && l.length))) throw new Error(`The trade site sent no ${name}`)
     await mkdir(this.dir, { recursive: true })
     await writeFile(this.file(name), JSON.stringify({ at: Date.now(), data }))
     return data

@@ -8,7 +8,7 @@ const props = defineProps<{
   min: number | null
   max: number | null
   value: number | null
-  /** What a unique's mod can roll. */
+  /** The ends of the bar for the minimum. */
   bounds?: { min: number; max: number }
   tier?: number
   /** Small word after the line: desecrated, fractured, ... */
@@ -95,7 +95,7 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
           :max="bounds.max"
           :step="step"
           :value="min ?? bounds.min"
-          :aria-label="`${text}, minimum on its roll range`"
+          :aria-label="`${text}, minimum on the bar`"
           :title="`Drag to set the minimum. The line marks this copy's roll: ${value}`"
           @input="emit('update:min', Number(($event.target as HTMLInputElement).value))"
         />

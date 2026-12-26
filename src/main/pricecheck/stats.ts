@@ -237,7 +237,10 @@ export function statVariant(itemClass: string): string {
 }
 
 /** Whether an item class has mods that work on the item's own numbers: a weapon's, or an armour piece's. */
-export function localMods(itemClass: string): LocalMods {
-  if (/armour|helmet|glove|boot|shield|bucklers?|foci|focus/i.test(itemClass)) return 'armour'
-  return /sword|axe|mace|dagger|claw|spear|flail|quarterstav|staff|staves|bow|crossbow|wand|sceptre|talisman/i.test(itemClass) ? 'weapon' : null
+export function localMods(itemClass: string, category: string | null = null): LocalMods {
+  if (/armour|helmet|glove|boot|shield|targe|bucklers?|foci|focus/i.test(itemClass)) return 'armour'
+  if (/sword|axe|mace|dagger|claw|spear|flail|quarterstav|staff|staves|bow|crossbow|wand|sceptre|talisman|traps?$/i.test(itemClass)) return 'weapon'
+  // A class newer than this list, by where the trade site puts it. A quiver's mods are the player's own.
+  if (category === 'armour.quiver') return null
+  return category?.startsWith('armour.') ? 'armour' : category?.startsWith('weapon.') ? 'weapon' : null
 }

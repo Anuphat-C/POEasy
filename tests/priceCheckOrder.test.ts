@@ -134,19 +134,40 @@ describe('the order of mods', () => {
     expect(modRank({ text: '+13 to Intelligence', tier: 1 })).toBeLessThan(modRank({ text: '+69 to maximum Life', tier: 9 }))
   })
 
-  it('lists a rare that way and leaves the filler unticked', async () => {
+  it('lists a rare that way, with nothing ticked, and searches once a mod is picked', async () => {
     const s = service()
     await s.open(
       `Item Class: Rings\nRarity: Rare\nGale Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n{ Suffix Modifier "of the Lizard" (Tier: 1) }\n2.7(2.1-3) Life Regeneration per second\n{ Suffix Modifier "of the Philosopher" (Tier: 6) }\n+13(13-16) to Intelligence\n{ Prefix Modifier "Hale" (Tier: 5) }\n+69(60-79) to maximum Life\n{ Suffix Modifier "of Skill" (Tier: 2) }\n9(9-12)% increased Cast Speed\n`
     )
     expect(s.view.filters!.stats.map((x) => [x.text, x.enabled, x.tier])).toEqual([
-      ['9% increased Cast Speed', true, 2],
-      ['+69 to maximum Life', true, 5],
-      ['+13 to Intelligence', true, 6],
+      ['9% increased Cast Speed', false, 2],
+      ['+69 to maximum Life', false, 5],
+      ['+13 to Intelligence', false, 6],
       ['2.7 Life Regeneration per second', false, 1]
     ])
-    // Only a unique's roll is drawn; a rare's says its tier.
-    expect(s.view.filters!.stats.some((x) => x.bounds)).toBe(false)
+    // The bar goes from nothing to the best roll of the tier; the minimum still starts by Settings.
+    expect(s.view.filters!.stats.map((x) => [x.bounds, x.min])).toEqual([
+      [{ min: 0, max: 12 }, 8],
+      [{ min: 0, max: 79 }, 62],
+      [{ min: 0, max: 16 }, 11],
+      [{ min: 0, max: 3 }, 2.4]
+    ])
+    expect(s.view.phase).toBe('ready')
+    expect(bodies).toHaveLength(0)
+    const filters = structuredClone(s.view.filters!)
+    filters.stats[1].enabled = true
+    await s.search(filters)
+    expect(s.view.phase).toBe('done')
+    expect(bodies[0].query.stats).toEqual([{ type: 'and', filters: [{ id: 'explicit.life', value: { min: 62 } }] }])
+  })
+  it('still searches a rare by itself when it is unidentified, and a weapon by its damage', async () => {
+    const s = service()
+    await s.open('Item Class: Rings\nRarity: Rare\nSapphire Ring\n--------\nItem Level: 81\n--------\nUnidentified\n')
+    // Searching, not waiting for a pick; the shared rate limit decides when the site is asked.
+    expect(s.view.phase).not.toBe('ready')
+    await s.open('Item Class: Bows\nRarity: Rare\nDoom Wing\nWarmonger Bow\n--------\nPhysical Damage: 180-320\nAttacks per Second: 1.38\n--------\nItem Level: 82\n--------\n{ Prefix Modifier "Hale" (Tier: 5) }\n+69(60-79) to maximum Life\n')
+    expect(s.view.phase).not.toBe('ready')
+    expect(s.view.filters!.equipment.filter((e) => e.enabled)).toMatchObject([{ id: 'dps', min: 310 }])
   })
 })
 
