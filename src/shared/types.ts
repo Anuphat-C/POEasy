@@ -168,6 +168,8 @@ export interface PoeasyApi {
   priceCheck: {
     get(): Promise<PriceCheckView>
     search(filters: CheckFilters): Promise<void>
+    /** Says which unique an unidentified item is; null goes back to the list. */
+    choose(name: string | null): Promise<void>
     close(): Promise<void>
     openTrade(url: string): Promise<void>
     /** Opens the trade site in the browser with this search filled in; no in-app search needed. */

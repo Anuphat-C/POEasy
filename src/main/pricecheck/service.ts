@@ -1,15 +1,18 @@
 import { EventEmitter } from 'node:events'
 import type { BuildCompareResult, BuildCompareView } from '@shared/build'
-import type { ParsedItem } from '@shared/item'
-import type { CheckFilters, PriceCheckView, SearchResult, StatFilter } from '@shared/pricecheck'
+import type { ParsedItem, ParsedMod } from '@shared/item'
+import type { CheckFilters, NinjaPrice, PriceCheckView, SearchResult, StatFilter, UniqueChoice } from '@shared/pricecheck'
+import type { PriceEntry } from '@shared/types'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
+import { importance, modRank } from './importance'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { isRolled, localMods, statVariant } from './stats'
-import { type TradeData, resolveBaseType } from './tradeData'
+import { type TradeData, plainBaseType, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
 import { pseudoTotals } from './pseudo'
+import { uniquePrice } from './uniques'
 import { SEARCH_QUEUE_MS, buildQuery, searchTrade, searchWaitSeconds, tradeSearchLink } from './tradeApi'
 
 /** The same search within this time shows the earlier result instead of asking the trade site again. */
@@ -22,6 +25,8 @@ const EMPTY: PriceCheckView = {
   baseType: '',
   category: null,
   filters: null,
+  choices: [],
+  image: null,
   ninja: null,
   result: null,
   error: null,
@@ -45,14 +50,44 @@ export function defaultMin(value: number | null, percent = 10): number | null {
   return value >= 10 || Number.isInteger(value) ? Math.floor(v) : Math.floor(v * 10) / 10
 }
 
-/** Mods that usually decide a rare's price are on by default; implicits, runes and enchants are off. */
-function enabledByDefault(item: ParsedItem, kind: StatFilter['kind']): boolean {
-  if (item.rarity === 'Unique') return false
-  return isRolled(kind)
+/**
+ * Lower bound for a unique's roll. Every copy has the same mods, so what counts is where the roll
+ * sits between the lowest and the highest: `percent` of that span under it.
+ */
+export function rollMin(value: number, bounds: { min: number; max: number }, percent = 10): number {
+  const whole = [value, bounds.min, bounds.max].every(Number.isInteger)
+  const v = value - ((bounds.max - bounds.min) * percent) / 100
+  return Math.max(bounds.min, whole ? Math.floor(v) : Math.floor(v * 10) / 10)
 }
+
+/** What the mod can roll, as the same single number its value is searched by. */
+function boundsOf(mod: ParsedMod, value: number | null): { min: number; max: number } | null {
+  if (value === null || !mod.ranges?.length) return null
+  const mean = (i: 0 | 1): number => Math.round((mod.ranges!.reduce((s, r) => s + r[i], 0) / mod.ranges!.length) * 100) / 100
+  // "15% reduced" is searched as -15% increased, so its range turns around with it.
+  const flipped = value < 0 && mod.values.reduce((a, b) => a + b, 0) > 0
+  const [min, max] = flipped ? [-mean(1), -mean(0)] : [mean(0), mean(1)]
+  return max > min ? { min, max } : null
+}
+
+/** Unique mods that differ from copy to copy without a number that rolls. */
+const VARIES = /^(allocates|passives in radius of|desecrated (prefix|suffix))/i
+
+/**
+ * Mods that usually decide a rare's price are on by default. Off are implicits, runes and enchants,
+ * and on gear the mods hardly anyone pays for, which would only hide the listings to compare with.
+ */
+function enabledByDefault(item: ParsedItem, mod: ParsedMod, category: string | null): boolean {
+  if (item.rarity === 'Unique' || !isRolled(mod.kind)) return false
+  return !/^(weapon|armour|accessory)/.test(category ?? '') || importance(mod.text) > 1
+}
+
+const ninjaPrice = (e: PriceEntry): NinjaPrice => ({ divine: e.divine, exalted: e.exalted, chaos: e.chaos, change7d: e.change7d })
 
 export class PriceCheckService extends EventEmitter {
   private current: PriceCheckView = { ...EMPTY }
+  /** Copied text of the item on screen. */
+  private text = ''
   private run = 0
   private openRun = 0
 
@@ -75,6 +110,29 @@ export class PriceCheckService extends EventEmitter {
   async open(text: string): Promise<boolean> {
     const item = parseItemText(text)
     if (!item) return false
+    this.text = text
+    return this.show(item)
+  }
+
+  /** The player says which unique an unidentified item is; null shows the list again. */
+  async choose(name: string | null): Promise<void> {
+    const item = parseItemText(this.text)
+    if (!item || (name !== null && !this.current.choices.some((c) => c.name === name))) return
+    await this.show(item, name)
+  }
+
+  /** The uniques made on this base with their prices, dearest first and those without a price last. */
+  private uniqueChoices(baseType: string): UniqueChoice[] {
+    return this.trade
+      .uniquesOn(baseType)
+      .map((name): UniqueChoice => {
+        const entry = uniquePrice(this.prices.uniques(), name, baseType)
+        return { name, image: entry?.image ?? null, price: entry ? ninjaPrice(entry) : null }
+      })
+      .sort((a, b) => (b.price?.divine ?? -1) - (a.price?.divine ?? -1) || a.name.localeCompare(b.name))
+  }
+
+  private async show(item: ParsedItem, chosen: string | null = null): Promise<boolean> {
     const run = ++this.run
     const openRun = ++this.openRun
 
@@ -88,7 +146,12 @@ export class PriceCheckService extends EventEmitter {
     }
     if (run !== this.run) return true
 
-    const baseType = item.rarity === 'Magic' ? resolveBaseType(item.typeLine, baseTypes) : item.typeLine
+    const plain = item.name ? item.typeLine : plainBaseType(item.typeLine)
+    const baseType = item.rarity === 'Magic' ? resolveBaseType(plain, baseTypes) : plain
+    // The game does not say which unique an unidentified one is, only its base.
+    const choices = item.rarity === 'Unique' && !item.name ? this.uniqueChoices(baseType) : []
+    if (choices.length) item.name = chosen ?? (choices.length === 1 ? choices[0].name : '')
+    const undecided = choices.length > 1 && !item.name
     const category = tradeCategory(item.itemClass)
     const local = localMods(item.itemClass)
 
@@ -98,6 +161,10 @@ export class PriceCheckService extends EventEmitter {
       .filter(({ mod, match }) => match || mod.values.length || mod.headed || mod.kind !== 'explicit')
       .map(({ mod, line, match }) => {
         const value = match?.value ?? null
+        const unique = item.rarity === 'Unique'
+        const bounds = unique ? boundsOf(mod, value) : null
+        // Only a detailed description tells a mod without a roll from one whose range is not shown.
+        const fixed = unique && !!mod.headed && !mod.affix && !mod.choice && !bounds && (isRolled(mod.kind) || mod.kind === 'implicit') && !VARIES.test(mod.text)
         return {
           key: `${line}:${mod.text}`,
           statId: match?.stat.id ?? null,
@@ -105,34 +172,52 @@ export class PriceCheckService extends EventEmitter {
           text: mod.text,
           kind: mod.kind,
           value,
-          enabled: !!match && enabledByDefault(item, mod.kind),
-          min: defaultMin(value, this.fillPercent()),
-          max: null
+          enabled: !!match && enabledByDefault(item, mod, category),
+          min: bounds ? rollMin(value!, bounds, this.fillPercent()) : defaultMin(value, this.fillPercent()),
+          max: null,
+          ...(mod.tier ? { tier: mod.tier } : {}),
+          ...(bounds ? { bounds } : {}),
+          ...(fixed ? { fixed } : {})
         }
       })
 
+    const lineOf = (f: StatFilter): number => Number(f.key.slice(0, f.key.indexOf(':')))
+    const inTotal = new Set<number>()
+    let totals: StatFilter[] = []
     // Totals (elemental resistance, life, ...) go first and replace the lines they add up.
     if (stats && item.rarity !== 'Unique') {
       const pseudo = pseudoTotals(item.mods).filter((p) => stats!.has(p.id))
-      const lineOf = (f: StatFilter): number => Number(f.key.slice(0, f.key.indexOf(':')))
-      for (const p of pseudo)
-        if (p.preferred) for (const f of statFilters) if (p.sources.includes(lineOf(f))) f.enabled = false
-      statFilters.unshift(
-        ...pseudo.map((p) => ({
-          key: `pseudo:${p.id}`,
-          statId: p.id,
-          text: p.text,
-          kind: 'pseudo' as const,
-          value: p.value,
-          enabled: p.preferred,
-          min: defaultMin(p.value, this.fillPercent()),
-          max: null
-        }))
-      )
+      for (const p of pseudo) if (p.preferred) for (const line of p.sources) inTotal.add(line)
+      for (const f of statFilters) if (inTotal.has(lineOf(f))) f.enabled = false
+      totals = pseudo.map((p) => ({
+        key: `pseudo:${p.id}`,
+        statId: p.id,
+        text: p.text,
+        kind: 'pseudo' as const,
+        value: p.value,
+        enabled: p.preferred,
+        min: defaultMin(p.value, this.fillPercent()),
+        max: null
+      }))
     }
-
     const allEquipment = equipmentStats(item, this.fillPercent())
-    const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: false })) : allEquipment
+    const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: e.enabled && e.id === 'rune_sockets' })) : allEquipment
+    // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
+    if (equipment.some((e) => e.id === 'dps' && e.enabled))
+      for (const s of statFilters)
+        if (isLocalDamageMod(s.text)) {
+          s.enabled = false
+          inTotal.add(lineOf(s))
+        }
+
+    // What decides the price is read first: the most sought after mods, best tiers on top. Tablets
+    // and waystones keep the game's order; those words say nothing about their price.
+    if (isEquipment(category)) {
+      const rank = (f: StatFilter): number => modRank(f, inTotal.has(lineOf(f)))
+      statFilters.sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed) || rank(b) - rank(a) || lineOf(a) - lineOf(b))
+    }
+    statFilters.unshift(...totals)
+
     // Waystones are searched by their numbers; their mods stay listed, unticked, and the number of
     // mods is offered as the trade site's "# Modifiers" total.
     if (isWaystone(item)) {
@@ -142,45 +227,46 @@ export class PriceCheckService extends EventEmitter {
       if (count && stats?.has(id))
         statFilters.unshift({ key: `pseudo:${id}`, statId: id, text: `${count} Modifiers`, kind: 'pseudo', value: count, enabled: false, min: count, max: null })
     }
-    // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
-    if (equipment.some((e) => e.id === 'dps' && e.enabled))
-      for (const s of statFilters) if (isLocalDamageMod(s.text)) s.enabled = false
 
     const filters: CheckFilters = {
       status: 'securable',
       // Waystones: the trade site's item box has no "Waystone (Tier 15)"; the Waystone category and
       // the tier filter find them instead.
-      useBaseType: !isWaystone(item) && (item.rarity !== 'Rare' || !isEquipment(category)),
+      // An unidentified rare is only its base; its mods are anyone's guess.
+      useBaseType: !isWaystone(item) && (item.rarity !== 'Rare' || !isEquipment(category) || !item.identified),
       // Bases are bought for their item level; rares and uniques by their mods (tick it to add it).
-      useItemLevel: (item.rarity === 'Normal' || item.rarity === 'Magic') && !!item.itemLevel,
+      useItemLevel: (item.rarity === 'Normal' || item.rarity === 'Magic' || (item.rarity === 'Rare' && !item.identified)) && !!item.itemLevel,
       itemLevelMin: item.itemLevel ?? null,
       // Corrupted items are priced against corrupted ones, the rest against items that are not.
       corrupted: !!item.corrupted,
+      unidentified: item.identified ? null : true,
       equipment,
       stats: statFilters
     }
 
-    const ninjaEntry = this.prices.get(item.name || baseType) ?? this.prices.get(baseType)
-    const stackable = item.rarity === 'Currency' || (!isEquipment(category) && !!ninjaEntry)
+    const uniqueEntry = item.rarity === 'Unique' && item.name ? uniquePrice(this.prices.uniques(), item.name, baseType) : null
+    const ninjaEntry = item.rarity === 'Unique' ? uniqueEntry : (this.prices.get(item.name || baseType) ?? this.prices.get(baseType))
+    const stackable = item.rarity !== 'Unique' && (item.rarity === 'Currency' || (!isEquipment(category) && !!ninjaEntry))
 
     this.set({
       ...EMPTY,
-      phase: 'ready',
+      phase: undecided ? 'choose' : 'ready',
       item,
       title: item.name || baseType,
       baseType,
       category,
       filters,
-      ninja: ninjaEntry
-        ? { divine: ninjaEntry.divine, exalted: ninjaEntry.exalted, chaos: ninjaEntry.chaos }
-        : null,
+      choices: choices.length > 1 ? choices : [],
+      image: ninjaEntry?.image ?? null,
+      ninja: ninjaEntry ? ninjaPrice(ninjaEntry) : null,
       error: loadError,
       league: this.league(),
-      compare: isEquipment(category) ? this.startCompare(text, openRun) : null
+      // Without its mods an item says nothing about the build.
+      compare: isEquipment(category) && item.identified ? this.startCompare(this.text, openRun) : null
     })
 
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
-    if (!loadError && !(stackable && ninjaEntry)) void this.search(filters)
+    if (!loadError && !undecided && !(stackable && ninjaEntry)) void this.search(filters)
     return true
   }
 

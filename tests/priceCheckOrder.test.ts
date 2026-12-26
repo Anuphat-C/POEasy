@@ -1,0 +1,179 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getVersion: () => '0.0.0' } }))
+
+import { importance, modRank } from '../src/main/pricecheck/importance'
+import { parseItemText } from '../src/main/pricecheck/parser'
+import { PriceCheckService, rollMin } from '../src/main/pricecheck/service'
+import { TradeData } from '../src/main/pricecheck/tradeData'
+import { uniquePrice } from '../src/main/pricecheck/uniques'
+
+const unique = (id: string, name: string, divine: number): never =>
+  ({ id: `unique:${id}`, name, divine, exalted: divine * 300, chaos: null, change7d: 5, image: `https://web.poecdn.com/${id}.png` }) as never
+const UNIQUES = [
+  unique('grand-spectrum-ruby', 'Grand Spectrum', 32),
+  unique('grand-spectrum-emerald', 'Grand Spectrum', 6),
+  unique('prism-of-belief-diamond', 'Prism of Belief', 0.003),
+  unique('pale-sovereigns-demand-diamond', "Pale Sovereign's Demand", 27)
+]
+
+const stat = (id: string, text: string) => ({ id: `explicit.${id}`, text, type: 'explicit' })
+const STATS = {
+  result: [
+    {
+      id: 'explicit',
+      entries: [
+        stat('life', '# to maximum Life'),
+        stat('regen', '# Life Regeneration per second'),
+        stat('cast', '#% increased Cast Speed'),
+        stat('int', '# to Intelligence'),
+        stat('es', '#% increased Energy Shield'),
+        stat('max', '+#% to Maximum Lightning Resistance'),
+        stat('light', '#% to Lightning Resistance')
+      ]
+    },
+    { id: 'rune', entries: [{ id: 'rune.life', text: '# to maximum Life', type: 'rune' }] }
+  ]
+}
+const ITEMS = {
+  result: [
+    {
+      entries: [
+        { type: 'Ruby' },
+        { type: 'Diamond' },
+        { type: 'Emerald' },
+        { type: 'Ruby', name: 'Grand Spectrum' },
+        { type: 'Ruby', name: 'Split Personality' },
+        { type: 'Emerald', name: 'Grand Spectrum' },
+        { type: 'Diamond', name: 'Prism of Belief' },
+        { type: 'Diamond', name: "Pale Sovereign's Demand" },
+        { type: 'Diamond', name: 'INCOMPLETE' }
+      ]
+    }
+  ]
+}
+
+const bodies: { query: Record<string, any> }[] = []
+function service(): PriceCheckService {
+  const dir = mkdtempSync(join(tmpdir(), 'poeasy-pc-'))
+  writeFileSync(join(dir, 'trade-stats.json'), JSON.stringify({ at: Date.now(), data: STATS }))
+  writeFileSync(join(dir, 'trade-items.json'), JSON.stringify({ at: Date.now(), data: ITEMS }))
+  const prices = { get: () => undefined, uniques: () => UNIQUES, toDivine: () => 1 }
+  return new PriceCheckService(new TradeData(dir), prices as never, () => 'Test')
+}
+const settled = (s: PriceCheckService): Promise<unknown> => vi.waitFor(() => expect(['done', 'choose']).toContain(s.view.phase))
+
+beforeEach(() => {
+  bodies.length = 0
+  vi.stubGlobal('fetch', async (_url: string, init?: { body?: string }) => {
+    if (init?.body) bodies.push(JSON.parse(init.body))
+    return new Response(JSON.stringify({ id: 'x', total: 0, result: [] }))
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const jewel = (base: string, flag = 'Unidentified'): string =>
+  `Item Class: Jewels\nRarity: Unique\n${base}\n--------\nItem Level: 80\n--------\n${flag}\n--------\nPlace into an allocated Jewel Socket on the Passive Skill Tree.\n`
+
+describe('unidentified uniques', () => {
+  it('ask which unique it is, dearest first, before searching anything', async () => {
+    const s = service()
+    await s.open(jewel('Diamond'))
+    expect(s.view.phase).toBe('choose')
+    expect(s.view.choices.map((c) => c.name)).toEqual(["Pale Sovereign's Demand", 'Prism of Belief'])
+    expect(s.view.choices[0]).toMatchObject({ image: 'https://web.poecdn.com/pale-sovereigns-demand-diamond.png', price: { divine: 27 } })
+    expect(bodies).toHaveLength(0)
+  })
+
+  it('search the chosen one by name, among unidentified listings, with its price on its own base', async () => {
+    const s = service()
+    await s.open(jewel('Superior Ruby', 'Unidentified (Tier 3)'))
+    // No price yet for one of them: it goes last but can still be picked.
+    expect(s.view.choices.map((c) => [c.name, c.price?.divine])).toEqual([['Grand Spectrum', 32], ['Split Personality', undefined]])
+    await s.choose('Grand Spectrum')
+    await settled(s)
+    expect(s.view).toMatchObject({ title: 'Grand Spectrum', baseType: 'Ruby', ninja: { divine: 32 } })
+    expect(bodies[0].query).toMatchObject({ name: 'Grand Spectrum', type: 'Ruby' })
+    expect(bodies[0].query.filters.misc_filters.filters.identified).toEqual({ option: 'false' })
+    await s.choose(null)
+    expect(s.view).toMatchObject({ phase: 'choose', title: 'Ruby' })
+    await s.choose('Not on the list')
+    expect(s.view.phase).toBe('choose')
+  })
+
+  it('go straight to the search when only one is made on the base', async () => {
+    const s = service()
+    await s.open(jewel('Emerald'))
+    await settled(s)
+    expect(s.view).toMatchObject({ title: 'Grand Spectrum', choices: [], ninja: { divine: 6 } })
+    expect(bodies[0].query.type).toBe('Emerald')
+  })
+
+  it('leave identified ones alone', async () => {
+    const s = service()
+    await s.open('Item Class: Jewels\nRarity: Unique\nGrand Spectrum\nRuby\n--------\nItem Level: 80\n--------\n2% increased Spirit per socketed Grand Spectrum\n')
+    await settled(s)
+    expect(s.view.filters!.unidentified).toBeNull()
+    expect(bodies[0].query.filters.misc_filters.filters.identified).toBeUndefined()
+  })
+})
+
+describe('the order of mods', () => {
+  it('puts what buyers pay for first, better tiers on top', () => {
+    expect(importance('30% increased Movement Speed')).toBe(3)
+    expect(importance('+13 to Intelligence')).toBe(2)
+    expect(importance('+90 to Stun Threshold')).toBe(1)
+    expect(importance('+64 to maximum Life per Socket filled')).toBe(4)
+    expect(modRank({ text: '+69 to maximum Life', tier: 1 })).toBeGreaterThan(modRank({ text: '9% increased Cast Speed', tier: 4 }))
+    expect(modRank({ text: '+13 to Intelligence', tier: 1 })).toBeLessThan(modRank({ text: '+69 to maximum Life', tier: 9 }))
+  })
+
+  it('lists a rare that way and leaves the filler unticked', async () => {
+    const s = service()
+    await s.open(
+      `Item Class: Rings\nRarity: Rare\nGale Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n{ Suffix Modifier "of the Lizard" (Tier: 1) }\n2.7(2.1-3) Life Regeneration per second\n{ Suffix Modifier "of the Philosopher" (Tier: 6) }\n+13(13-16) to Intelligence\n{ Prefix Modifier "Hale" (Tier: 5) }\n+69(60-79) to maximum Life\n{ Suffix Modifier "of Skill" (Tier: 2) }\n9(9-12)% increased Cast Speed\n`
+    )
+    expect(s.view.filters!.stats.map((x) => [x.text, x.enabled, x.tier])).toEqual([
+      ['9% increased Cast Speed', true, 2],
+      ['+69 to maximum Life', true, 5],
+      ['+13 to Intelligence', true, 6],
+      ['2.7 Life Regeneration per second', false, 1]
+    ])
+    // Only a unique's roll is drawn; a rare's says its tier.
+    expect(s.view.filters!.stats.some((x) => x.bounds)).toBe(false)
+  })
+})
+
+describe('rolls of a unique', () => {
+  const SPARK = `Item Class: Foci\nRarity: Unique\nThe Eternal Spark\nCrystal Focus\n--------\nItem Level: 81\n--------\n{ Unique Modifier — Resistance }\n+5% to Maximum Lightning Resistance\n(Maximum Resistances cannot be raised above 90%)\n{ Unique Modifier — Defences }\n56(50-70)% increased Energy Shield\n{ Unique Modifier — Resistance }\n+26(20-30)% to Lightning Resistance\n`
+  it('come before the mods every copy has, with what they can roll', async () => {
+    const s = service()
+    await s.open(SPARK)
+    expect(s.view.filters!.stats.map((x) => [x.text, x.bounds, !!x.fixed])).toEqual([
+      ['56% increased Energy Shield', { min: 50, max: 70 }, false],
+      ['+26% to Lightning Resistance', { min: 20, max: 30 }, false],
+      ['+5% to Maximum Lightning Resistance', undefined, true]
+    ])
+  })
+  it('start their minimum a part of the roll range lower, never under the lowest roll', () => {
+    expect(rollMin(56, { min: 50, max: 70 })).toBe(54)
+    expect(rollMin(51, { min: 50, max: 70 }, 25)).toBe(50)
+    expect(rollMin(-15, { min: -20, max: -10 })).toBe(-16)
+    expect(rollMin(2.7, { min: 2.1, max: 3 })).toBe(2.6)
+  })
+  it('are read from the text, words that were picked included', () => {
+    const [, es] = parseItemText(SPARK)!.mods
+    expect(es).toMatchObject({ values: [56], ranges: [[50, 70]] })
+    const belt = parseItemText('Item Class: Belts\nRarity: Unique\nMageblood\nUtility Belt\n--------\n{ Unique Modifier }\nLegacy of Topaz(Amethyst-Topaz) — Unscalable Value\n{ Unique Modifier }\nAdds 5(3-7) to 10(9-12) Fire Damage\n--------\n')!
+    expect(belt.mods[0]).toMatchObject({ text: 'Legacy of Topaz', choice: true })
+    expect(belt.mods[1].ranges).toEqual([[3, 7], [9, 12]])
+  })
+})
+
+it('finds a price by name and base', () => {
+  expect(uniquePrice(UNIQUES, 'Grand Spectrum', 'Emerald')?.divine).toBe(6)
+  expect(uniquePrice(UNIQUES, 'Grand Spectrum', 'Sapphire')).toBeNull()
+})

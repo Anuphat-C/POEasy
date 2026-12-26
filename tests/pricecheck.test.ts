@@ -425,6 +425,7 @@ describe('buildQuery', () => {
     useItemLevel: false,
     itemLevelMin: null,
     corrupted: null,
+    unidentified: null,
     equipment: [],
     stats: [
       { key: 'a', statId: 'explicit.stat_1', text: '+69 to maximum Life', kind: 'explicit', value: 69, enabled: true, min: 62, max: null },
@@ -534,7 +535,7 @@ Item Level: 82`)!)
     const equipment = equipmentStats(item).map((e) => ({ ...e, enabled: e.id === 'rune_sockets' }))
     const q = buildQuery({
       item, baseType: item.typeLine, category: 'armour.chest',
-      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: null, corrupted: null, equipment, stats: [] }
+      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: null, corrupted: null, unidentified: null, equipment, stats: [] }
     }) as { query: { filters: Record<string, { filters: unknown }> } }
     expect(q.query.filters.equipment_filters.filters).toEqual({ rune_sockets: { min: 2 } })
   })
@@ -633,7 +634,7 @@ Monsters deal 19% of Damage as Extra Fire`
       item,
       baseType: 'Waystone (Tier 15)',
       category: 'map.waystone',
-      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: 81, corrupted: false, equipment: ticked, stats: [] }
+      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: 81, corrupted: false, unidentified: null, equipment: ticked, stats: [] }
     }) as any
     expect(q.query.filters.map_filters.filters).toEqual({ map_tier: { min: 15, max: 15 }, map_bonus: { min: 81 }, map_iir: { min: 49 } })
     expect(q.query.filters.equipment_filters).toBeUndefined()
@@ -644,7 +645,7 @@ Monsters deal 19% of Damage as Extra Fire`
       item,
       baseType: 'Waystone (Tier 15)',
       category: 'map.waystone',
-      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: 81, corrupted: false, equipment: equipmentStats(item), stats: [] }
+      filters: { status: 'securable', useBaseType: false, useItemLevel: false, itemLevelMin: 81, corrupted: false, unidentified: null, equipment: equipmentStats(item), stats: [] }
     }) as any
     expect(q.query.type).toBeUndefined()
     expect(q.query.filters.type_filters.filters.category).toEqual({ option: 'map.waystone' })

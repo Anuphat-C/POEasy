@@ -23,22 +23,22 @@ Phase 0 (foundation) is done:
 Phase 1A (price check) is in progress:
 
 - `Ctrl+D` over an item in game sends one Ctrl+C, reads the item text and opens the price check panel
-- "Open on trade site" opens pathofexile.com/trade with the same search filled in, at any time
+- "Trade site" opens pathofexile.com/trade with the same search filled in, at any time
 - Mods are matched to trade site stats; pick mods, edit min/max, choose instant buyout or in person
 - Totals like the trade site's pseudo stats: total elemental resistance (all elemental counts three
   times), total resistance with chaos (offered, not ticked), and life, mana or an attribute when two
   or more lines add to it, implicits and runes included; a ticked total replaces the lines it adds up
-- Tick boxes for the exact base and for a minimum item level (on by default for normal and magic
-  bases); minimums start 10% under the item's values, which Settings → Price check can change
+- Item level, sockets, exact base, corrupted and unidentified are buttons in one row: press the name to
+  switch it, type in its number to change it (item level and base are on for normal and magic bases).
+  The last button unticks every mod at once, and ticks them again; minimums start 10% under the item's values, which Settings → Price check can change
   (0–30%; attack speed and crit move half as much)
-- Compact panel: price, build change, filters and the cheapest listings fit without scrolling;
-  ticking a mod or changing a number searches again by itself a moment later (one search for quick
+- The name and the price stay in place while filters and listings scroll under them; press anywhere on a
+  line to tick it, right-click a number to clear it. Ticking a mod or changing a number searches again by itself a moment later (one search for quick
   changes in a row, and never while the trade site asks to wait)
 - poe.ninja categories that fail to load keep their last prices and are tried again within minutes
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
 - Weapon and armour numbers to search by, worked out from the item: total, physical and elemental
-  DPS, attack speed, crit, armour, evasion, energy shield, block, spirit; a Corruption switch
-  (red and bold: corrupted only; grey: not corrupted), set from the item
+  DPS, attack speed, crit, armour, evasion, energy shield, block, spirit
 - Rate limits: follows the trade site's own count of searches from your IP (the browser and other
   trade tools count too): five searches in ten seconds, then a short countdown and the search goes on
   by itself (it waits up to a minute). Searches made elsewhere earlier only hold a search up while the
@@ -46,8 +46,14 @@ Phase 1A (price check) is in progress:
   the two do not lock each other out. The same search within three minutes reuses its result
 - Rune sockets can be searched next to the item level; an item with more than an Artificer's Orb gives
   (over 2 on body armours and two-handed weapons, over 1 on the rest) is searched by them right away
-- Mods are listed by type like the game's tooltip: enchants, implicits and runes first, then totals and
-  the rolled modifiers
+- Mods are listed by what decides the price: totals, then the rolled modifiers with the most sought
+  after and the best tiers on top, then implicits, enchants and runes. On gear, mods hardly anyone pays
+  for (stun threshold, life regeneration, light radius, ...) start unticked
+- Uniques: each roll is drawn between the lowest and the highest it can be, and its minimum starts 10% of
+  that range lower; mods without a roll and runes are folded away. poe.ninja's price and its change over
+  seven days show next to the live listings
+- Unidentified uniques: the panel shows a picture and price of every unique made on that base; pick the
+  one in the game and it is searched by name among unidentified listings
 - Fractured, desecrated (Abyss) and crafted mods are searched as plain ones, so items with the mod turn
   up whichever way they got it; the small label by the mod only says where it came from. Two lines with
   the same stat are added up, as the trade site does
@@ -62,7 +68,7 @@ Phase 1A (price check) is in progress:
 - Waystones: the trade site's map numbers (tier, Waystone Drop Chance, Item Rarity, Monster Rarity,
   Monster Effectiveness, Monster Pack Size, Revives) and the number of modifiers, all unticked so the
   player picks; searched in the Waystone category (the trade site's item box has no "Waystone (Tier
-  15)"). The mods are folded away behind an eye button
+  15)"). The mods are folded away
 - Tray / Overview: price check item text already on the clipboard
 
 Phase 1B (panel prices) is in progress:

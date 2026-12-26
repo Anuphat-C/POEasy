@@ -472,6 +472,7 @@ function start(): void {
   ipcMain.handle('poeasy:pc-clipboard', () => priceCheckFromClipboard())
   ipcMain.handle('poeasy:pc-get', () => priceCheck.view)
   ipcMain.handle('poeasy:pc-search', (_e, filters: CheckFilters) => priceCheck.search(filters))
+  ipcMain.handle('poeasy:pc-choose', (_e, name: unknown) => priceCheck.choose(typeof name === 'string' ? name : null))
   ipcMain.handle('poeasy:pc-close', () => closePriceCheck())
   ipcMain.handle('poeasy:pc-open-trade', (_e, url: string) => {
     // Only ever open the official trade site from here.

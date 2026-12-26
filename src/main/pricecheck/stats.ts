@@ -125,7 +125,9 @@ export class StatIndex {
       for (let n = Math.min(MAX_LINES, mods.length - i); n > 1 && !match; n--) {
         const run = mods.slice(i, i + n)
         if (run.some((m) => m.kind !== mod.kind)) continue
-        const joined = { ...mod, text: run.map((m) => m.text).join(' '), values: run.flatMap((m) => m.values) }
+        const joined: ParsedMod = { ...mod, text: run.map((m) => m.text).join(' '), values: run.flatMap((m) => m.values) }
+        if (run.some((m) => m.ranges)) joined.ranges = run.flatMap((m) => m.ranges ?? m.values.map((v): [number, number] => [v, v]))
+        if (run.some((m) => m.choice)) joined.choice = true
         match = this.match(joined, local, variant)
         if (match) {
           mod = joined

@@ -58,7 +58,7 @@ const queryFor = (text: string, change: (e: EquipmentFilter[]) => void = () => {
   const item = read(text)
   const equipment = equipmentStats(item)
   change(equipment)
-  const filters: CheckFilters = { status: 'securable', useBaseType: true, useItemLevel: false, itemLevelMin: null, corrupted: item.corrupted, equipment, stats: [] }
+  const filters: CheckFilters = { status: 'securable', useBaseType: true, useItemLevel: false, itemLevelMin: null, corrupted: item.corrupted, unidentified: null, equipment, stats: [] }
   return buildQuery({ item, baseType: item.typeLine, category: 'gem.activegem', filters }).query as never
 }
 

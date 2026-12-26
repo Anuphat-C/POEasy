@@ -16,6 +16,12 @@ export interface StatFilter {
   enabled: boolean
   min: number | null
   max: number | null
+  /** Tier of the mod, 1 being the best, when the copied text says. */
+  tier?: number
+  /** What this mod can roll on a unique; the panel draws the roll between them. */
+  bounds?: { min: number; max: number }
+  /** A unique's mod that has no roll, so it does not tell one copy from another. */
+  fixed?: boolean
 }
 
 /** Trade site equipment filters POEasy works out from the item's own numbers. */
@@ -66,6 +72,8 @@ export interface CheckFilters {
   itemLevelMin: number | null
   /** true: only corrupted, false: only not corrupted, null: either. */
   corrupted: boolean | null
+  /** Search unidentified items only; null when the item is identified. */
+  unidentified: boolean | null
   /** Weapon damage and armour defences, worked out from the item's properties. */
   equipment: EquipmentFilter[]
   stats: StatFilter[]
@@ -80,6 +88,23 @@ export interface Listing {
   indexed: string
   seller: string
   stack: number | null
+  itemLevel: number | null
+}
+
+/** poe.ninja's price, with its change over the last seven days in percent. */
+export interface NinjaPrice {
+  divine: number | null
+  exalted: number | null
+  chaos: number | null
+  change7d: number | null
+}
+
+/** One of the uniques an unidentified item can be. */
+export interface UniqueChoice {
+  name: string
+  /** Address of its picture, from poe.ninja. */
+  image: string | null
+  price: NinjaPrice | null
 }
 
 export interface SearchResult {
@@ -95,7 +120,8 @@ export interface SearchResult {
   searchedAt: number
 }
 
-export type CheckPhase = 'copying' | 'ready' | 'searching' | 'done' | 'error'
+/** 'choose': the player picks which unique an unidentified item is before anything is searched. */
+export type CheckPhase = 'choose' | 'copying' | 'ready' | 'searching' | 'done' | 'error'
 
 export interface PriceCheckView {
   phase: CheckPhase
@@ -105,8 +131,12 @@ export interface PriceCheckView {
   baseType: string
   category: string | null
   filters: CheckFilters | null
-  /** Cached exchange price for stackable items, from poe.ninja. */
-  ninja: { divine: number | null; exalted: number | null; chaos: number | null } | null
+  /** The uniques an unidentified item can be, dearest first; empty for every other item. */
+  choices: UniqueChoice[]
+  /** Address of the item's picture, when poe.ninja has one. */
+  image: string | null
+  /** Cached price from poe.ninja: the exchange for stackable items, listings for uniques. */
+  ninja: NinjaPrice | null
   result: SearchResult | null
   error: string | null
   /** Seconds until the trade site accepts another search, when limited. */

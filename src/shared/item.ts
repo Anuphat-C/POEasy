@@ -18,6 +18,10 @@ export interface ParsedMod {
   /** Prefix / suffix and tier, when the item was copied with advanced descriptions. */
   affix?: 'prefix' | 'suffix'
   tier?: number
+  /** What each number in `values` could have rolled, when the copied text says; fixed numbers repeat. */
+  ranges?: [number, number][]
+  /** A word on this line was picked from a list ("Legacy of Topaz(Amethyst-Topaz)"). */
+  choice?: boolean
   /** The game's detailed description names this line a mod. */
   headed?: boolean
 }

@@ -6,13 +6,14 @@ const TAGS: Record<string, ModKind> = {
   rune: 'rune',
   augment: 'rune',
   enchant: 'enchant',
+  // The game's own word for one in detailed descriptions.
+  enhancement: 'enchant',
   desecrated: 'desecrated',
   fractured: 'fractured',
   crafted: 'crafted'
 }
 const FLAG_LINES = new Set([
   'Corrupted',
-  'Unidentified',
   'Mirrored',
   'Sanctified',
   'Split',
@@ -20,6 +21,8 @@ const FLAG_LINES = new Set([
   'Fractured Item',
   'Twice Corrupted'
 ])
+/** "Unidentified", or "Unidentified (Tier 3)" on drops that are likely to be better. */
+const UNIDENTIFIED = /^Unidentified(\s*\(Tier \d+\))?$/
 /** Lines that start a property section ("Armour: 612", "Requires: Level 33"). */
 const PROPERTY = /^([A-Z][A-Za-z' ]{1,40}?): (.+)$/
 const NUMBER = /[+-]?\d+(?:\.\d+)?/g
@@ -43,6 +46,18 @@ function stripRanges(line: string): string {
   return line.replace(/(\d)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '$1').replace(/([a-z])\([^()]*\)/gi, '$1')
 }
 
+/** The lowest and highest roll of every number on a line, or undefined when it says none. */
+function rollRanges(line: string): [number, number][] | undefined {
+  let any = false
+  const out = [...line.matchAll(/([+-]?\d+(?:\.\d+)?)(?:\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\))?/g)].map((m): [number, number] => {
+    if (m[2] === undefined) return [Number(m[1]), Number(m[1])]
+    any = true
+    const [a, b] = [Number(m[2]), Number(m[3])]
+    return [Math.min(a, b), Math.max(a, b)]
+  })
+  return any ? out : undefined
+}
+
 export function modValues(text: string): number[] {
   return (text.match(NUMBER) ?? []).map(Number)
 }
@@ -59,10 +74,19 @@ function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
     kind = TAGS[tag[1]]
     line = line.slice(0, tag.index).trim()
   }
-  if (!line) return null
+  // Reminder text ("(Maximum Resistances cannot be raised above 90%)") explains the mod above it.
+  if (!line || /^\(.*\)$/.test(line)) return null
   // A skill the base grants stands on its own, without a tag.
   if (!tag && !header && line.startsWith('Grants Skill:')) kind = 'implicit'
-  return { text: line, values: modValues(line), ...(header ?? {}), kind }
+  const ranges = rollRanges(raw)
+  return {
+    text: line,
+    values: modValues(line),
+    ...(ranges ? { ranges } : {}),
+    ...(/[a-z]\([^()]+\)/i.test(raw) ? { choice: true } : {}),
+    ...(header ?? {}),
+    kind
+  }
 }
 
 /**
@@ -74,7 +98,7 @@ function parseAdvancedHeader(line: string): ModHeader | null {
   if (!line.startsWith('{')) return null
   // Only the words before the name: a mod called "Crafted" must not count.
   const words = line.slice(1).split(/["(—}]/)[0]
-  const word = words.match(/\b(Implicit|Rune|Augment|Enchant|Desecrated|Fractured|Crafted)/i)
+  const word = words.match(/\b(Implicit|Rune|Augment|Enchant|Enhancement|Desecrated|Fractured|Crafted)/i)
   const affix = /Prefix/.test(line) ? 'prefix' : /Suffix/.test(line) ? 'suffix' : undefined
   const tier = line.match(/Tier: (\d+)/)
   return { affix, tier: tier ? Number(tier[1]) : undefined, kind: word ? TAGS[word[1].toLowerCase()] : 'explicit', headed: true }
@@ -128,10 +152,10 @@ export function parseItemText(text: string): ParsedItem | null {
     s.some((l) => PROPERTY.test(l))
 
   for (const [index, section] of sections.entries()) {
-    if (section.every((l) => FLAG_LINES.has(l))) {
+    if (section.every((l) => FLAG_LINES.has(l) || UNIDENTIFIED.test(l))) {
       for (const l of section) {
         if (l === 'Corrupted' || l === 'Twice Corrupted') item.corrupted = true
-        if (l === 'Unidentified') item.identified = false
+        if (UNIDENTIFIED.test(l)) item.identified = false
       }
       continue
     }

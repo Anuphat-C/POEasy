@@ -24,6 +24,7 @@ const api: PoeasyApi = {
   priceCheck: {
     get: () => ipcRenderer.invoke('poeasy:pc-get'),
     search: (filters) => ipcRenderer.invoke('poeasy:pc-search', filters),
+    choose: (name) => ipcRenderer.invoke('poeasy:pc-choose', name),
     close: () => ipcRenderer.invoke('poeasy:pc-close'),
     openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),
     openTradeSearch: (filters) => ipcRenderer.invoke('poeasy:pc-open-trade-search', filters),

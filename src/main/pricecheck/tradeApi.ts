@@ -68,6 +68,8 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   if (filters.useItemLevel && filters.itemLevelMin !== null) typeFilters.ilvl = { min: filters.itemLevelMin }
   if (filters.corrupted !== null) miscFilters.corrupted = { option: String(filters.corrupted) }
 
+  if (filters.unidentified) miscFilters.identified = { option: 'false' }
+
   for (const e of filters.equipment ?? []) {
     if (!e.enabled) continue
     const range: Record<string, number> = {}
@@ -137,7 +139,7 @@ interface RawListing {
     account?: { name: string }
     method?: string
   }
-  item?: { stackSize?: number }
+  item?: { stackSize?: number; ilvl?: number }
 }
 
 /** Seconds until the trade site would take another search without waiting (0 when free). */
@@ -179,7 +181,8 @@ export async function searchTrade(
         divine: toDivine(p.amount, p.currency),
         indexed: r.listing.indexed,
         seller: r.listing.account?.name ?? '',
-        stack: r.item?.stackSize ?? null
+        stack: r.item?.stackSize ?? null,
+        itemLevel: r.item?.ilvl || null
       }
     })
 

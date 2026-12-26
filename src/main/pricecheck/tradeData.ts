@@ -18,6 +18,8 @@ interface Cached {
 export class TradeData {
   private stats: StatIndex | null = null
   private baseTypes: string[] = []
+  /** base type → the uniques made on it */
+  private uniques = new Map<string, string[]>()
   private loading: Promise<void> | null = null
 
   constructor(private readonly dir: string) {}
@@ -30,12 +32,22 @@ export class TradeData {
     return { stats: this.stats!, baseTypes: this.baseTypes }
   }
 
+  /** The uniques an unidentified unique on this base can be. */
+  uniquesOn(baseType: string): string[] {
+    return this.uniques.get(baseType) ?? []
+  }
+
   private async load(): Promise<void> {
     const [stats, items] = await Promise.all([this.get('stats'), this.get('items')])
     this.stats = new StatIndex(stats)
     const groups = ((items as { result?: unknown[] })?.result ?? []) as { entries: { type: string; name?: string }[] }[]
     const types = new Set<string>()
-    for (const g of groups) for (const e of g.entries ?? []) if (!e.name) types.add(e.type)
+    for (const g of groups)
+      for (const e of g.entries ?? []) {
+        // The site lists a few uniques the game never finished as "INCOMPLETE".
+        if (!e.name) types.add(e.type)
+        else if (e.name !== 'INCOMPLETE') this.uniques.set(e.type, [...new Set([...(this.uniques.get(e.type) ?? []), e.name])])
+      }
     // Longest first, so "Advanced Chain Mail" wins over "Chain Mail" when resolving magic item names.
     this.baseTypes = [...types].sort((a, b) => b.length - a.length)
   }
@@ -61,6 +73,9 @@ export class TradeData {
     }
   }
 }
+
+/** The base inside "Superior Ruby" or "Exceptional Grand Regalia", as items without mods in their name show it. */
+export const plainBaseType = (typeLine: string): string => typeLine.replace(/^(Superior|Exceptional) /, '')
 
 /** Magic items show "Stout Sapphire Ring of Talent"; find the base type inside it. */
 export function resolveBaseType(typeLine: string, baseTypes: string[]): string {

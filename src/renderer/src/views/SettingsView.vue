@@ -154,7 +154,7 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
         </select>
       </label>
       <p class="muted small">
-        {{ fillExample }} Attack speed and crit chance go down by half as much. Applies to the next price check.
+        {{ fillExample }} Attack speed and crit chance go down by half as much, and a unique's roll by that part of its range. Applies to the next price check.
       </p>
     </section>
 
