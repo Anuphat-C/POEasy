@@ -46,12 +46,13 @@ Phase 1A (price check) is in progress:
   the two do not lock each other out. The same search within three minutes reuses its result
 - Rune sockets can be searched next to the item level; an item with more than an Artificer's Orb gives
   (over 2 on body armours and two-handed weapons, over 1 on the rest) is searched by them right away
-- Mods are listed by what decides the price: totals, then the rolled modifiers with the most sought
-  after and the best tiers on top, then implicits, enchants and runes. On gear, mods hardly anyone pays
+- Enchants, runes and implicits are listed first, as on the item in game, then totals, then the rolled
+  modifiers with the most sought after and the best tiers on top. On gear, mods hardly anyone pays
   for (stun threshold, life regeneration, light radius, ...) start unticked
 - Uniques: each roll is drawn between the lowest and the highest it can be, and its minimum starts 10% of
   that range lower; mods without a roll and runes are folded away. poe.ninja's price and its change over
   seven days show next to the live listings
+- Mageblood: each Legacy is listed once and ticked, with the number of duplicates as a line of its own
 - Unidentified uniques: the panel shows a picture and price of every unique made on that base; pick the
   one in the game and it is searched by name among unidentified listings
 - Fractured, desecrated (Abyss) and crafted mods are searched as plain ones, so items with the mod turn

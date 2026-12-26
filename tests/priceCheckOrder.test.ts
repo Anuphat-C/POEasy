@@ -210,24 +210,24 @@ describe('the Legacies of a Mageblood', () => {
   const ids = ['explicit.legacy|1', 'explicit.legacy|2', 'explicit.legacy|3']
   const atLeast = (min: number): unknown[] => ids.map((id) => ({ id, value: { min } }))
 
-  it('are counted, and the duplicates ticked', async () => {
+  it('are listed once and ticked, with the number of duplicates', async () => {
     const v = await open('Topaz', 'Gold', 'Topaz', 'Topaz')
     expect(v.filters!.stats.map((x) => [x.text, x.enabled, x.min])).toEqual([
       ['Duplicates: 2', true, 2],
-      ["All Mage's Legacies have 40% increased effect per duplicate Mage's Legacy you have", false, 38],
-      ['3x Legacy of Topaz', false, 3],
-      ['Legacy of Gold', false, null]
+      ['Legacy of Topaz', true, null],
+      ['Legacy of Gold', true, null],
+      ["All Mage's Legacies have 40% increased effect per duplicate Mage's Legacy you have", false, 38]
     ])
     // Three of a kind passes both steps for one Legacy, two pairs pass the first step twice.
     expect(statsOf(v)).toEqual([
-      { type: 'and', filters: [] },
+      { type: 'and', filters: [{ id: 'explicit.legacy|3' }, { id: 'explicit.legacy|2' }] },
       { type: 'count', value: { min: 2 }, filters: [...atLeast(2), ...atLeast(3)] }
     ])
   })
-  it('are searched by the one that repeats when it is ticked', async () => {
+  it('are searched by the one that repeats when its number is given', async () => {
     const v = await open('Topaz', 'Gold', 'Topaz', 'Topaz')
-    expect(statsOf(v, (s) => { if (s.statId === 'explicit.legacy|3') s.enabled = true })).toEqual([
-      { type: 'and', filters: [{ id: 'explicit.legacy|3', value: { min: 3 } }] }
+    expect(statsOf(v, (s) => { if (s.statId === 'explicit.legacy|3') s.min = s.copies })).toEqual([
+      { type: 'and', filters: [{ id: 'explicit.legacy|3', value: { min: 3 } }, { id: 'explicit.legacy|2' }] }
     ])
   })
   it('take one filter a Legacy for one duplicate and for four of a kind', async () => {
@@ -236,9 +236,9 @@ describe('the Legacies of a Mageblood', () => {
     expect(statsOf(pair)[1]).toEqual({ type: 'count', value: { min: 1 }, filters: atLeast(2) })
     expect(statsOf(await open('Gold', 'Gold', 'Gold', 'Gold'))[1]).toEqual({ type: 'count', value: { min: 1 }, filters: atLeast(4) })
   })
-  it('add nothing to the search without duplicates', async () => {
+  it('have no line for duplicates on a belt without any', async () => {
     const v = await open('Topaz', 'Gold', 'Amethyst')
-    expect(v.filters!.stats[0]).toMatchObject({ text: 'Duplicates: 0', enabled: false })
-    expect(statsOf(v, (s) => { if (s.repeats) s.enabled = true })).toEqual([{ type: 'and', filters: [] }])
+    expect(v.filters!.stats.some((s) => s.repeats)).toBe(false)
+    expect(statsOf(v)).toEqual([{ type: 'and', filters: [{ id: 'explicit.legacy|3' }, { id: 'explicit.legacy|2' }, { id: 'explicit.legacy|1' }] }])
   })
 })

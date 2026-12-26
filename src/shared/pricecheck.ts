@@ -22,6 +22,8 @@ export interface StatFilter {
   bounds?: { min: number; max: number }
   /** Trade stats an item can have several times; `min` counts the repeats over all of them. */
   repeats?: string[]
+  /** How often the item has this line, which is listed once. */
+  copies?: number
   /** A unique's mod that has no roll, so it does not tell one copy from another. */
   fixed?: boolean
 }

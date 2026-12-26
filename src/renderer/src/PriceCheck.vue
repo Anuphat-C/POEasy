@@ -86,34 +86,43 @@ const isWaystone = computed(() => /^waystones?$/i.test(item.value?.itemClass ?? 
 /**
  * Lines that do not tell this item's price: a unique's mods without a roll, runes (anyone can swap
  * them), mods on a waystone, and lines the trade site cannot search. Morior Invictus is priced by
- * what is in its sockets, so there runes stay in sight.
+ * what is in its sockets, so there runes stay in sight. Implicits and enchants always do.
  */
 const countsSockets = computed(() => !!filters.value?.stats.some((s) => /per socket filled/i.test(s.text)))
 function isMinor(s: StatFilter): boolean {
   if (s.kind === 'pseudo') return false
-  return isWaystone.value || !s.statId || !!s.fixed || (s.kind === 'rune' && !countsSockets.value)
+  if (isWaystone.value || !s.statId) return true
+  if (s.kind === 'implicit' || s.kind === 'enchant') return false
+  return !!s.fixed || (s.kind === 'rune' && !countsSockets.value)
 }
 const minorLines = computed(() => {
   const all = filters.value?.stats ?? []
-  const minor = all.filter(isMinor)
+  const minor = all.filter(isMinor).sort((a, b) => Number(b.kind === 'rune') - Number(a.kind === 'rune'))
   // Nothing else to pick from: show them straight away.
   return isWaystone.value || equipmentRows.value.length || minor.length < all.length ? minor : []
 })
 /** Folded lines that are still ticked still count in the search, so the button says so. */
 const minorTicked = computed(() => minorLines.value.filter((s) => s.enabled && s.statId).length)
 
-/** What decides the price comes first; what came with the base, and what was added to it, after. */
+/** From top to bottom as the game lists them on the item, with the totals right above the mods. */
 const GROUPS: { title: string; has: StatFilter['kind'][] }[] = [
-  { title: 'Totals', has: ['pseudo'] },
-  { title: 'Modifiers', has: ['explicit', 'fractured', 'desecrated', 'crafted'] },
-  { title: 'Implicits', has: ['implicit'] },
   { title: 'Enchants', has: ['enchant'] },
-  { title: 'Runes', has: ['rune'] }
+  { title: 'Runes', has: ['rune'] },
+  { title: 'Implicits', has: ['implicit'] },
+  { title: 'Totals', has: ['pseudo'] },
+  { title: 'Modifiers', has: ['explicit', 'fractured', 'desecrated', 'crafted'] }
 ]
 const statGroups = computed(() => {
   const shown = (filters.value?.stats ?? []).filter((s) => !minorLines.value.includes(s))
   return GROUPS.map((g) => ({ title: g.title, stats: shown.filter((s) => g.has.includes(s.kind)) })).filter((g) => g.stats.length)
 })
+
+function hintFor(s: StatFilter): string | undefined {
+  if (s.kind === 'pseudo') return 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.'
+  if (s.repeats) return 'At least this many Legacies the belt has more than once, whichever they are.'
+  if ((s.copies ?? 1) > 1) return `This belt has it ${s.copies} times. Enter ${s.copies} as the minimum to find only belts that do too.`
+  return undefined
+}
 
 /** The socket count is a button in the top row; the other numbers are lines of their own. */
 const sockets = computed(() => filters.value?.equipment?.find((e) => e.id === 'rune_sockets') ?? null)
@@ -475,7 +484,7 @@ const kindLabel: Record<string, string> = {
                 :tier="s.tier"
                 :tag="kindLabel[s.kind]"
                 :strong="s.kind === 'pseudo'"
-                :hint="s.kind === 'pseudo' ? 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.' : s.repeats ? 'At least this many Legacies the belt has more than once, whichever they are.' : undefined"
+                :hint="hintFor(s)"
                 @update:min="(n) => { s.min = n; s.enabled = true }"
                 @update:max="(n) => { s.max = n; s.enabled = true }"
               />
