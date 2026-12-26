@@ -82,7 +82,8 @@ export function createPriceCheckWindow(): BrowserWindow {
     resizable: false,
     skipTaskbar: true,
     backgroundColor: '#172024',
-    webPreferences: { preload, sandbox: true, contextIsolation: true }
+    // Drawn while hidden too, so it opens with the item already on it.
+    webPreferences: { preload, sandbox: true, contextIsolation: true, backgroundThrottling: false }
   })
   win.setAlwaysOnTop(true, 'pop-up-menu')
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))

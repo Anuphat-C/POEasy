@@ -357,16 +357,31 @@ function start(): void {
     game.focusGame()
   }
 
+  let checking = false
   async function priceCheckFromGame(): Promise<void> {
-    if (!game.state.foreground) return
-    const cursor = screen.getCursorScreenPoint()
-    const text = await copyHoveredItem()
-    if (!text) {
-      toast('Hover an item, then press the price check key.')
-      return
+    // A second press while the first is still copying would only copy the same item again.
+    if (!game.state.foreground || checking) return
+    checking = true
+    try {
+      const pressed = Date.now()
+      const cursor = screen.getCursorScreenPoint()
+      const text = await copyHoveredItem()
+      const copied = Date.now()
+      if (!text) {
+        toast('Hover an item, then press the price check key.')
+        return
+      }
+      if (!(await priceCheck.open(text))) return
+      const ready = Date.now()
+      showPriceCheck(cursor)
+      runLog.write(`price check: panel after ${Date.now() - pressed} ms (copy ${copied - pressed}, read ${ready - copied}, show ${Date.now() - ready})`)
+    } finally {
+      checking = false
     }
-    if (await priceCheck.open(text)) showPriceCheck(cursor)
   }
+
+  // Loaded ahead of the first price check, once the windows are up.
+  setTimeout(() => void tradeData.ready().catch(() => undefined), 1500)
 
   async function priceCheckFromClipboard(): Promise<boolean> {
     const text = await itemTextFromClipboard()

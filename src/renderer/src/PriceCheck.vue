@@ -9,6 +9,7 @@ import StatChanges from './components/StatChanges.vue'
 import FilterChip from './components/check/FilterChip.vue'
 import ModRow from './components/check/ModRow.vue'
 import UniquePicker from './components/check/UniquePicker.vue'
+import { WARM_UP_VIEW } from './components/check/warmUp'
 
 const view = ref<PriceCheckView | null>(null)
 const app = ref<AppState | null>(null)
@@ -34,13 +35,21 @@ const offView = window.poeasy.priceCheck.onView((v) => {
   }
   if (v.phase === 'searching' && v.filters) searchedWith.value = JSON.stringify(v.filters)
 })
+function start(v: PriceCheckView): void {
+  view.value = v
+  filters.value = v.filters ? structuredClone(v.filters) : null
+  opened.value = v.filters ? structuredClone(v.filters) : null
+  searchedWith.value = v.filters ? JSON.stringify(v.filters) : ''
+}
+const WARM_UP_MS = 1000
 void window.poeasy.priceCheck.get().then((v) => {
-  if (!view.value) {
-    view.value = v
-    filters.value = v.filters ? structuredClone(v.filters) : null
-    opened.value = v.filters ? structuredClone(v.filters) : null
-    searchedWith.value = v.filters ? JSON.stringify(v.filters) : ''
-  }
+  if (view.value) return
+  if (v.item) return start(v)
+  // Nothing to show yet: draw a made-up item while hidden, so the first real one appears at once.
+  start(WARM_UP_VIEW)
+  setTimeout(() => {
+    if (view.value?.item?.name === WARM_UP_VIEW.item!.name && view.value.league === '') start(v)
+  }, WARM_UP_MS)
 })
 
 function onKey(e: KeyboardEvent): void {

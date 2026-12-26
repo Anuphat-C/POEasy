@@ -1,5 +1,6 @@
 import { clipboard } from 'electron'
 import { type KeyEvent, VK, isDown, sendKeys } from '../input'
+import { clipboardSequence } from '../win32'
 
 /** Exactly one Ctrl+C, the same key press a player would make; nothing reaches the server. */
 function sendCtrlC(): void {
@@ -17,25 +18,35 @@ function sendCtrlC(): void {
 /** Meta gems (Cast on Critical) are copied without their class. */
 const ITEM_TEXT = /^(Item Class: |Rarity: Gem)/
 
+/** Putting the player's text back after the last copy; the next copy waits for it. */
+let restoring: Promise<void> = Promise.resolve()
+
 /**
  * Copies the hovered item and returns its text, or null if the game copied nothing
- * (no item under the mouse). The player's previous clipboard text is put back.
+ * (no item under the mouse). The player's previous clipboard text is put back afterwards, without
+ * keeping the panel waiting. While the game copies, the clipboard is only watched, never opened:
+ * a program that has it open keeps the game from writing to it.
  */
 export async function copyHoveredItem(timeoutMs = 600): Promise<string | null> {
+  await restoring
   const previous = await clipboard.readText()
-  await clipboard.writeText('')
+  const before = clipboardSequence()
   sendCtrlC()
 
   const started = Date.now()
   let text = ''
   while (Date.now() - started < timeoutMs) {
-    await new Promise((r) => setTimeout(r, 25))
+    await new Promise((r) => setTimeout(r, 5))
+    if (clipboardSequence() === before) continue
     text = await clipboard.readText()
     if (text) break
   }
 
-  if (previous) await clipboard.writeText(previous)
-  else clipboard.clear()
+  if (clipboardSequence() !== before)
+    restoring = (async () => {
+      if (previous) await clipboard.writeText(previous)
+      else await clipboard.clear()
+    })().catch(() => undefined)
   return ITEM_TEXT.test(text) ? text : null
 }
 

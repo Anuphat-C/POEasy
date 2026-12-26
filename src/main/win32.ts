@@ -16,6 +16,7 @@ const GetClientRect = user32.func('GetClientRect', 'int', [HWND, koffi.out(koffi
 const ClientToScreen = user32.func('ClientToScreen', 'int', [HWND, koffi.inout(koffi.pointer(POINT))])
 const IsIconic = user32.func('IsIconic', 'int', [HWND])
 const IsWindowVisible = user32.func('IsWindowVisible', 'int', [HWND])
+const GetClipboardSequenceNumber = user32.func('GetClipboardSequenceNumber', 'uint32', [])
 const SetForegroundWindow = user32.func('SetForegroundWindow', 'int', [HWND])
 
 export type WindowHandle = unknown
@@ -55,6 +56,9 @@ export function foregroundWindowId(): bigint {
 export function focusWindow(hwnd: WindowHandle): void {
   SetForegroundWindow(hwnd)
 }
+
+/** Changes each time any program writes to the clipboard. Asking does not open the clipboard. */
+export const clipboardSequence = (): number => GetClipboardSequenceNumber()
 
 export function isUsable(hwnd: WindowHandle): boolean {
   return IsWindowVisible(hwnd) !== 0 && IsIconic(hwnd) === 0

@@ -14,7 +14,7 @@ Phase 0 (foundation) is done:
 - Lives in the system tray, with no taskbar button. `Alt+Shift+P` in game shows the window over the game,
   and pressed again (or a click on the game) goes back; closing or minimizing it leaves POEasy in the tray
 - Settings (league, small-price currency, hotkeys, start in tray, updates)
-- `%APPDATA%\POEasy\poeasy.log` notes each start and why POEasy stopped (never sent anywhere)
+- `%APPDATA%\POEasy\poeasy.log` notes each start, why POEasy stopped and how long each price check took to open (never sent anywhere)
 - Layout adapts from a 520 px wide window to wide screens
 - Automatic updates from GitHub Releases
 - Exchange prices for 14 poe.ninja categories, cached on disk and refreshed hourly

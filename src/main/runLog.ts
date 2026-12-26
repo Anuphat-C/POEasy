@@ -3,7 +3,8 @@ import { appendFileSync, renameSync, statSync } from 'node:fs'
 const MAX_BYTES = 200_000
 
 /**
- * A short diary of when POEasy started and why it stopped, kept on this computer only. A start with
+ * A short diary of when POEasy started, why it stopped and how long each price check took to open,
+ * kept on this computer only. A start with
  * no stop before the next one means it was killed or crashed outright.
  */
 export class RunLog {

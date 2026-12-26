@@ -1,7 +1,7 @@
 {
   "name": "poeasy",
   "productName": "POEasy",
-  "version": "0.1.11",
+  "version": "0.1.12",
   "description": "Path of Exile 2 helper: price checks, panel price overlays, build compare and crafting odds.",
   "private": true,
   "main": "out/main/index.js",

@@ -13,7 +13,8 @@ interface Cached {
 
 /**
  * Reference data from the trade site (stat ids, base types). Public, no login.
- * Cached on disk for a day so a price check never waits on it after the first run.
+ * Cached on disk, so a price check never waits on it after the first run: a copy older than a day is
+ * used right away and replaced in the background.
  */
 export class TradeData {
   private stats: StatIndex | null = null
@@ -39,7 +40,17 @@ export class TradeData {
 
   private async load(): Promise<void> {
     const [stats, items] = await Promise.all([this.get('stats'), this.get('items')])
+    this.use(stats.data, items.data)
+    if (stats.old || items.old)
+      void Promise.all([this.fetch('stats'), this.fetch('items')])
+        .then(([s, i]) => this.use(s, i))
+        // Offline or the site is down: the old copy is far better than nothing.
+        .catch(() => undefined)
+  }
+
+  private use(stats: unknown, items: unknown): void {
     this.stats = new StatIndex(stats)
+    this.uniques = new Map()
     const groups = ((items as { result?: unknown[] })?.result ?? []) as { entries: { type: string; name?: string }[] }[]
     const types = new Set<string>()
     for (const g of groups)
@@ -52,25 +63,24 @@ export class TradeData {
     this.baseTypes = [...types].sort((a, b) => b.length - a.length)
   }
 
-  private async get(name: 'stats' | 'items'): Promise<unknown> {
-    const file = join(this.dir, `trade-${name}.json`)
-    let cached: Cached | null = null
+  private file(name: 'stats' | 'items'): string {
+    return join(this.dir, `trade-${name}.json`)
+  }
+
+  private async get(name: 'stats' | 'items'): Promise<{ data: unknown; old: boolean }> {
     try {
-      cached = JSON.parse(await readFile(file, 'utf8')) as Cached
+      const cached = JSON.parse(await readFile(this.file(name), 'utf8')) as Cached
+      return { data: cached.data, old: Date.now() - cached.at >= MAX_AGE_MS }
     } catch {
-      // not cached yet
+      return { data: await this.fetch(name), old: false }
     }
-    if (cached && Date.now() - cached.at < MAX_AGE_MS) return cached.data
-    try {
-      const data = await getJson(`${BASE}/${name}`)
-      await mkdir(this.dir, { recursive: true })
-      await writeFile(file, JSON.stringify({ at: Date.now(), data }))
-      return data
-    } catch (err) {
-      // Offline or the site is down: an old copy is far better than nothing.
-      if (cached) return cached.data
-      throw err
-    }
+  }
+
+  private async fetch(name: 'stats' | 'items'): Promise<unknown> {
+    const data = await getJson(`${BASE}/${name}`)
+    await mkdir(this.dir, { recursive: true })
+    await writeFile(this.file(name), JSON.stringify({ at: Date.now(), data }))
+    return data
   }
 }
 
