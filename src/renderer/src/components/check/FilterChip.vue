@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { stepped } from '@shared/format'
+import { wheelStep } from './wheel'
+
 /**
  * One search condition as a button: press the name to switch it on or off, type in its number to
  * change it. A lit frame means the search uses it.
@@ -20,8 +23,12 @@ function read(e: Event): void {
   emit('update:min', v.trim() === '' || !Number.isFinite(n) ? null : n)
 }
 /** One up or down with the arrow keys, without reaching for the digits. */
-function step(by: number): void {
-  emit('update:min', Math.max(0, (props.min ?? 0) + by))
+function step(by: 1 | -1, large = false): void {
+  emit('update:min', Math.max(0, stepped(props.min ?? 0, by, large)))
+}
+function turn(e: WheelEvent): void {
+  const by = wheelStep(e)
+  if (by) step(by, e.shiftKey)
 }
 </script>
 
@@ -39,8 +46,9 @@ function step(by: number): void {
       placeholder="any"
       @input="read"
       @focus="($event.target as HTMLInputElement).select()"
-      @keydown.up.prevent="step(1)"
-      @keydown.down.prevent="step(-1)"
+      @keydown.up.prevent="step(1, $event.shiftKey)"
+      @keydown.down.prevent="step(-1, $event.shiftKey)"
+      @wheel="turn"
     />
   </span>
 </template>

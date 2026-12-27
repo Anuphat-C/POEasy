@@ -29,7 +29,7 @@ vi.mock('../src/main/input', () => ({
   sendKeys: () => pc.onCopy()
 }))
 
-import { copyHoveredItem } from '../src/main/pricecheck/copyItem'
+import { copyHoveredItem, copyKeys } from '../src/main/pricecheck/copyItem'
 
 beforeEach(() => Object.assign(pc, { text: 'my notes', sequence: 1, reads: 0, writes: [], onCopy: () => {} }))
 
@@ -51,6 +51,14 @@ it('notices the same item copied twice', async () => {
   pc.text = ITEM
   pc.onCopy = () => put(ITEM)
   expect(await copyHoveredItem()).toBe(ITEM)
+})
+
+it('keeps Alt down and lets go of Shift, with one Ctrl+C', () => {
+  const [SHIFT, CONTROL, ALT, C] = [1, 2, 3, 4]
+  const plain = [{ vk: CONTROL, up: false }, { vk: C, up: false }, { vk: C, up: true }, { vk: CONTROL, up: true }]
+  expect(copyKeys((vk) => vk === ALT)).toEqual(plain)
+  expect(copyKeys((vk) => vk === ALT || vk === SHIFT)).toEqual([{ vk: SHIFT, up: true }, ...plain])
+  expect(copyKeys((vk) => vk === CONTROL)).toEqual(plain.slice(1, 3))
 })
 
 it('waits for the earlier text to be back before the next copy', async () => {

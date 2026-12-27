@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref } from 'vue'
 import type { OverlayScene } from '@shared/types'
+import type { OverlayHud } from '@shared/tools'
+import Hud from './components/Hud.vue'
 import PriceTag from './components/PriceTag.vue'
 
 const scene = ref<OverlayScene | null>(null)
 const off = window.poeasy.onOverlayScene((s) => (scene.value = s))
-onBeforeUnmount(off)
+const hud = ref<OverlayHud | null>(null)
+const offHud = window.poeasy.onOverlayHud((h) => (hud.value = h))
+onBeforeUnmount(() => {
+  off()
+  offHud()
+})
 
 /** Spread the sample tags across the picture so misalignment shows anywhere on screen. */
 const spots: { pos: Record<string, string>; center?: boolean }[] = [
@@ -66,6 +73,7 @@ const spots: { pos: Record<string, string>; center?: boolean }[] = [
         :best="l.best"
       />
     </div>
+    <Hud v-if="hud" :hud="hud" />
     <div v-if="scene.mode === 'toast'" class="toast" role="status">{{ scene.message }}</div>
   </template>
 </template>

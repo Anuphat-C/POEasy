@@ -1,5 +1,6 @@
 import type { BuildCompareView } from './build'
 import type { ModKind, ParsedItem } from './item'
+import type { SellerItem } from './sellerItem'
 
 /** One searchable line in the price check panel. */
 export interface StatFilter {
@@ -26,6 +27,8 @@ export interface StatFilter {
   copies?: number
   /** A unique's mod that has no roll, so it does not tell one copy from another. */
   fixed?: boolean
+  /** Room for another prefix or suffix: a count of what is not there, not a mod. */
+  open?: boolean
 }
 
 /** Trade site equipment filters POEasy works out from the item's own numbers. */
@@ -58,13 +61,40 @@ export type EquipmentStatId =
 export interface EquipmentFilter {
   id: EquipmentStatId
   label: string
+  /** Physical damage and defences count as at 20% quality, like on the trade site. */
   value: number
+  /** The number on the item now, when 20% quality would change it. */
+  own?: number
   enabled: boolean
   min: number | null
   max: number | null
 }
 
 export type ListingStatus = 'securable' | 'available'
+
+export type WeaponElement = 'fire' | 'cold' | 'lightning'
+
+/** How long ago an item was listed at most, in the trade site's words. */
+export const LISTED_WITHIN = [
+  ['1hour', 'an hour'],
+  ['3hours', '3 hours'],
+  ['12hours', '12 hours'],
+  ['1day', 'a day'],
+  ['3days', '3 days'],
+  ['1week', 'a week'],
+  ['2weeks', '2 weeks'],
+  ['1month', 'a month']
+] as const
+
+/** Which currency listings are priced in. */
+export const PRICED_IN = [
+  ['exalted_divine', 'Exalted or divine'],
+  ['divine', 'Divine Orb'],
+  ['exalted', 'Exalted Orb'],
+  ['chaos', 'Chaos Orb'],
+  ['annul', 'Orb of Annulment'],
+  ['mirror', 'Mirror of Kalandra']
+] as const
 
 export interface CheckFilters {
   /** Instant buyout only, or instant buyout and in-person trades. */
@@ -78,6 +108,18 @@ export interface CheckFilters {
   corrupted: boolean | null
   /** Search unidentified items only; null when the item is identified. */
   unidentified: boolean | null
+  /** Search items of at least this quality; null when the item's quality says nothing about its price. */
+  quality?: { on: boolean; min: number | null } | null
+  /** true: only mirrored (or sanctified) items, false: either; null when the item is not. */
+  mirrored?: boolean | null
+  sanctified?: boolean | null
+  /** Only weapons without damage of the other elements; null when this one deals none or several. */
+  element?: { type: WeaponElement; on: boolean } | null
+  /** Only listings this new (LISTED_WITHIN), priced in this currency (PRICED_IN); null for all. */
+  listedWithin?: string | null
+  pricedIn?: string | null
+  /** The cheapest listing of each seller only. */
+  onePerSeller?: boolean
   /** Weapon damage and armour defences, worked out from the item's properties. */
   equipment: EquipmentFilter[]
   stats: StatFilter[]
@@ -93,6 +135,8 @@ export interface Listing {
   seller: string
   stack: number | null
   itemLevel: number | null
+  /** The item itself; null for things that are all alike, such as currency. */
+  item: SellerItem | null
 }
 
 /** poe.ninja's price, with its change over the last seven days in percent. */
@@ -127,7 +171,67 @@ export interface SearchResult {
 /** 'choose': the player picks which unique an unidentified item is before anything is searched. */
 export type CheckPhase = 'choose' | 'copying' | 'ready' | 'searching' | 'done' | 'error'
 
+/** Someone selling in bulk: `pay` of a currency for `get` of the item. */
+export interface ExchangeOffer {
+  id: string
+  pay: number
+  currency: string
+  get: number
+  /** How many the seller has. */
+  stock: number
+  /** Price of one in divine orbs, when the currency has a known rate. */
+  divine: number | null
+  /** Far under the going rate: bait, or a price nobody has touched for weeks. They rarely answer. */
+  bait: boolean
+  seller: string
+  indexed: string
+}
+
+/** A stackable item: what the stack is worth, how much of it changes hands, and who sells it. */
+export interface BulkView {
+  /** How many are in the stack, and how many fit in one. */
+  size: number
+  full: number | null
+  /** How many are traded per hour in the whole league, by poe.ninja. */
+  perHour: number | null
+  /** 'none' when the trade site's exchange does not list the item. */
+  status: 'none' | 'loading' | 'done' | 'error'
+  offers: ExchangeOffer[]
+  total: number
+  error: string | null
+  /** The same search on pathofexile.com. */
+  url: string | null
+}
+
+/** A rune or catalyst to try on the item before buying it. */
+export type TryChange =
+  /** What sits in each socket, by name; null for an empty one. */
+  | { kind: 'rune'; sockets: (string | null)[] }
+  | { kind: 'catalyst'; name: string; quality: number }
+
+/** One rune or catalyst the item can take. */
+export interface TryOption {
+  name: string
+  /** What it does on this item. */
+  lines: string[]
+  image: string | null
+  /** Price of one, from poe.ninja. */
+  price: Pick<NinjaPrice, 'divine' | 'exalted' | 'chaos'> | null
+  /** Only one of it fits in an item. */
+  single: boolean
+}
+
+/** What can be tried on the item on screen, and what is being tried now. */
+export interface TryOnView {
+  kind: TryChange['kind']
+  /** Rune sockets the item has. */
+  sockets: number
+  now: TryChange | null
+}
+
 export interface PriceCheckView {
+  /** Counts the items opened: a new number means the filters below are fresh. */
+  id: number
   phase: CheckPhase
   item: ParsedItem | null
   /** Name shown in the header: unique/rare name or base type. */
@@ -148,4 +252,8 @@ export interface PriceCheckView {
   league: string
   /** What the item would change in the player's build; null for items that are not gear. */
   compare: BuildCompareView | null
+  /** Null for items that do not stack. */
+  bulk: BulkView | null
+  /** Null for items that take neither runes nor catalysts. */
+  tryOn: TryOnView | null
 }

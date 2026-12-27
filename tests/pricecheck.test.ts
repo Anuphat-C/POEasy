@@ -280,23 +280,10 @@ describe('mods the game writes differently from the trade site', () => {
 })
 
 describe('priceCheckBounds', () => {
-  const screen = { x: 0, y: 0, width: 1920, height: 1080 }
-  it('opens beside the mouse, on the side with more room', () => {
-    const left = priceCheckBounds(screen, { x: 300, y: 500 })
-    expect(left.x).toBe(336)
-    const right = priceCheckBounds(screen, { x: 1500, y: 500 })
-    expect(right.x + right.width).toBe(1464)
-  })
-  it('never covers the mouse and stays on the screen', () => {
-    for (const area of [screen, { x: 1920, y: -200, width: 2560, height: 1440 }, { x: 0, y: 0, width: 1280, height: 720 }])
-      for (let i = 0; i <= 20; i++)
-        for (let j = 0; j <= 10; j++) {
-          const c = { x: area.x + (area.width * i) / 20, y: area.y + (area.height * j) / 10 }
-          const b = priceCheckBounds(area, c)
-          expect(b.x >= area.x && b.x + b.width <= area.x + area.width).toBe(true)
-          expect(b.y >= area.y && b.y + b.height <= area.y + area.height).toBe(true)
-          expect(c.x < b.x || c.x > b.x + b.width).toBe(true)
-        }
+  it('fills the game picture from top to bottom, in the middle', () => {
+    expect(priceCheckBounds({ x: 0, y: 0, width: 1920, height: 1080 })).toEqual({ x: 730, y: 0, width: 460, height: 1080 })
+    expect(priceCheckBounds({ x: 1920, y: -200, width: 2560.5, height: 1440.4 })).toEqual({ x: 2970, y: -200, width: 460, height: 1440 })
+    expect(priceCheckBounds({ x: 10, y: 5, width: 400, height: 300 })).toEqual({ x: 10, y: 5, width: 400, height: 300 })
   })
 })
 
@@ -525,7 +512,7 @@ Armour: 812 (augmented)
 Energy Shield: 260
 --------
 Item Level: 82`)!)
-    expect(got.map((e) => [e.id, e.value, e.enabled])).toEqual([['ar', 812, false], ['es', 260, false]])
+    expect(got.map((e) => [e.id, e.value, e.enabled])).toEqual([['ar', 974, false], ['es', 312, false]])
   })
   it('offers the sockets, ticked when there are more than an Artificer\'s Orb gives', () => {
     const sockets = (itemClass: string, s: string) =>

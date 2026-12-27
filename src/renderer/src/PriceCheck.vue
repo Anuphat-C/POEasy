@@ -2,12 +2,18 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { type BuildSlotCompare, impactChips } from '@shared/build'
 import { timeAgo } from '@shared/format'
-import type { CheckFilters, PriceCheckView, StatFilter } from '@shared/pricecheck'
+import { type CheckFilters, type EquipmentFilter, LISTED_WITHIN, PRICED_IN, type PriceCheckView, type StatFilter, type TryChange } from '@shared/pricecheck'
+import type { MarkedMod } from '@shared/tools'
 import type { AppState } from '@shared/types'
 import PriceTag from './components/PriceTag.vue'
 import StatChanges from './components/StatChanges.vue'
 import FilterChip from './components/check/FilterChip.vue'
 import ModRow from './components/check/ModRow.vue'
+import BulkOffers from './components/check/BulkOffers.vue'
+import LookUp from './components/check/LookUp.vue'
+import MapMods from './components/check/MapMods.vue'
+import TryOn from './components/check/TryOn.vue'
+import SellerCard from './components/check/SellerCard.vue'
 import UniquePicker from './components/check/UniquePicker.vue'
 import { WARM_UP_VIEW } from './components/check/warmUp'
 
@@ -24,7 +30,8 @@ const moreShown = ref(false)
 void window.poeasy.getState().then((s) => (app.value = s))
 const offState = window.poeasy.onState((s) => (app.value = s))
 const offView = window.poeasy.priceCheck.onView((v) => {
-  const newItem = v.item !== view.value?.item
+  // Everything sent from the main process is a copy, so the item is told by its number.
+  const newItem = v.id !== view.value?.id
   view.value = v
   if (newItem) moreShown.value = false
   if (newItem || !filters.value) {
@@ -118,11 +125,18 @@ const statGroups = computed(() => {
 })
 
 function hintFor(s: StatFilter): string | undefined {
+  if (s.open) return 'Only items with at least this much room left to craft on.'
   if (s.kind === 'pseudo') return 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.'
   if (s.repeats) return 'At least this many Legacies the belt has more than once, whichever they are.'
   if ((s.copies ?? 1) > 1) return `This belt has it ${s.copies} times. Enter ${s.copies} as the minimum to find only belts that do too.`
   return undefined
 }
+
+/** The trade site counts weapons and armour as if they had 20% quality already. */
+const equipmentHint = (e: EquipmentFilter): string | undefined =>
+  e.own === undefined
+    ? undefined
+    : `${e.own.toLocaleString('en-US')} now, with ${item.value?.quality ?? 0}% quality. The trade site counts every item as if it had 20%, so POEasy does too.`
 
 /** The socket count is a button in the top row; the other numbers are lines of their own. */
 const sockets = computed(() => filters.value?.equipment?.find((e) => e.id === 'rune_sockets') ?? null)
@@ -140,7 +154,7 @@ function toggleAll(): void {
   const stats = new Set(opened.value?.stats.filter((s) => s.enabled).map((s) => s.key))
   const equip = new Set(opened.value?.equipment.filter((e) => e.enabled).map((e) => e.id))
   const none = !stats.size && !equip.size
-  for (const s of filters.value?.stats ?? []) s.enabled = !!s.statId && (stats.has(s.key) || (none && !isMinor(s)))
+  for (const s of filters.value?.stats ?? []) s.enabled = !!s.statId && (stats.has(s.key) || (none && !isMinor(s) && !s.open))
   for (const e of equipmentRows.value) e.enabled = equip.has(e.id)
 }
 
@@ -165,6 +179,27 @@ const trend = computed(() => {
   return { up: c > 0, text: `${c > 0 ? 'up' : 'down'} ${Math.abs(Math.round(c))}% in 7 days` }
 })
 const showItemLevel = computed(() => !!item.value?.itemLevel && !!view.value?.result?.listings.some((l) => l.itemLevel))
+/** The listing under the pointer (or reached with Tab), whose item is shown in full. */
+const pointed = ref<{ id: string; top: number; bottom: number } | null>(null)
+const pointedItem = computed(() => view.value?.result?.listings.find((l) => l.id === pointed.value?.id)?.item ?? null)
+const hasSellerItems = computed(() => !!view.value?.result?.listings.some((l) => l.item))
+let pointedRow: HTMLElement | null = null
+function pointAt(id: string, e: Event): void {
+  pointedRow = e.currentTarget as HTMLElement
+  const { top, bottom } = pointedRow.getBoundingClientRect()
+  pointed.value = { id, top, bottom }
+}
+/** The card stays beside its listing; Tab scrolls the next one into view by itself. */
+function followRow(): void {
+  if (!pointed.value || !pointedRow) return
+  const { top, bottom } = pointedRow.getBoundingClientRect()
+  pointed.value = { ...pointed.value, top, bottom }
+}
+watch(
+  () => view.value?.result,
+  () => (pointed.value = null)
+)
+
 /** What to change when nothing is listed, for the condition most likely to be in the way. */
 const emptyAdvice = computed(() => {
   if (ticked.value) return 'No listings. Untick a few stats or lower the minimums.'
@@ -248,6 +283,21 @@ watch([filtersJson, searching, () => retry.value], () => {
   autoTimer = setTimeout(search, AUTO_SEARCH_MS)
 })
 onBeforeUnmount(() => clearTimeout(autoTimer))
+function tryOn(change: TryChange | null): void {
+  clearTimeout(autoTimer)
+  if (filters.value) void window.poeasy.priceCheck.tryOn(change && JSON.parse(JSON.stringify(change)), JSON.parse(JSON.stringify(filters.value)))
+}
+/** Remembered for the next items too, unlike the other filters. */
+function toggleOnePerSeller(): void {
+  if (!filters.value) return
+  filters.value.onePerSeller = !filters.value.onePerSeller
+  void window.poeasy.setConfig({ onePerSeller: filters.value.onePerSeller })
+}
+/** The colour changes at once; saving it comes back with the app's state. */
+function markMods(mapMods: MarkedMod[]): void {
+  if (app.value) app.value = { ...app.value, config: { ...app.value.config, mapMods } }
+  void window.poeasy.setConfig({ mapMods: JSON.parse(JSON.stringify(mapMods)) })
+}
 const autoNote = 'Listings update by themselves a moment after you change a filter.'
 
 // ----- build impact -----
@@ -325,8 +375,12 @@ const kindLabel: Record<string, string> = {
     <template v-else>
       <section class="verdict" aria-live="polite">
         <template v-if="view.ninja && !view.result && view.phase === 'ready'">
-          <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="1" named class="big" />
-          <p class="note">Exchange price from poe.ninja, updated hourly. Change a filter for live listings.</p>
+          <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="view.bulk?.size ?? 1" named class="big" />
+          <p class="note">
+            <template v-if="view.bulk && view.bulk.size > 1">Your stack of {{ view.bulk.size.toLocaleString('en-US') }}. </template>
+            {{ view.bulk ? 'Average exchange price from poe.ninja, updated hourly.' : 'Exchange price from poe.ninja, updated hourly. Change a filter for live listings.' }}
+            <span v-if="trend" :class="trend.up ? 'rise' : 'fall'">{{ trend.text }}</span>
+          </p>
         </template>
         <template v-else-if="view.phase === 'searching' && !view.result">
           <div class="skeleton" />
@@ -367,7 +421,7 @@ const kindLabel: Record<string, string> = {
         </p>
       </section>
 
-      <div class="body">
+      <div class="body" @scroll.passive="followRow">
         <section v-if="compare" class="impact" aria-live="polite">
           <p v-if="compare.status === 'no-build'" class="note">Choose your build on the Build page to see what this item changes.</p>
           <template v-else>
@@ -406,6 +460,11 @@ const kindLabel: Record<string, string> = {
             </template>
           </template>
         </section>
+
+        <MapMods v-if="isWaystone && item.rarity !== 'Unique'" :item="item" :marks="app?.config.mapMods ?? []" @change="markMods" />
+        <BulkOffers v-if="view.bulk" :bulk="view.bulk" :name="view.title" :price="view.ninja" :icons="icons" :small-currency="small" />
+        <template v-else>
+        <TryOn v-if="view.tryOn" :view="view.tryOn" :item-id="view.id" :icons="icons" :small-currency="small" @change="tryOn" />
 
         <section class="filters" aria-label="Search filters">
           <div class="chips-row">
@@ -449,6 +508,36 @@ const kindLabel: Record<string, string> = {
               @toggle="filters.unidentified = !filters.unidentified"
             />
             <FilterChip
+              v-if="filters.quality"
+              label="Quality"
+              :on="filters.quality.on"
+              :min="filters.quality.min"
+              hint="Only items with at least this much quality"
+              @toggle="filters.quality.on = !filters.quality.on"
+              @update:min="(n) => { filters!.quality!.min = n; filters!.quality!.on = n !== null }"
+            />
+            <FilterChip
+              v-if="filters.element"
+              :label="`Only ${filters.element.type} damage`"
+              :on="filters.element.on"
+              hint="Leaves out weapons with added damage of the other elements"
+              @toggle="filters.element.on = !filters.element.on"
+            />
+            <FilterChip
+              v-if="item.mirrored"
+              label="Mirrored"
+              :on="!!filters.mirrored"
+              :hint="filters.mirrored ? 'Searching mirrored items only. Press for both.' : 'Searching items whether mirrored or not. Press for mirrored ones only.'"
+              @toggle="filters.mirrored = !filters.mirrored"
+            />
+            <FilterChip
+              v-if="item.sanctified"
+              label="Sanctified"
+              :on="!!filters.sanctified"
+              :hint="filters.sanctified ? 'Searching sanctified items only. Press for both.' : 'Searching items whether sanctified or not. Press for sanctified ones only.'"
+              @toggle="filters.sanctified = !filters.sanctified"
+            />
+            <FilterChip
               v-if="tickable.length"
               :label="`${ticked} of ${tickable.length} stats`"
               :on="ticked > 0"
@@ -466,6 +555,8 @@ const kindLabel: Record<string, string> = {
               :value="e.value"
               :min="e.min"
               :max="e.max"
+              :tag="e.own === undefined ? undefined : 'at 20% quality'"
+              :hint="equipmentHint(e)"
               strong
               @update:min="(n) => { e.min = n; e.enabled = true }"
               @update:max="(n) => { e.max = n; e.enabled = true }"
@@ -547,8 +638,31 @@ const kindLabel: Record<string, string> = {
           <button class="btn trade" title="Opens pathofexile.com/trade in your browser with these filters" @click="openOnTrade">Trade site</button>
         </div>
 
+        <div class="which" role="group" aria-label="Which listings to show">
+          <label :class="{ on: filters.listedWithin }">
+            <span>Listed</span>
+            <select :value="filters.listedWithin ?? ''" @change="filters.listedWithin = ($event.target as HTMLSelectElement).value || null">
+              <option value="">any time</option>
+              <option v-for="[id, name] in LISTED_WITHIN" :key="id" :value="id">within {{ name }}</option>
+            </select>
+          </label>
+          <label :class="{ on: filters.pricedIn }">
+            <span>Priced in</span>
+            <select :value="filters.pricedIn ?? ''" @change="filters.pricedIn = ($event.target as HTMLSelectElement).value || null">
+              <option value="">any currency</option>
+              <option v-for="[id, name] in PRICED_IN" :key="id" :value="id">{{ name }}</option>
+            </select>
+          </label>
+          <FilterChip
+            label="One per seller"
+            :on="!!filters.onePerSeller"
+            hint="Only the cheapest listing of each seller. Stays as you leave it."
+            @toggle="toggleOnePerSeller"
+          />
+        </div>
+
         <section v-if="view.result?.listings.length" class="listings" aria-label="Cheapest listings">
-          <table>
+          <table @mouseleave="pointed = null">
             <thead>
               <tr>
                 <th scope="col" class="price-col">Price</th>
@@ -558,7 +672,15 @@ const kindLabel: Record<string, string> = {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="(l, i) in view.result.listings" :key="l.id" :class="{ ignored: i < view.result.ignoredCheap }">
+              <tr
+                v-for="(l, i) in view.result.listings"
+                :key="l.id"
+                :class="{ ignored: i < view.result.ignoredCheap, pointed: l.item && pointed?.id === l.id }"
+                :tabindex="l.item ? 0 : undefined"
+                @mouseenter="pointAt(l.id, $event)"
+                @focus="pointAt(l.id, $event)"
+                @blur="pointed = null"
+              >
                 <td class="price-col">
                   <span class="amount num">{{ l.amount }}</span>
                   <img v-if="iconFor(l.currency)" class="cur-icon" :src="iconFor(l.currency)!" alt="" />
@@ -570,8 +692,12 @@ const kindLabel: Record<string, string> = {
               </tr>
             </tbody>
           </table>
+          <p v-if="hasSellerItems" class="note tip">Point at a listing to see the whole item next to yours.</p>
+          <SellerCard v-if="pointed && pointedItem" :item="pointedItem" :filters="filters" :row="pointed" :judged="!isWaystone" />
         </section>
+        </template>
       </div>
+      <LookUp :item="item" :base-type="view.baseType" />
     </template>
   </div>
 </template>
@@ -864,6 +990,42 @@ body {
 .trade {
   margin-left: auto;
 }
+.which {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: var(--space-2) var(--space-3) 0;
+}
+.which label {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding-left: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-control);
+  background: var(--stone-1);
+  color: var(--bone-dim);
+}
+.which label:hover {
+  background: var(--stone-2);
+}
+.which label.on {
+  border-color: var(--brass);
+  color: var(--bone);
+}
+.which select {
+  height: 100%;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--bone);
+  cursor: pointer;
+}
+.which option {
+  background: var(--stone-1);
+}
 .seg {
   display: inline-flex;
   border: 1px solid var(--stone-line);
@@ -903,6 +1065,12 @@ body {
   padding: 3px 0;
   border-bottom: 1px solid rgb(51 68 75 / 0.4);
   white-space: nowrap;
+}
+.listings tr.pointed td {
+  background: var(--stone-2);
+}
+.tip {
+  margin: var(--space-2) 0 0;
 }
 .listings tr.ignored td {
   opacity: 0.45;

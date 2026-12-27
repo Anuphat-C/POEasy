@@ -1,18 +1,21 @@
 import { EventEmitter } from 'node:events'
 import type { BuildCompareResult, BuildCompareView } from '@shared/build'
 import type { ParsedItem, ParsedMod } from '@shared/item'
-import type { CheckFilters, NinjaPrice, PriceCheckView, SearchResult, StatFilter, UniqueChoice } from '@shared/pricecheck'
+import type { BulkView, CheckFilters, NinjaPrice, PriceCheckView, SearchResult, StatFilter, TryChange, TryOption, UniqueChoice } from '@shared/pricecheck'
 import type { PriceEntry } from '@shared/types'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
+import { exchangeLink, searchExchange } from './exchange'
 import { modRank } from './importance'
 import { joinLegacies } from './legacies'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { isRolled, localMods, statVariant } from './stats'
 import { type TradeData, type TradeLists, plainBaseType, resolveBaseType } from './tradeData'
-import { equipmentStats, isLocalDamageMod, isWaystone } from './itemStats'
+import { equipmentStats, isLocalDamageMod, isWaystone, weaponElement } from './itemStats'
+import { openAffixes } from './openAffixes'
 import { pseudoTotals } from './pseudo'
+import { type Augment, applyTry, augmentIn, catalystLines, catalystsFor, tryKind } from './tryOn'
 import { uniquePrice } from './uniques'
 import { SEARCH_QUEUE_MS, buildQuery, searchTrade, searchWaitSeconds, tradeSearchLink } from './tradeApi'
 
@@ -20,6 +23,7 @@ import { SEARCH_QUEUE_MS, buildQuery, searchTrade, searchWaitSeconds, tradeSearc
 const REUSE_MS = 3 * 60_000
 
 const EMPTY: PriceCheckView = {
+  id: 0,
   phase: 'ready',
   item: null,
   title: '',
@@ -33,7 +37,9 @@ const EMPTY: PriceCheckView = {
   error: null,
   retryInSeconds: null,
   league: '',
-  compare: null
+  compare: null,
+  bulk: null,
+  tryOn: null
 }
 
 /** The player's build, as the price check needs it. */
@@ -89,6 +95,28 @@ function barOf(value: number | null, ranges?: [number, number][]): { min: number
   return max >= 2 ? { min: 0, max } : null
 }
 
+/**
+ * What the player picked stays picked when only the item's runes or catalyst change; the minimums
+ * follow the new numbers.
+ */
+function carryOver(was: CheckFilters, next: CheckFilters): CheckFilters {
+  const stats = new Set(was.stats.filter((s) => s.enabled && s.statId).map((s) => s.statId))
+  const equipment = new Map(was.equipment.map((e) => [e.id, e.enabled]))
+  return {
+    ...next,
+    status: was.status,
+    useBaseType: was.useBaseType,
+    useItemLevel: was.useItemLevel,
+    itemLevelMin: was.itemLevelMin,
+    corrupted: was.corrupted,
+    listedWithin: was.listedWithin,
+    pricedIn: was.pricedIn,
+    onePerSeller: was.onePerSeller,
+    equipment: next.equipment.map((e) => ({ ...e, enabled: equipment.get(e.id) ?? e.enabled })),
+    stats: next.stats.map((s) => ({ ...s, enabled: s.enabled || stats.has(s.statId) }))
+  }
+}
+
 const ninjaPrice = (e: PriceEntry): NinjaPrice => ({ divine: e.divine, exalted: e.exalted, chaos: e.chaos, change7d: e.change7d })
 
 function baseOf(item: ParsedItem, baseTypes: string[]): string {
@@ -109,6 +137,8 @@ export class PriceCheckService extends EventEmitter {
   private current: PriceCheckView = { ...EMPTY }
   /** Copied text of the item on screen. */
   private text = ''
+  /** A rune or catalyst being tried on it. */
+  private tried: TryChange | null = null
   private run = 0
   private openRun = 0
 
@@ -118,7 +148,11 @@ export class PriceCheckService extends EventEmitter {
     private readonly league: () => string,
     private readonly build?: BuildCompareHook,
     /** How far under the item's values the minimums start, in percent (Settings). */
-    private readonly fillPercent: () => number = () => 10
+    private readonly fillPercent: () => number = () => 10,
+    /** Whether listings start with one per seller, as the player left it. */
+    private readonly onePerSeller: () => boolean = () => false,
+    /** Everything that goes in sockets, from Path of Building's data. */
+    private readonly augments: () => Promise<Augment[]> = async () => []
   ) {
     super()
   }
@@ -127,13 +161,48 @@ export class PriceCheckService extends EventEmitter {
     return this.current
   }
 
+  /** The item on screen as the game copied it. */
+  get itemText(): string {
+    return this.text
+  }
+
   /** Starts a check for copied item text. Returns false if the text is not an item. */
   async open(text: string): Promise<boolean> {
     const item = parseItemText(text)
     if (!item) return false
     this.text = text
+    this.tried = null
     return this.show(item)
   }
+
+  /** The runes or catalysts the item on screen can take, the ones that change its own numbers first. */
+  async tryOptions(): Promise<TryOption[]> {
+    const item = parseItemText(this.text)
+    const kind = item && tryKind(item)
+    if (!item || !kind) return []
+    const option = (name: string, lines: string[], single: boolean): TryOption => {
+      const entry = this.prices.get(name)
+      return { name, lines, single, image: entry?.image ?? null, price: entry ? { divine: entry.divine, exalted: entry.exalted, chaos: entry.chaos } : null }
+    }
+    if (kind === 'catalyst') return catalystsFor(item).map((name) => option(name, catalystLines(item, name), false)).filter((o) => o.lines.length)
+    return (await this.augments())
+      .flatMap((a) => ((fit) => (fit?.lines.length ? [{ name: a.name, ...fit }] : []))(augmentIn(a, item)))
+      .sort((a, b) => Number(b.localMod) - Number(a.localMod) || b.level - a.level || a.name.localeCompare(b.name))
+      .map((a) => option(a.name, a.lines, a.single))
+  }
+
+  /** Shows the item as it would be with a rune or catalyst; null shows it as it is. */
+  async tryOn(change: TryChange | null, filters: CheckFilters | null = this.current.filters): Promise<void> {
+    if (!this.current.item) return
+    const openRun = this.openRun
+    const augments = change?.kind === 'rune' ? await this.augments() : []
+    const item = parseItemText(change ? applyTry(this.text, change, augments) : this.text)
+    if (!item || openRun !== this.openRun) return
+    this.tried = change
+    this.augmentList = augments
+    await this.show(item, null, filters)
+  }
+  private augmentList: Augment[] = []
 
   /** The player says which unique an unidentified item is; null shows the list again. */
   async choose(name: string | null): Promise<void> {
@@ -153,7 +222,7 @@ export class PriceCheckService extends EventEmitter {
       .sort((a, b) => (b.price?.divine ?? -1) - (a.price?.divine ?? -1) || a.name.localeCompare(b.name))
   }
 
-  private async show(item: ParsedItem, chosen: string | null = null): Promise<boolean> {
+  private async show(item: ParsedItem, chosen: string | null = null, keep: CheckFilters | null = null): Promise<boolean> {
     const run = ++this.run
     const openRun = ++this.openRun
 
@@ -239,6 +308,14 @@ export class PriceCheckService extends EventEmitter {
       statFilters.sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed) || rank(b) - rank(a) || lineOf(a) - lineOf(b))
     }
     if (stats && item.rarity === 'Unique') statFilters = joinLegacies(statFilters, (id) => stats!.optionsOf(id))
+    // Room to craft on is worth paying for, and no line of the item says it.
+    const open = isEquipment(category) ? openAffixes(item) : null
+    for (const affix of ['prefix', 'suffix'] as const) {
+      const id = `pseudo.pseudo_number_of_empty_${affix}_mods`
+      const count = open?.[affix]
+      if (count && stats?.has(id))
+        totals.push({ key: `pseudo:${id}`, statId: id, text: `${count} open ${affix}${count > 1 ? 'es' : ''}`, kind: 'pseudo', value: count, enabled: false, min: count, max: null, open: true })
+    }
     statFilters.unshift(...totals)
 
     // Waystones are searched by their numbers; their mods stay listed, unticked, and the number of
@@ -250,7 +327,7 @@ export class PriceCheckService extends EventEmitter {
         statFilters.unshift({ key: `pseudo:${id}`, statId: id, text: `${count} Modifiers`, kind: 'pseudo', value: count, enabled: false, min: count, max: null })
     }
 
-    const filters: CheckFilters = {
+    const fresh: CheckFilters = {
       status: 'securable',
       // Waystones: the trade site's item box has no "Waystone (Tier 15)"; the Waystone category and
       // the tier filter find them instead.
@@ -262,16 +339,28 @@ export class PriceCheckService extends EventEmitter {
       // Corrupted items are priced against corrupted ones, the rest against items that are not.
       corrupted: !!item.corrupted,
       unidentified: item.identified ? null : true,
+      // Up to 20% is anyone's to add, and weapon and armour numbers already count it.
+      quality: isEquipment(category) && item.quality && (item.quality > 20 || !/^(weapon|armour)/.test(category ?? '')) ? { on: false, min: item.quality } : null,
+      mirrored: item.mirrored ? true : null,
+      sanctified: item.sanctified ? true : null,
+      element: ((type) => type && { type, on: false })(weaponElement(item)),
+      listedWithin: null,
+      pricedIn: null,
+      onePerSeller: this.onePerSeller(),
       equipment,
       stats: statFilters
     }
+    const filters = keep ? carryOver(keep, fresh) : fresh
 
     const uniqueEntry = item.rarity === 'Unique' && item.name ? uniquePrice(this.prices.uniques(), item.name, baseType) : null
     const ninjaEntry = item.rarity === 'Unique' ? uniqueEntry : (this.prices.get(item.name || baseType) ?? this.prices.get(baseType))
     const stackable = item.rarity !== 'Unique' && (item.rarity === 'Currency' || (!isEquipment(category) && !!ninjaEntry))
 
+    const bulk = stackable && ninjaEntry ? this.bulkOf(item, ninjaEntry, item.name || baseType) : null
+
     this.set({
       ...EMPTY,
+      id: openRun,
       phase: undecided ? 'choose' : 'ready',
       item,
       title: item.name || baseType,
@@ -284,28 +373,76 @@ export class PriceCheckService extends EventEmitter {
       error: loadError,
       league: this.league(),
       // Without its mods an item says nothing about the build.
-      compare: isEquipment(category) && item.identified ? this.startCompare(this.text, openRun) : null
+      compare: isEquipment(category) && item.identified ? this.startCompare(this.tried ? applyTry(this.text, this.tried, this.augmentList) : this.text, openRun) : null,
+      bulk,
+      // What can be tried does not depend on what is being tried.
+      tryOn: ((own, kind) => (own && kind ? { kind, sockets: own.runeSockets, now: this.tried } : null))(...this.tryable())
     })
 
     // Without a mod picked, a rare would be compared with every other of its kind, whatever is on them.
     const toPick =
       hasBars &&
       statFilters.some((s) => s.statId && isRolled(s.kind)) &&
-      !statFilters.some((s) => s.enabled) &&
-      !equipment.some((e) => e.enabled && e.id !== 'rune_sockets')
+      !filters.stats.some((s) => s.enabled) &&
+      !filters.equipment.some((e) => e.enabled && e.id !== 'rune_sockets')
     // Something the lists do not know may be new in the game: get newer ones, and read the item again
     // if they know more of it.
     const unknown = lists ? unknownIn(item, lists) : 0
     if (unknown)
       void this.trade.lookForNew().then(async (newer) => {
-        if (!newer || openRun !== this.openRun) return
+        if (!newer || openRun !== this.openRun || this.tried) return
         const again = parseItemText(this.text)
         if (again && unknownIn(again, await this.trade.ready()) < unknown && openRun === this.openRun) await this.show(again, chosen)
       })
 
+    if (bulk?.status === 'loading') void this.searchBulk()
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
     if (!loadError && !undecided && !toPick && !(stackable && ninjaEntry)) void this.search(filters)
     return true
+  }
+
+  private bulkOf(item: ParsedItem, entry: PriceEntry, name: string): BulkView {
+    const id = this.trade.bulkId(name)
+    const full = item.properties['Stack Size']?.match(/\/\s*([\d,]+)/)
+    return {
+      size: item.stackSize ?? 1,
+      full: full ? Number(full[1].replace(/,/g, '')) : null,
+      // poe.ninja gives the value that changed hands in the last hour, in divine orbs.
+      perHour: entry.volume && entry.divine ? entry.volume / entry.divine : null,
+      status: id ? 'loading' : 'none',
+      offers: [],
+      total: 0,
+      error: null,
+      url: id ? exchangeLink(this.league(), id) : null
+    }
+  }
+
+  /** Looks up who sells the stackable item on screen. */
+  async searchBulk(): Promise<void> {
+    const { bulk, item, baseType } = this.current
+    const id = item && this.trade.bulkId(item.name || baseType)
+    if (!bulk || !id) return
+    const openRun = this.openRun
+    const show = (more: Partial<BulkView>): void => {
+      if (openRun === this.openRun && this.current.bulk) this.set({ ...this.current, bulk: { ...this.current.bulk, ...more } })
+    }
+    const key = `${this.league()}|${id}`
+    const known = this.recentBulk.get(key)
+    if (known && Date.now() - known.at < REUSE_MS) return show({ ...known.found, status: 'done', error: null })
+    if (bulk.status !== 'loading') show({ status: 'loading', error: null })
+    try {
+      const found = await searchExchange(this.league(), id, (amount, currency) => this.prices.toDivine(amount, currency), this.current.ninja?.divine ?? null)
+      this.recentBulk.set(key, { at: Date.now(), found })
+      show({ ...found, status: 'done' })
+    } catch (err) {
+      show({ status: 'error', error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  private readonly recentBulk = new Map<string, { at: number; found: Pick<BulkView, 'offers' | 'total'> }>()
+
+  private tryable(): [ParsedItem | null, TryChange['kind'] | null] {
+    const own = parseItemText(this.text)
+    return [own, own && tryKind(own)]
   }
 
   /** Trade site link for the item on screen with these filters, or null when no item is open. */

@@ -72,7 +72,7 @@ export function createOverlayWindow(): BrowserWindow {
   return win
 }
 
-/** The price check panel: a focused, frameless window beside the item the player checked. */
+/** The price check panel: a focused, frameless window in the middle of the game picture. */
 export function createPriceCheckWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: PRICE_CHECK_WIDTH,

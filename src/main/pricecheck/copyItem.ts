@@ -2,17 +2,19 @@ import { clipboard } from 'electron'
 import { type KeyEvent, VK, isDown, sendKeys } from '../input'
 import { clipboardSequence } from '../win32'
 
-/** Exactly one Ctrl+C, the same key press a player would make; nothing reaches the server. */
-function sendCtrlC(): void {
+/**
+ * Exactly one Ctrl+C, the same key press a player would make; nothing reaches the server.
+ * An Alt held for the hotkey stays down: the game copies with it too (with more details), and letting
+ * it go would leave the game with only the letter of the hotkey, which may be a key to walk with.
+ */
+export function copyKeys(down: (vk: number) => boolean): KeyEvent[] {
   const events: KeyEvent[] = []
-  // The hotkey itself may hold Alt or Shift down; Ctrl+Alt+C or Ctrl+Shift+C would not copy plain text.
-  if (isDown(VK.ALT)) events.push({ vk: VK.ALT, up: true })
-  if (isDown(VK.SHIFT)) events.push({ vk: VK.SHIFT, up: true })
-  const ctrlHeld = isDown(VK.CONTROL)
+  if (down(VK.SHIFT)) events.push({ vk: VK.SHIFT, up: true })
+  const ctrlHeld = down(VK.CONTROL)
   if (!ctrlHeld) events.push({ vk: VK.CONTROL, up: false })
   events.push({ vk: VK.C, up: false }, { vk: VK.C, up: true })
   if (!ctrlHeld) events.push({ vk: VK.CONTROL, up: true })
-  sendKeys(events)
+  return events
 }
 
 /** Meta gems (Cast on Critical) are copied without their class. */
@@ -31,7 +33,7 @@ export async function copyHoveredItem(timeoutMs = 600): Promise<string | null> {
   await restoring
   const previous = await clipboard.readText()
   const before = clipboardSequence()
-  sendCtrlC()
+  sendKeys(copyKeys(isDown))
 
   const started = Date.now()
   let text = ''

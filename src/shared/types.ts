@@ -3,7 +3,9 @@ import type { BuildCalcs, CalcsQuery } from './calcs'
 import type { AppConfig } from './config'
 import type { CraftData, MeasuredWeights } from './craft'
 import type { Inventory } from './inventory'
-import type { CheckFilters, PriceCheckView } from './pricecheck'
+import type { ReferenceSite } from './links'
+import type { OverlayHud, ToolsState } from './tools'
+import type { CheckFilters, PriceCheckView, TryChange, TryOption } from './pricecheck'
 
 export interface Rect {
   x: number
@@ -30,7 +32,7 @@ export interface PriceEntry {
   divine: number | null
   exalted: number | null
   chaos: number | null
-  /** Trade volume in the league's primary currency, a rough liquidity signal. */
+  /** Value traded in the last hour in divine orbs; for uniques, how many are listed. */
   volume: number | null
   /** Percent change over the last 7 days. */
   change7d: number | null
@@ -55,6 +57,8 @@ export interface PriceSummary {
 export interface HotkeyStatus {
   /** Hotkeys that could not be registered, by config key, with the reason. */
   failed: Partial<Record<keyof AppConfig['hotkeys'], string>>
+  /** The same for the player's own searches and commands, by their id. */
+  own: Record<string, string>
 }
 
 export type UpdateStatus =
@@ -112,6 +116,7 @@ export interface AppState {
   update: UpdateState
   panel: PanelScanState
   build: BuildState
+  tools: ToolsState
 }
 
 export interface League {
@@ -170,6 +175,14 @@ export interface PoeasyApi {
     search(filters: CheckFilters): Promise<void>
     /** Says which unique an unidentified item is; null goes back to the list. */
     choose(name: string | null): Promise<void>
+    /** Runes or catalysts the item can take. */
+    tryOptions(): Promise<EngineAnswer<TryOption[]>>
+    /** Shows the item with a rune or catalyst on it, and what is ticked kept; null takes it off. */
+    tryOn(change: TryChange | null, filters: CheckFilters): Promise<void>
+    /** Asks again who sells the stackable item on screen. */
+    searchBulk(): Promise<void>
+    /** Opens the item's page on one of the sites POEasy knows. */
+    openReference(site: ReferenceSite): Promise<void>
     close(): Promise<void>
     openTrade(url: string): Promise<void>
     /** Opens the trade site in the browser with this search filled in; no in-app search needed. */
@@ -223,6 +236,20 @@ export interface PoeasyApi {
     /** Item text on the clipboard (copied in game with Ctrl+C), or null when there is none. */
     pasteItem(): Promise<string | null>
   }
+  tools: {
+    /** Goes back to the game and types a saved search into its search box. False when the game is not running. */
+    runSearch(id: string): Promise<boolean>
+    timer(action: 'toggle' | 'reset'): Promise<void>
+    /** Lets the player pick a picture to show over the game. An error message, or null. */
+    addSheet(): Promise<string | null>
+    removeSheet(id: string): Promise<void>
+    /** Lets the player point at the game's log file. */
+    pickGameLog(): Promise<string | null>
+    /** Starts a new craft log file, named by the player or by the date. */
+    newCraftLog(name: string): Promise<void>
+    openCraftLogs(): Promise<void>
+  }
   onState(cb: (state: AppState) => void): () => void
   onOverlayScene(cb: (scene: OverlayScene) => void): () => void
+  onOverlayHud(cb: (hud: OverlayHud) => void): () => void
 }

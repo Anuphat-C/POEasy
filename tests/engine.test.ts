@@ -8,6 +8,7 @@ import { PobClient } from '../src/main/build/pobClient'
 import { type CraftData, craftableBases, essenceClass, makeBench, pickableBases, poe2dbPage } from '../src/shared/craft'
 import { ALLOYS, EXTRA_ESSENCES, EXTRA_MODS } from '../src/shared/craftExpedition'
 import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildTree } from '../src/shared/build'
+import type { Augment } from '../src/main/pricecheck/tryOn'
 import type { BuildCalcs, CalcsCell } from '../src/shared/calcs'
 
 const base = resolve('native/pob')
@@ -210,6 +211,19 @@ describe.skipIf(!ready)('build engine', () => {
     expect(bench.otherworldly.length).toBe(16)
     expect([...bench.byId.values()].some((m) => m.pool === 'genesis' && m.group === 'SpellDamage')).toBe(true)
   }, 120_000)
+
+  it('lists what goes in sockets, with what it does on each kind of item', async () => {
+    const { augments } = await pob.request<{ augments: Augment[] }>('augments', {}, 90_000)
+    expect(augments.length).toBeGreaterThan(100)
+    const iron = augments.find((a) => a.name === 'Iron Rune')!
+    expect(Object.keys(iron.slots)).toEqual(expect.arrayContaining(['weapon', 'armour']))
+    for (const a of augments)
+      for (const slot of Object.values(a.slots)) {
+        // Empty for the few that only do something there with a passive skill.
+        expect(Array.isArray(slot.lines), a.name).toBe(true)
+        expect(slot.lines.every((l) => typeof l === 'string' && l.trim())).toBe(true)
+      }
+  }, 90_000)
 
   it('gives the passive tree with positions and links', async () => {
     await pob.request('load', { xml: WITH_RING, name: 'Ring' }, 90_000)

@@ -1,7 +1,7 @@
-import { rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { BrowserWindow, Menu, Tray, app, ipcMain, nativeImage, protocol, screen, shell, session } from 'electron'
+import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, protocol, screen, shell, session } from 'electron'
 import { dpsStatFor } from '@shared/build'
 import type { CalcsQuery } from '@shared/calcs'
 import type { AppConfig } from '@shared/config'
@@ -9,7 +9,7 @@ import { type CraftData, pickableBases } from '@shared/craft'
 import { passiveArtKey } from '@shared/itemArtNames'
 import { Poe2dbWeights } from './craft/poe2db'
 import { InventoryStore } from './inventoryStore'
-import type { CheckFilters } from '@shared/pricecheck'
+import type { CheckFilters, TryChange } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
 import { ART_SCHEME, ItemArt } from './build/itemArt'
@@ -19,15 +19,24 @@ import { GameWatcher } from './gameWatcher'
 import { userAgent } from './http'
 import { ChatCommands, HIDEOUT } from './chatCommand'
 import { Hotkeys } from './hotkeys'
+import { keyOf, letGo, oncePerPress } from './input'
 import { listLeagues } from './leagues'
 import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
 import { PriceCheckService } from './pricecheck/service'
 import { TradeData } from './pricecheck/tradeData'
+import type { Augment } from './pricecheck/tryOn'
 import { PriceService } from './prices/priceService'
 import { gridPictures } from './scan/gridItems'
 import { type Catalog, buildCatalog } from './scan/matcher'
 import { OcrClient } from './scan/ocrClient'
 import { RunLog } from './runLog'
+import { REFERENCE_NAMES, referenceLinks } from '@shared/links'
+import { type OverlayHud, commandProblem, fillCommand, sheetUrl } from '@shared/tools'
+import { xpView } from '@shared/xp'
+import { CraftLog } from './tools/craftLog'
+import { GameLog, isPeaceful } from './tools/gameLog'
+import { Sheets } from './tools/sheets'
+import { Stopwatch } from './tools/stopwatch'
 import { type PanelLabels, PanelScanner } from './scan/panelScanner'
 import { Updater } from './updater'
 import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay } from './windows'
@@ -77,7 +86,12 @@ function start(): void {
   void rm(join(dataDir, 'item-art'), { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
     console.warn('[item-art] could not remove the old pictures:', err instanceof Error ? err.message : err)
   )
+  const sheets = new Sheets(join(dataDir, 'sheets'))
   protocol.handle(ART_SCHEME, async (req) => {
+    if (new URL(req.url).hostname === 'sheet') {
+      const sheet = await sheets.read(decodeURIComponent(new URL(req.url).pathname.slice(1)))
+      return sheet ? new Response(new Uint8Array(sheet.bytes), { headers: { 'content-type': sheet.type } }) : new Response(null, { status: 404 })
+    }
     const bytes = await itemArt.file(new URL(req.url).pathname.slice(1))
     return bytes
       ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/webp', 'cache-control': 'max-age=604800' } })
@@ -94,7 +108,7 @@ function start(): void {
       return { name: s.source.name, dpsStat: dpsStatFor(s.summary?.stats) }
     },
     compare: (text) => build.compare(text)
-  }, () => config.config.statFillPercent)
+  }, () => config.config.statFillPercent, () => config.config.onePerSeller, () => loadAugments())
   const ocr = new OcrClient()
   let catalog: Catalog | null = null
   let catalogFor: number | null = null
@@ -155,15 +169,29 @@ function start(): void {
   })
 
   const chat = new ChatCommands()
+  const stashSearch = new ChatCommands()
+  const gameLog = new GameLog()
+  const stopwatch = new Stopwatch()
+  const craftLog = new CraftLog(join(app.getPath('documents'), 'POEasy', 'Craft logs'))
   const hotkeys = new Hotkeys(
     config.config.hotkeys,
     {
-      priceCheck: () => void priceCheckFromGame(),
+      priceCheck: () => {
+        letGo(config.config.hotkeys.priceCheck)
+        void priceCheckFromGame()
+      },
       hideout: () => {
-        if (game.state.foreground) chat.run(HIDEOUT)
+        if (game.state.foreground) chat.run(HIDEOUT, keyOf(config.config.hotkeys.hideout))
       },
       openApp: () => toggleMainWindow(),
-      overlayCheck: () => runOverlayCheck()
+      overlayCheck: () => runOverlayCheck(),
+      timer: oncePerPress(() => keyOf(config.config.hotkeys.timer), () => runTimer('toggle')),
+      timerReset: () => runTimer('reset'),
+      reference: oncePerPress(() => keyOf(config.config.hotkeys.reference), () => nextReference()),
+      craftLog: () => {
+        letGo(config.config.hotkeys.craftLog)
+        void logCraft()
+      }
     },
     () => broadcast()
   )
@@ -176,7 +204,8 @@ function start(): void {
     hotkeys: hotkeys.state,
     update: updater.state,
     panel: scanner.state,
-    build: build.state
+    build: build.state,
+    tools: { gameLog: gameLog.state, timer: stopwatch.state, craftLog: craftLog.state }
   })
 
   function broadcast(): void {
@@ -249,7 +278,8 @@ function start(): void {
   function updateOverlay(): void {
     if (overlay.isDestroyed()) return
     const g = game.state
-    const wantVisible = (scene.mode !== 'hidden' || scene.labels.length > 0) && (g.foreground || !g.running)
+    const hudShown = g.foreground && !!(hud.xp || hud.timer || hud.reference)
+    const wantVisible = hudShown || ((scene.mode !== 'hidden' || scene.labels.length > 0) && (g.foreground || !g.running))
     if (g.bounds) placeOverlay(overlay, g.bounds)
     else if (!g.running) placeOverlay(overlay, screen.getPrimaryDisplay().workArea)
 
@@ -261,6 +291,86 @@ function start(): void {
     scene = next
     overlay.webContents.send('poeasy:overlay-scene', scene)
     updateOverlay()
+  }
+
+  // ----- experience, stopwatch, notes and pictures -----
+
+  /** Which of the notes and pictures is on screen; null for none. */
+  let referenceAt: number | null = null
+  let hud: OverlayHud = { place: 'bottom', xp: null, timer: null, reference: null }
+
+  function references(): NonNullable<OverlayHud['reference']>[] {
+    const { notes, sheets: pictures } = config.config
+    return [
+      ...(notes.trim() ? [{ kind: 'notes' as const, text: notes }] : []),
+      ...pictures.map((s) => ({ kind: 'picture' as const, url: sheetUrl(s), name: s.name }))
+    ]
+  }
+  function updateHud(): void {
+    const { characters, area } = gameLog.state
+    const character = characters.find((c) => c.name === config.config.xpCharacter) ?? characters[0]
+    const next: OverlayHud = {
+      place: config.config.hudPlace,
+      xp: config.config.xpTracker && character && area && !isPeaceful(area.code) ? xpView(character.level, area.level) : null,
+      timer: stopwatch.state,
+      reference: referenceAt === null ? null : (references()[referenceAt] ?? null)
+    }
+    if (JSON.stringify(next) === JSON.stringify(hud)) return
+    hud = next
+    if (overlay.isDestroyed()) return
+    overlay.webContents.send('poeasy:overlay-hud', hud)
+    updateOverlay()
+  }
+  function runTimer(action: 'toggle' | 'reset'): void {
+    if (action === 'toggle') stopwatch.toggle()
+    else stopwatch.reset()
+    updateHud()
+    broadcast()
+  }
+  /** Each press shows the next one; after the last, nothing. */
+  function nextReference(): void {
+    const all = references()
+    if (!all.length) return toast('Add notes or pictures on the Tools page of POEasy first.')
+    const next = referenceAt === null ? 0 : referenceAt + 1
+    referenceAt = next < all.length ? next : null
+    updateHud()
+  }
+  gameLog.on('change', () => {
+    updateHud()
+    broadcast()
+  })
+  /** The log is read only for what the player switched on: the penalty, or a command for the last whisper. */
+  function syncTools(): void {
+    const c = config.config
+    void gameLog.set(c.xpTracker || c.commands.some((x) => x.hotkey && /@last\b/i.test(x.text)), c.gameLog)
+    hotkeys.setOwn([
+      ...c.searches.flatMap((s) => (s.hotkey && s.text ? [{ id: s.id, accel: s.hotkey, run: () => runSearch(s.id, keyOf(s.hotkey!)) }] : [])),
+      ...c.commands.flatMap((x) => (x.hotkey && !commandProblem(x.text) ? [{ id: x.id, accel: x.hotkey, run: () => runCommand(x.id) }] : []))
+    ])
+    updateHud()
+  }
+  function runSearch(id: string, key: number | null = null): boolean {
+    const search = config.config.searches.find((s) => s.id === id)
+    return !!search?.text && game.state.foreground && stashSearch.search(search.text, key)
+  }
+  function runCommand(id: string): void {
+    const command = config.config.commands.find((x) => x.id === id)
+    if (!command || !game.state.foreground || commandProblem(command.text)) return
+    const line = fillCommand(command.text, gameLog.lastWhisper)
+    if (line === null) return toast('Nobody has whispered yet.')
+    chat.run(line, keyOf(command.hotkey!))
+  }
+  let logging = false
+  async function logCraft(): Promise<void> {
+    if (!game.state.foreground || logging) return
+    logging = true
+    try {
+      const text = await copyHoveredItem()
+      toast(text ? await craftLog.add(text) : 'Hover an item, then press the craft log key.')
+      broadcast()
+    } finally {
+      logging = false
+    }
   }
 
   function pickSamples(): PriceEntry[] {
@@ -342,11 +452,10 @@ function start(): void {
     }, 2200)
   }
 
-  /** `cursor`: where the mouse was when the key was pressed; it may have moved since. */
-  function showPriceCheck(cursor = screen.getCursorScreenPoint()): void {
+  function showPriceCheck(): void {
     const g = game.state
     const area = g.bounds ?? screen.getPrimaryDisplay().workArea
-    checkWindow.setBounds(priceCheckBounds(area, cursor))
+    checkWindow.setBounds(priceCheckBounds(area))
     checkWindow.show()
     checkWindow.focus()
   }
@@ -358,15 +467,19 @@ function start(): void {
   }
 
   let checking = false
+  /** A held key presses its hotkey again about every 33 ms; nobody presses that fast. */
+  const HELD_MS = 100
+  let pressedAt = -Infinity
   /** When the key was pressed, while its listings are on their way. */
   let listingsSince: number | null = null
   async function priceCheckFromGame(): Promise<void> {
     // A second press while the first is still copying would only copy the same item again.
-    if (!game.state.foreground || checking) return
+    const held = Date.now() - pressedAt < HELD_MS
+    pressedAt = Date.now()
+    if (!game.state.foreground || checking || held) return
     checking = true
     try {
       const pressed = Date.now()
-      const cursor = screen.getCursorScreenPoint()
       const text = await copyHoveredItem()
       const copied = Date.now()
       if (!text) {
@@ -376,7 +489,7 @@ function start(): void {
       }
       if (!(await priceCheck.open(text))) return
       const ready = Date.now()
-      showPriceCheck(cursor)
+      showPriceCheck()
       runLog.write(`price check: panel after ${Date.now() - pressed} ms (copy ${copied - pressed}, read ${ready - copied}, show ${Date.now() - ready})`)
       listingsSince = priceCheck.view.phase === 'searching' ? pressed : null
     } finally {
@@ -478,6 +591,7 @@ function start(): void {
     updater.setEnabled(next.autoUpdate)
     syncScanner()
     if (next.league !== prev.league) void prices.setLeague(next.league)
+    syncTools()
     broadcast()
   })
 
@@ -519,6 +633,88 @@ function start(): void {
   ipcMain.handle('poeasy:build-reload', () => build.reload())
   ipcMain.handle('poeasy:build-clear', () => build.clear())
   ipcMain.handle('poeasy:build-details', () => build.details())
+  // Runes and the like, read once from the engine, when the player first tries one.
+  let augments: Promise<Augment[]> | null = null
+  function loadAugments(): Promise<Augment[]> {
+    augments ??= pob
+      .request<{ augments?: Augment[] }>('augments', {}, 60_000)
+      .then((raw) => (raw.augments ?? []).map((a) => ({ name: a.name, slots: { ...a.slots } })))
+      .catch((err) => {
+        augments = null
+        throw err
+      })
+    return augments
+  }
+  ipcMain.handle('poeasy:tool-search', async (_e, id: unknown) => {
+    if (!game.state.running) return false
+    // Pressed in POEasy's window: the game comes to the front first, then gets the keys.
+    game.focusGame()
+    for (let i = 0; i < 20 && !game.state.foreground; i++) await new Promise((r) => setTimeout(r, 50))
+    return runSearch(String(id))
+  })
+  ipcMain.handle('poeasy:tool-timer', (_e, action: unknown) => runTimer(action === 'reset' ? 'reset' : 'toggle'))
+  /** An open window of the file dialog sits in front of POEasy's own. */
+  const pickFile = async (title: string, filters: Electron.FileFilter[]): Promise<string | null> => {
+    const options: Electron.OpenDialogOptions = { title, filters, properties: ['openFile'] }
+    const picked = mainWindow && !mainWindow.isDestroyed() ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options)
+    return picked.canceled ? null : (picked.filePaths[0] ?? null)
+  }
+  ipcMain.handle('poeasy:tool-sheet-add', async () => {
+    try {
+      const path = await pickFile('Pick a picture to show over the game', [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }])
+      if (path) config.update({ sheets: [...config.config.sheets, await sheets.add(path)] })
+      return null
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err)
+    }
+  })
+  ipcMain.handle('poeasy:tool-sheet-remove', async (_e, id: unknown) => {
+    const sheet = config.config.sheets.find((s) => s.id === id)
+    if (!sheet) return
+    referenceAt = null
+    config.update({ sheets: config.config.sheets.filter((s) => s !== sheet) })
+    await sheets.remove(sheet).catch(() => undefined)
+  })
+  ipcMain.handle('poeasy:tool-log-pick', async () => {
+    const path = await pickFile("Pick the game's Client.txt, in its logs folder", [{ name: 'Game log', extensions: ['txt'] }])
+    if (path && !/client\.txt$/i.test(path)) return 'That is not the game log. It is called Client.txt, in the logs folder of the game.'
+    if (path) config.update({ gameLog: path })
+    return null
+  })
+  ipcMain.handle('poeasy:tool-craft-new', async (_e, name: unknown) => {
+    await craftLog.start(typeof name === 'string' ? name : '')
+    broadcast()
+  })
+  ipcMain.handle('poeasy:tool-craft-open', async () => {
+    await mkdir(craftLog.dir, { recursive: true })
+    await shell.openPath(craftLog.dir)
+  })
+  ipcMain.handle('poeasy:pc-reference', (_e, site: unknown) => {
+    const { item, baseType } = priceCheck.view
+    // The addresses are made here, so the panel can only ever open these sites.
+    const link = item && typeof site === 'string' && site in REFERENCE_NAMES && referenceLinks(item, baseType, priceCheck.itemText).find((l) => l.site === site)
+    if (link) void shell.openExternal(link.url)
+  })
+  ipcMain.handle('poeasy:pc-bulk', () => priceCheck.searchBulk())
+  ipcMain.handle('poeasy:pc-try-options', async () => {
+    try {
+      return { ok: true, result: await priceCheck.tryOptions() }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
+  })
+  ipcMain.handle('poeasy:pc-try', (_e, change: unknown, filters: unknown) => {
+    const c = change as { kind?: unknown; sockets?: unknown; name?: unknown; quality?: unknown } | null
+    const name = (v: unknown): string | null => (typeof v === 'string' ? v.slice(0, 200) : null)
+    const clean: TryChange | null =
+      c?.kind === 'rune' && Array.isArray(c.sockets)
+        ? { kind: 'rune', sockets: c.sockets.slice(0, 10).map(name) }
+        : c?.kind === 'catalyst' && Number.isFinite(c.quality)
+          ? { kind: 'catalyst', name: name(c.name) ?? '', quality: Number(c.quality) }
+          : null
+    const f = filters as CheckFilters | null
+    return priceCheck.tryOn(clean, f && Array.isArray(f.stats) && Array.isArray(f.equipment) ? f : null)
+  })
   // Crafting: PoB's bases and mods, read once from the engine (about 7 ms once it runs).
   let craftData: Promise<CraftData> | null = null
   const loadCraftData = (): Promise<CraftData> =>
@@ -655,7 +851,10 @@ function start(): void {
   })
   ipcMain.handle('poeasy:update-check', () => updater.check())
   ipcMain.handle('poeasy:update-install', () => updater.install())
-  overlay.webContents.on('did-finish-load', () => overlay.webContents.send('poeasy:overlay-scene', scene))
+  overlay.webContents.on('did-finish-load', () => {
+    overlay.webContents.send('poeasy:overlay-scene', scene)
+    overlay.webContents.send('poeasy:overlay-hud', hud)
+  })
 
   showMain = showMainWindow
   if (mainWanted) showMainWindow()
@@ -663,6 +862,7 @@ function start(): void {
     quitting = true
     runLog.stop()
     hotkeys.dispose()
+    gameLog.stop()
     game.stop()
     prices.dispose()
     scanner.dispose()
@@ -675,6 +875,7 @@ function start(): void {
 
   game.start()
   syncScanner()
+  syncTools()
   void build.restore(config.config.buildSource)
   updater.setEnabled(config.config.autoUpdate)
   void prices.setLeague(config.config.league)

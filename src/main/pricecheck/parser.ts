@@ -24,7 +24,9 @@ const FLAG_LINES = new Set([
 /** "Unidentified", or "Unidentified (Tier 3)" on drops that are likely to be better. */
 const UNIDENTIFIED = /^Unidentified(\s*\(Tier \d+\))?$/
 /** Lines that start a property section ("Armour: 612", "Requires: Level 33"). */
-const PROPERTY = /^([A-Z][A-Za-z' ]{1,40}?): (.+)$/
+const PROPERTY = /^([A-Z][A-Za-z' ]{1,40}?(?: \([A-Z][A-Za-z' ]+\))?): (.+)$/
+/** The quality a catalyst gives: "Quality (Life Modifiers): +20%". */
+const CATALYST_QUALITY = /^Quality \((.+?) Modifiers\)$/
 const NUMBER = /[+-]?\d+(?:\.\d+)?/g
 
 function parseRarity(value: string): Rarity {
@@ -63,7 +65,19 @@ export function modValues(text: string): number[] {
 }
 
 /** What an advanced description says about the lines under it. */
-type ModHeader = Pick<ParsedMod, 'affix' | 'tier' | 'kind' | 'headed'>
+type ModHeader = Pick<ParsedMod, 'affix' | 'tier' | 'kind' | 'headed' | 'mod' | 'tags' | 'increased'>
+
+/**
+ * A number with `percent` more, cut off the way the game does: whole numbers stay whole, others keep
+ * their two decimals.
+ */
+function scaled(value: number, percent: number, whole = Number.isInteger(value)): number {
+  const unit = whole ? 1 : 100
+  // The tiny extra keeps 1.1 * 100 from being cut to 109.
+  return Math.trunc(value * unit * (1 + percent / 100) + Math.sign(value) * 1e-6) / unit
+}
+const scaledText = (line: string, percent: number): string =>
+  line.replace(/([+-]?)(\d+(?:\.\d+)?)/g, (_m, sign: string, n: string) => sign + scaled(Number(n), percent))
 
 /** Parses one mod line; returns null for lines that are clearly not mods. */
 function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
@@ -78,7 +92,17 @@ function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
   if (!line || /^\(.*\)$/.test(line)) return null
   // A skill the base grants stands on its own, without a tag.
   if (!tag && !header && line.startsWith('Grants Skill:')) kind = 'implicit'
-  const ranges = rollRanges(raw)
+  let ranges = rollRanges(raw)
+  const rolled = modValues(line)
+  // The game writes a mod's own roll here, and what a catalyst adds only in the header above it.
+  if (header?.increased && !/ — Unscalable Value\b/.test(raw)) {
+    line = scaledText(line, header.increased)
+    // "2.7(2.1-3)" can roll 2.9 too, so its ends are no whole numbers either.
+    ranges = ranges?.map(([a, b], i) => {
+      const whole = [a, b, rolled[i]].every(Number.isInteger)
+      return [scaled(a, header.increased!, whole), scaled(b, header.increased!, whole)]
+    })
+  }
   return {
     text: line,
     values: modValues(line),
@@ -94,14 +118,25 @@ function parseModLine(raw: string, header: ModHeader | null): ParsedMod | null {
  * { Implicit Modifier — Charm }. The lines under them carry no "(implicit)" tag of their own, so
  * the header is the only place that says what they are.
  */
-function parseAdvancedHeader(line: string): ModHeader | null {
+export function parseAdvancedHeader(line: string): ModHeader | null {
   if (!line.startsWith('{')) return null
   // Only the words before the name: a mod called "Crafted" must not count.
   const words = line.slice(1).split(/["(—}]/)[0]
   const word = words.match(/\b(Implicit|Rune|Augment|Enchant|Enhancement|Desecrated|Fractured|Crafted)/i)
   const affix = /Prefix/.test(line) ? 'prefix' : /Suffix/.test(line) ? 'suffix' : undefined
   const tier = line.match(/Tier: (\d+)/)
-  return { affix, tier: tier ? Number(tier[1]) : undefined, kind: word ? TAGS[word[1].toLowerCase()] : 'explicit', headed: true }
+  // After the name: "— Elemental, Fire, Resistance — 20% Increased".
+  const notes = line.replace(/\}\s*$/, '').split(' — ').slice(1)
+  const more = notes.flatMap((n) => n.match(/^(\d+)% (Increased|Reduced)/i) ?? [])
+  const tags = notes.filter((n) => !/\d/.test(n)).flatMap((n) => n.split(',').map((t) => t.trim()).filter(Boolean))
+  return {
+    affix,
+    tier: tier ? Number(tier[1]) : undefined,
+    kind: word ? TAGS[word[1].toLowerCase()] : 'explicit',
+    headed: true,
+    ...(tags.length ? { tags } : {}),
+    ...(more.length ? { increased: Number(more[1]) * (/reduced/i.test(more[2]) ? -1 : 1) } : {})
+  }
 }
 
 function readProperties(section: string[], into: Record<string, string>): void {
@@ -151,10 +186,13 @@ export function parseItemText(text: string): ParsedItem | null {
     s.every((l) => PROPERTY.test(l) || /^(Requires|Requirements)/.test(l) || l.endsWith('(augmented)')) &&
     s.some((l) => PROPERTY.test(l))
 
+  let modCount = 0
   for (const [index, section] of sections.entries()) {
     if (section.every((l) => FLAG_LINES.has(l) || UNIDENTIFIED.test(l))) {
       for (const l of section) {
         if (l === 'Corrupted' || l === 'Twice Corrupted') item.corrupted = true
+        if (l === 'Mirrored') item.mirrored = true
+        if (l === 'Sanctified') item.sanctified = true
         if (UNIDENTIFIED.test(l)) item.identified = false
       }
       continue
@@ -178,7 +216,7 @@ export function parseItemText(text: string): ParsedItem | null {
     for (const l of section) {
       const head = parseAdvancedHeader(l)
       if (head) {
-        header = head
+        header = { ...head, mod: modCount++ }
         continue
       }
       // One mod can have several lines: the header counts until the next one.
@@ -195,6 +233,12 @@ export function parseItemText(text: string): ParsedItem | null {
   const p = item.properties
   item.itemLevel = firstNumber(p['Item Level'])
   item.quality = firstNumber(p['Quality'])
+  for (const [name, value] of Object.entries(p)) {
+    const catalyst = name.match(CATALYST_QUALITY)
+    if (!catalyst) continue
+    item.quality = firstNumber(value)
+    item.catalyst = catalyst[1]
+  }
   item.stackSize = firstNumber(p['Stack Size'])
   item.gemLevel = rarity === 'Gem' ? firstNumber(p['Level']) : null
   item.runeSockets = p['Sockets'] ? (p['Sockets'].match(/S/g) ?? []).length : 0

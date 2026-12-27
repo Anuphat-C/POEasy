@@ -46,6 +46,8 @@ export class TradeData {
   private uniques = new Map<string, string[]>()
   private classes: ReadonlyMap<string, string> = new Map()
   private bulk: string[] = []
+  /** "Flesh Catalyst" → "flesh-catalyst", for everything that trades in bulk */
+  private bulkIds: ReadonlyMap<string, string> = new Map()
   private readonly known = new Map<List, unknown>()
   private loading: Promise<void> | null = null
   private refreshing: Promise<boolean> | null = null
@@ -67,6 +69,11 @@ export class TradeData {
   /** The uniques an unidentified unique on this base can be. */
   uniquesOn(baseType: string): string[] {
     return this.uniques.get(baseType) ?? []
+  }
+
+  /** What the trade site's exchange calls an item, or null when it does not trade in bulk. */
+  bulkId(name: string): string | null {
+    return this.bulkIds.get(name.toLowerCase()) ?? null
   }
 
   /** Groups of things that trade in bulk ("Currency", "Forgemarks"); poe.ninja uses the same names. */
@@ -127,7 +134,11 @@ export class TradeData {
     const filters = groupsOf(this.known.get('filters')).flatMap((g) => (g.filters ?? []) as { id?: string; option?: { options?: { id: string | null; text: string }[] } }[])
     const options = filters.find((f) => f.id === 'category')?.option?.options ?? []
     this.classes = new Map(options.flatMap((o) => (o.id && !/^any /i.test(o.text) ? [[className(o.text), o.id] as const] : [])))
-    this.bulk = groupsOf(this.known.get('static')).flatMap((g) => (typeof g.id === 'string' ? [g.id] : []))
+    const bulk = groupsOf(this.known.get('static'))
+    this.bulk = bulk.flatMap((g) => (typeof g.id === 'string' ? [g.id] : []))
+    this.bulkIds = new Map(
+      bulk.flatMap((g) => ((g.entries ?? []) as { id?: string; text?: string }[]).flatMap((e) => (e.id && e.text ? [[e.text.toLowerCase(), e.id] as const] : [])))
+    )
   }
 
   private file(name: List): string {

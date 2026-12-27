@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 
 /** Records a key combination in Electron accelerator form, e.g. "Alt+Shift+P". */
-const props = defineProps<{ value: string }>()
+const props = defineProps<{ value: string; clearable?: boolean }>()
 const emit = defineEmits<{ change: [combo: string] }>()
 
 const recording = ref(false)
@@ -24,6 +24,10 @@ function onKey(e: KeyboardEvent): void {
     recording.value = false
     return
   }
+  if (props.clearable && ['Backspace', 'Delete'].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey) {
+    recording.value = false
+    return emit('change', '')
+  }
   if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
   const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean) as string[]
   // A hotkey needs a modifier, except the function keys, so normal typing in game is never caught.
@@ -41,13 +45,15 @@ function onKey(e: KeyboardEvent): void {
     type="button"
     class="hotkey"
     :class="{ recording }"
-    :aria-label="recording ? 'Press the new key combination' : `Hotkey ${value}, click to change`"
+    :aria-label="recording ? 'Press the new key combination' : value ? `Hotkey ${value}, click to change` : 'No hotkey, click to set one'"
+    :title="clearable && value ? 'Click, then press the new keys, or Backspace for no key' : undefined"
     @click="recording = !recording"
     @keydown="onKey"
     @blur="recording = false"
   >
-    <kbd v-if="!recording">{{ value }}</kbd>
-    <span v-else>Press keys…</span>
+    <span v-if="recording">Press keys…</span>
+    <kbd v-else-if="value">{{ value }}</kbd>
+    <span v-else class="unset">Set a key</span>
   </button>
 </template>
 
@@ -64,6 +70,9 @@ function onKey(e: KeyboardEvent): void {
 }
 .hotkey:hover {
   border-color: var(--stone-line);
+}
+.unset {
+  color: var(--bone-dim);
 }
 .recording {
   border-color: var(--brass);

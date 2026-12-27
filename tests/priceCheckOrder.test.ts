@@ -167,7 +167,7 @@ describe('the order of mods', () => {
     expect(s.view.phase).not.toBe('ready')
     await s.open('Item Class: Bows\nRarity: Rare\nDoom Wing\nWarmonger Bow\n--------\nPhysical Damage: 180-320\nAttacks per Second: 1.38\n--------\nItem Level: 82\n--------\n{ Prefix Modifier "Hale" (Tier: 5) }\n+69(60-79) to maximum Life\n')
     expect(s.view.phase).not.toBe('ready')
-    expect(s.view.filters!.equipment.filter((e) => e.enabled)).toMatchObject([{ id: 'dps', min: 310 }])
+    expect(s.view.filters!.equipment.filter((e) => e.enabled)).toMatchObject([{ id: 'dps', min: 372 }])
   })
 })
 

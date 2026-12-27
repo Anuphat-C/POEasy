@@ -17,6 +17,7 @@ const stat = (key: string, text: string, kind: StatFilter['kind'], more: Partial
  * its fonts and prepares its styles, which would otherwise hold up the player's first price check.
  */
 export const WARM_UP_VIEW: PriceCheckView = {
+  id: -1,
   phase: 'done',
   item: {
     itemClass: 'Rings',
@@ -45,6 +46,7 @@ export const WARM_UP_VIEW: PriceCheckView = {
     itemLevelMin: 80,
     corrupted: false,
     unidentified: null,
+    quality: { on: false, min: 20 },
     equipment: [{ id: 'rune_sockets', label: 'Sockets', value: 1, enabled: true, min: 1, max: null }],
     stats: [
       stat('a', '+10% total Elemental Resistance', 'pseudo'),
@@ -58,7 +60,7 @@ export const WARM_UP_VIEW: PriceCheckView = {
   ninja: null,
   result: {
     total: 1,
-    listings: [{ id: 'a', amount: 1, currency: 'divine', divine: 1, indexed: '2026-01-01T00:00:00Z', seller: 'POEasy', stack: null, itemLevel: 80 }],
+    listings: [{ id: 'a', amount: 1, currency: 'divine', divine: 1, indexed: '2026-01-01T00:00:00Z', seller: 'POEasy', stack: null, itemLevel: 80, item: null }],
     url: '',
     typicalDivine: 1,
     ignoredCheap: 0,
@@ -67,5 +69,7 @@ export const WARM_UP_VIEW: PriceCheckView = {
   error: null,
   retryInSeconds: null,
   league: '',
-  compare: null
+  compare: null,
+  bulk: null,
+  tryOn: { kind: 'rune', sockets: 1, now: null }
 }

@@ -1,11 +1,15 @@
 import type { ParsedItem } from '@shared/item'
-import type { EquipmentFilter, EquipmentStatId } from '@shared/pricecheck'
+import type { EquipmentFilter, EquipmentStatId, WeaponElement } from '@shared/pricecheck'
 
-/** Average of every "a-b" range in a property ("Elemental Damage: 5-10, 3-50" sums both). */
-function rangeAverages(text: string | undefined): number {
+/**
+ * Average of every "a-b" range in a property ("Elemental Damage: 5-10, 3-50" sums both). `more`
+ * multiplies each end, which the game rounds.
+ */
+function rangeAverages(text: string | undefined, more = 1): number {
   if (!text) return 0
   let sum = 0
-  for (const m of text.matchAll(/(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)/g)) sum += (Number(m[1]) + Number(m[2])) / 2
+  const end = (n: string): number => (more === 1 ? Number(n) : Math.round(Number(n) * more))
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)-(\d+(?:\.\d+)?)/g)) sum += (end(m[1]) + end(m[2])) / 2
   return sum
 }
 const num = (text: string | undefined): number | null => {
@@ -26,17 +30,40 @@ function lower(id: EquipmentStatId, value: number, percent: number): number {
 
 const ELEMENTS = ['Fire Damage', 'Cold Damage', 'Lightning Damage']
 
+/** Quality anyone can give a weapon or armour piece. */
+const FULL_QUALITY = 20
+/**
+ * What 20% quality would multiply the item's physical damage or defences by. The trade site compares
+ * every item as if it had 20% already, unless it is corrupted and can no longer get it.
+ */
+function toFullQuality(item: ParsedItem): number {
+  const now = item.quality ?? 0
+  return item.corrupted || now >= FULL_QUALITY ? 1 : (100 + FULL_QUALITY) / (100 + now)
+}
+
+/** The one element a weapon deals, or null when it deals none or several. */
+export function weaponElement(item: ParsedItem): WeaponElement | null {
+  if (!item.properties['Attacks per Second']) return null
+  const has = (e: WeaponElement): boolean => {
+    const name = `${e[0].toUpperCase()}${e.slice(1)} Damage`
+    return !!item.properties[name] || item.mods.some((m) => new RegExp(`^Adds \\d+ to \\d+ ${name}$`).test(m.text))
+  }
+  const found = (['fire', 'cold', 'lightning'] as const).filter(has)
+  return found.length === 1 ? found[0] : null
+}
+
 /**
  * The numbers the trade site can filter gear by, as Exiled Exchange shows them: total, physical and
  * elemental DPS, attack speed and crit for weapons; armour, evasion, energy shield, block and spirit
- * for armour; level, quality and sockets for skill gems. Values are the item's own, at its current quality.
+ * for armour; level, quality and sockets for skill gems. Physical damage and defences are what they
+ * would be at 20% quality, as the trade site counts them; `own` says what they are now.
  */
 export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFilter[] {
   const p = item.properties
   const out: EquipmentFilter[] = []
-  const add = (id: EquipmentStatId, label: string, value: number | null, enabled = false): void => {
+  const add = (id: EquipmentStatId, label: string, value: number | null, enabled = false, own = value): void => {
     if (value === null || !(value > 0)) return
-    out.push({ id, label, value, enabled, min: lower(id, value, fillPercent), max: null })
+    out.push({ id, label, value, enabled, min: lower(id, value, fillPercent), max: null, ...(own !== null && own !== value ? { own } : {}) })
   }
 
   if (isWaystone(item)) {
@@ -67,20 +94,24 @@ export function equipmentStats(item: ParsedItem, fillPercent = 10): EquipmentFil
   }
 
   const aps = num(p['Attacks per Second'])
-  const phys = rangeAverages(p['Physical Damage'])
+  const more = toFullQuality(item)
+  const physNow = rangeAverages(p['Physical Damage'])
+  const phys = rangeAverages(p['Physical Damage'], more)
   const ele = rangeAverages(p['Elemental Damage']) + ELEMENTS.reduce((s, k) => s + rangeAverages(p[k]), 0)
   const chaos = rangeAverages(p['Chaos Damage'])
   if (aps && phys + ele + chaos > 0) {
     // Total DPS decides most weapon prices, so it is on by default.
-    add('dps', 'Total DPS', round((phys + ele + chaos) * aps), true)
-    add('pdps', 'Physical DPS', round(phys * aps))
+    add('dps', 'Total DPS', round((phys + ele + chaos) * aps), true, round((physNow + ele + chaos) * aps))
+    add('pdps', 'Physical DPS', round(phys * aps), false, round(physNow * aps))
     add('edps', 'Elemental DPS', round(ele * aps))
     add('aps', 'Attacks per second', aps)
     add('crit', 'Critical hit chance (%)', num(p['Critical Hit Chance']))
   }
-  add('ar', 'Armour', num(p['Armour']))
-  add('ev', 'Evasion rating', num(p['Evasion Rating']))
-  add('es', 'Energy shield', num(p['Energy Shield']))
+  const defence = (id: EquipmentStatId, label: string, now: number | null): void =>
+    add(id, label, now === null || more === 1 ? now : Math.round(now * more), false, now)
+  defence('ar', 'Armour', num(p['Armour']))
+  defence('ev', 'Evasion rating', num(p['Evasion Rating']))
+  defence('es', 'Energy shield', num(p['Energy Shield']))
   add('block', 'Block chance (%)', num(p['Block chance'] ?? p['Chance to Block']))
   add('spirit', 'Spirit', num(p['Spirit']))
   // A socket more than the Artificer's Orb can give is worth paying for, so it is searched right away.

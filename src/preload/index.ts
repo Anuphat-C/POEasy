@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { PriceCheckView } from '@shared/pricecheck'
+import type { OverlayHud } from '@shared/tools'
 import type { AppState, ArtDownloadState, OverlayScene, PoeasyApi } from '@shared/types'
 
 function listen<T>(channel: string, cb: (value: T) => void): () => void {
@@ -25,6 +26,10 @@ const api: PoeasyApi = {
     get: () => ipcRenderer.invoke('poeasy:pc-get'),
     search: (filters) => ipcRenderer.invoke('poeasy:pc-search', filters),
     choose: (name) => ipcRenderer.invoke('poeasy:pc-choose', name),
+    tryOptions: () => ipcRenderer.invoke('poeasy:pc-try-options'),
+    tryOn: (change, filters) => ipcRenderer.invoke('poeasy:pc-try', change, filters),
+    searchBulk: () => ipcRenderer.invoke('poeasy:pc-bulk'),
+    openReference: (site) => ipcRenderer.invoke('poeasy:pc-reference', site),
     close: () => ipcRenderer.invoke('poeasy:pc-close'),
     openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),
     openTradeSearch: (filters) => ipcRenderer.invoke('poeasy:pc-open-trade-search', filters),
@@ -57,6 +62,16 @@ const api: PoeasyApi = {
     calcs: (query) => ipcRenderer.invoke('poeasy:build-calcs', query),
     pasteItem: () => ipcRenderer.invoke('poeasy:build-paste')
   },
+  tools: {
+    runSearch: (id) => ipcRenderer.invoke('poeasy:tool-search', id),
+    timer: (action) => ipcRenderer.invoke('poeasy:tool-timer', action),
+    addSheet: () => ipcRenderer.invoke('poeasy:tool-sheet-add'),
+    removeSheet: (id) => ipcRenderer.invoke('poeasy:tool-sheet-remove', id),
+    pickGameLog: () => ipcRenderer.invoke('poeasy:tool-log-pick'),
+    newCraftLog: (name) => ipcRenderer.invoke('poeasy:tool-craft-new', name),
+    openCraftLogs: () => ipcRenderer.invoke('poeasy:tool-craft-open')
+  },
+  onOverlayHud: (cb) => listen<OverlayHud>('poeasy:overlay-hud', cb),
   onState: (cb) => listen<AppState>('poeasy:state', cb),
   onOverlayScene: (cb) => listen<OverlayScene>('poeasy:overlay-scene', cb)
 }

@@ -1,10 +1,11 @@
 import type { ParsedItem } from '@shared/item'
-import type { CheckFilters, Listing, SearchResult, StatFilter } from '@shared/pricecheck'
+import { type CheckFilters, LISTED_WITHIN, type Listing, PRICED_IN, type SearchResult, type StatFilter, type WeaponElement } from '@shared/pricecheck'
 import { userAgent } from '../http'
 import { duplicatesQuery } from './legacies'
 import { RateLimiter, RateLimitedError } from './rateLimiter'
+import { type RawItem, readSellerItem } from './sellerItem'
 
-const SITE = 'https://www.pathofexile.com'
+export const SITE = 'https://www.pathofexile.com'
 // One fetch request (ten listings) is enough for the typical price and halves the fetch traffic.
 const FETCH_COUNT = 10
 
@@ -47,6 +48,10 @@ function sameStatOnce(stats: StatFilter[]): StatFilter[] {
   return [...byId.values()]
 }
 
+/** "Adds # to # Fire Damage" and its like, however a weapon has it. */
+const ADDS: Record<WeaponElement, string> = { fire: 'stat_709508406', cold: 'stat_1037193709', lightning: 'stat_3336890334' }
+const ADDED_AS = ['explicit', 'rune']
+
 export function buildQuery({ item, baseType, category, filters }: QueryInput): Record<string, unknown> {
   const query: Record<string, unknown> = { status: { option: filters.status } }
   const typeFilters: Record<string, unknown> = {}
@@ -70,6 +75,14 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   if (filters.corrupted !== null) miscFilters.corrupted = { option: String(filters.corrupted) }
 
   if (filters.unidentified) miscFilters.identified = { option: 'false' }
+  if (filters.mirrored) miscFilters.mirrored = { option: 'true' }
+  if (filters.sanctified) miscFilters.sanctified = { option: 'true' }
+  if (filters.quality?.on && filters.quality.min !== null) typeFilters.quality = { min: filters.quality.min }
+
+  const tradeFilters: Record<string, unknown> = {}
+  if (LISTED_WITHIN.some(([id]) => id === filters.listedWithin)) tradeFilters.indexed = { option: filters.listedWithin }
+  if (PRICED_IN.some(([id]) => id === filters.pricedIn)) tradeFilters.price = { option: filters.pricedIn }
+  if (filters.onePerSeller) tradeFilters.collapse = { option: 'true' }
 
   for (const e of filters.equipment ?? []) {
     if (!e.enabled) continue
@@ -96,6 +109,11 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
     if (s.others?.length) anyOf.push({ type: 'count', value: { min: 1 }, filters: [s.statId!, ...s.others].map(filter) })
     else stats.push(filter(s.statId!))
   }
+  const element = filters.element?.on ? filters.element.type : null
+  if (element) {
+    const others = (Object.keys(ADDS) as WeaponElement[]).filter((e) => e !== element)
+    anyOf.push({ type: 'not', filters: others.flatMap((e) => ADDED_AS.map((kind) => ({ id: `${kind}.${ADDS[e]}` }))) })
+  }
   query.stats = [{ type: 'and', filters: stats }, ...anyOf]
 
   const groups: Record<string, unknown> = {}
@@ -103,6 +121,7 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   if (Object.keys(equipmentFilters).length) groups.equipment_filters = { filters: equipmentFilters }
   if (Object.keys(mapFilters).length) groups.map_filters = { filters: mapFilters }
   if (Object.keys(miscFilters).length) groups.misc_filters = { filters: miscFilters }
+  if (Object.keys(tradeFilters).length) groups.trade_filters = { filters: tradeFilters }
   if (Object.keys(groups).length) query.filters = groups
 
   return { query, sort: { price: 'asc' } }
@@ -117,7 +136,7 @@ export function tradeSearchLink(league: string, input: QueryInput): string {
   return `${SITE}/trade2/search/poe2/${encodeURIComponent(league)}?q=${q}`
 }
 
-async function request(url: string, limiter: RateLimiter, init?: RequestInit, maxWaitMs?: number): Promise<unknown> {
+export async function request(url: string, limiter: RateLimiter, init?: RequestInit, maxWaitMs?: number): Promise<unknown> {
   await limiter.acquire(maxWaitMs)
   const res = await fetch(url, {
     ...init,
@@ -145,7 +164,7 @@ interface RawListing {
     account?: { name: string }
     method?: string
   }
-  item?: { stackSize?: number; ilvl?: number }
+  item?: RawItem
 }
 
 /** Seconds until the trade site would take another search without waiting (0 when free). */
@@ -188,7 +207,8 @@ export async function searchTrade(
         indexed: r.listing.indexed,
         seller: r.listing.account?.name ?? '',
         stack: r.item?.stackSize ?? null,
-        itemLevel: r.item?.ilvl || null
+        itemLevel: r.item?.ilvl || null,
+        item: readSellerItem(r.item)
       }
     })
 

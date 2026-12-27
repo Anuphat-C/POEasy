@@ -1,4 +1,5 @@
 import type { BuildSource } from './build'
+import { type CheatSheet, HUD_PLACES, type HudPlace, MAP_MARKS, MAX_SEARCH, type MarkedMod, type SavedCommand, type SavedSearch } from './tools'
 
 export interface HotkeyConfig {
   /** Copies the hovered item and opens the price check. */
@@ -9,6 +10,14 @@ export interface HotkeyConfig {
   openApp: string
   /** Shows sample price tags over the game for a few seconds to check overlay alignment. */
   overlayCheck: string
+  /** Starts and stops the stopwatch over the game. */
+  timer: string
+  /** Sets the stopwatch back and takes it off the screen. */
+  timerReset: string
+  /** Goes through the notes and pictures over the game. */
+  reference: string
+  /** Writes the hovered item into the craft log. */
+  craftLog: string
 }
 
 export interface AppConfig {
@@ -26,6 +35,25 @@ export interface AppConfig {
   buildSource: BuildSource | null
   /** Price check minimums start this many percent below the item's own values (0 = the exact value). */
   statFillPercent: number
+  /** Price checks list only the cheapest listing of each seller. */
+  onePerSeller: boolean
+  /** Waystone mods the player marked as dangerous, tricky or good. */
+  mapMods: MarkedMod[]
+  /** Texts for the stash search box. */
+  searches: SavedSearch[]
+  /** Chat commands of the player's own. */
+  commands: SavedCommand[]
+  /** Read the game's log file for the zone and level, to show the experience penalty. */
+  xpTracker: boolean
+  /** Which character's level counts; empty for the last one that levelled up. */
+  xpCharacter: string
+  /** Where the game's log is, when POEasy cannot find it by itself. */
+  gameLog: string | null
+  /** Shown over the game. */
+  notes: string
+  sheets: CheatSheet[]
+  /** Where the experience penalty and the stopwatch stand over the game. */
+  hudPlace: HudPlace
 }
 
 export const STAT_FILL_CHOICES = [0, 5, 10, 15, 20, 25, 30] as const
@@ -36,15 +64,37 @@ export const DEFAULT_CONFIG: AppConfig = {
     priceCheck: 'Ctrl+D',
     hideout: 'F5',
     openApp: 'Alt+Shift+P',
-    overlayCheck: 'Alt+Shift+O'
+    overlayCheck: 'Alt+Shift+O',
+    timer: 'Alt+Shift+T',
+    timerReset: 'Alt+Shift+R',
+    reference: 'Alt+Shift+N',
+    craftLog: 'Alt+Shift+L'
   },
   smallCurrency: 'exalted',
   startMinimized: false,
   autoUpdate: true,
   panelPrices: true,
   buildSource: null,
-  statFillPercent: 10
+  statFillPercent: 10,
+  onePerSeller: false,
+  mapMods: [],
+  searches: [],
+  commands: [],
+  xpTracker: false,
+  xpCharacter: '',
+  gameLog: null,
+  notes: '',
+  sheets: [],
+  hudPlace: 'bottom'
 }
+
+/** The entries of a stored list that are what they should be. */
+function list<T>(v: unknown, read: (e: Record<string, unknown>) => T | null, most = 200): T[] {
+  if (!Array.isArray(v)) return []
+  return v.flatMap((e) => ((r) => (r === null ? [] : [r]))(e && typeof e === 'object' ? read(e as Record<string, unknown>) : null)).slice(0, most)
+}
+const text = (v: unknown, most: number): string => (typeof v === 'string' ? v.slice(0, most) : '')
+const hotkeyOf = (v: unknown): string | null => text(v, 50).trim() || null
 
 /** Fills in anything missing or malformed in a stored config with the defaults. */
 export function mergeConfig(stored: unknown): AppConfig {
@@ -58,7 +108,11 @@ export function mergeConfig(stored: unknown): AppConfig {
       priceCheck: str(hk.priceCheck, DEFAULT_CONFIG.hotkeys.priceCheck),
       hideout: str(hk.hideout, DEFAULT_CONFIG.hotkeys.hideout),
       openApp: str(hk.openApp, DEFAULT_CONFIG.hotkeys.openApp),
-      overlayCheck: str(hk.overlayCheck, DEFAULT_CONFIG.hotkeys.overlayCheck)
+      overlayCheck: str(hk.overlayCheck, DEFAULT_CONFIG.hotkeys.overlayCheck),
+      timer: str(hk.timer, DEFAULT_CONFIG.hotkeys.timer),
+      timerReset: str(hk.timerReset, DEFAULT_CONFIG.hotkeys.timerReset),
+      reference: str(hk.reference, DEFAULT_CONFIG.hotkeys.reference),
+      craftLog: str(hk.craftLog, DEFAULT_CONFIG.hotkeys.craftLog)
     },
     smallCurrency: s.smallCurrency === 'chaos' ? 'chaos' : 'exalted',
     startMinimized: s.startMinimized === true,
@@ -68,7 +122,26 @@ export function mergeConfig(stored: unknown): AppConfig {
     statFillPercent:
       typeof s.statFillPercent === 'number' && Number.isFinite(s.statFillPercent)
         ? Math.min(50, Math.max(0, Math.round(s.statFillPercent)))
-        : DEFAULT_CONFIG.statFillPercent
+        : DEFAULT_CONFIG.statFillPercent,
+    onePerSeller: s.onePerSeller === true,
+    mapMods: list(s.mapMods, (m) => {
+      const mark = MAP_MARKS.find((k) => k === m.mark)
+      return mark && text(m.text, 500) ? { text: text(m.text, 500), mark } : null
+    }, 500),
+    searches: list(s.searches, (e) =>
+      text(e.id, 60) ? { id: text(e.id, 60), name: text(e.name, 60), text: text(e.text, MAX_SEARCH), hotkey: hotkeyOf(e.hotkey) } : null
+    ),
+    // A command that breaks the rules is kept to be mended, but can never be sent (see index.ts).
+    commands: list(s.commands, (e) => (text(e.id, 60) ? { id: text(e.id, 60), text: text(e.text, 300), hotkey: hotkeyOf(e.hotkey) } : null)),
+    xpTracker: s.xpTracker === true,
+    xpCharacter: text(s.xpCharacter, 60),
+    gameLog: text(s.gameLog, 1000) || null,
+    notes: text(s.notes, 20_000),
+    hudPlace: HUD_PLACES.find((p) => p === s.hudPlace) ?? DEFAULT_CONFIG.hudPlace,
+    sheets: list(s.sheets, (e) =>
+      // Only names POEasy gave the files itself, never a path.
+      /^[\w-]+\.(png|jpe?g|webp|gif)$/i.test(text(e.file, 100)) && text(e.id, 60) ? { id: text(e.id, 60), name: text(e.name, 100), file: text(e.file, 100) } : null
+    , 30)
   }
 }
 

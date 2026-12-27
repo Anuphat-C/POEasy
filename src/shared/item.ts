@@ -24,6 +24,12 @@ export interface ParsedMod {
   choice?: boolean
   /** The game's detailed description names this line a mod. */
   headed?: boolean
+  /** Which mod the line belongs to, counted over the item: one mod can have several lines. */
+  mod?: number
+  /** What the mod is about, as the detailed description says: "Life", "Resistance", ... */
+  tags?: string[]
+  /** Percent added to the mod's numbers, e.g. by a catalyst's quality; `values` include it. */
+  increased?: number
 }
 
 export interface ParsedItem {
@@ -35,12 +41,16 @@ export interface ParsedItem {
   typeLine: string
   itemLevel: number | null
   quality: number | null
+  /** What a catalyst's quality works on ("Life"), when the quality came from one. */
+  catalyst?: string
   stackSize: number | null
   gemLevel: number | null
   runeSockets: number
   /** Sockets of a skill gem, for support gems (or the skills of a meta gem). */
   gemSockets: number
   corrupted: boolean
+  mirrored?: boolean
+  sanctified?: boolean
   identified: boolean
   /** Key/value lines such as "Armour: 612". */
   properties: Record<string, string>

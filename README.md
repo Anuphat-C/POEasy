@@ -10,7 +10,8 @@ Phase 0 (foundation) is done:
 
 - Finds the game window and lays a click-through overlay exactly over the game picture
 - Hotkeys that are active only while the game is the active window
-- `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard
+- `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard;
+  press again up to five times a second if it did not take, while holding the key sends it only once
 - Lives in the system tray, with no taskbar button. `Alt+Shift+P` in game shows the window over the game,
   and pressed again (or a click on the game) goes back; closing or minimizing it leaves POEasy in the tray
 - Settings (league, small-price currency, hotkeys, start in tray, updates)
@@ -19,6 +20,8 @@ Phase 0 (foundation) is done:
 - Automatic updates from GitHub Releases
 - Exchange prices for 15 poe.ninja categories, cached on disk and refreshed hourly; a category that a new
   league adds is picked up from the trade site's own groups
+- Point at a listing in the price check to see the seller's whole item, with what yours has on each line and the
+  mods only yours has; it comes with the prices, so it costs no extra request to the trade site
 - New bases, uniques, mods and item classes come from the trade site's lists: fetched again every six hours
   while POEasy runs, and right away (at most once an hour) for an item they do not know
 - Price lookup page and the price tag used by every overlay
@@ -66,8 +69,17 @@ Phase 1A (price check) is in progress:
   have a stat of their own) are searched by both
 - Matches the game's wording to the trade site's: rolls that are words (Mageblood legacies), mods over
   several lines, plurals, granted skills; lines the site cannot search are listed as such
-- The panel opens right beside the mouse, next to the item
-- Stackable items show the poe.ninja exchange price straight away
+- The panel opens in the middle of the game picture, from top to bottom. The hotkey's letter is let go for the game
+  right away, so checking with Alt+D does not make the character walk
+- Stackable items show the poe.ninja exchange price of the whole stack straight away, a full stack, how many
+  trade per hour, and who sells it on the trade site's exchange with their stock. Offers far under the average are faded
+- Try a rune (weapons and armour) or a catalyst (rings, amulets, jewels) on the item before buying it: its numbers,
+  the build comparison and the search follow, with the cost next to it
+- Weapon and armour numbers are searched as at 20% quality, as the trade site counts them; the item's own number is
+  in the hint. Open prefixes and suffixes, quality, mirrored, sanctified and a weapon's only element can be searched too
+- Listings by time listed, by currency, and one per seller. The mouse wheel or the arrow keys change a number in its box
+- Waystones: press a mod to mark it dangerous, careful or good; it keeps that colour on every waystone
+- Links to the item on the wiki, poe2db, Craft of Exile and FilterBlade, opened in the browser
 - Skill gems: searched by name with gem level, quality and gem sockets, each with a minimum and maximum.
   As in Exiled Exchange, level 19, 16% quality or 3 sockets and up start ticked
 - Waystones: the trade site's map numbers (tier, Waystone Drop Chance, Item Rarity, Monster Rarity,
@@ -103,6 +115,18 @@ Phase 1B (panel prices) is in progress:
   not make it blink. The overlay is left
   out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots
   and streams do not show them either
+
+Tools page:
+
+- Saved stash searches: one key types a text in the search box of the open stash or vendor (Ctrl+F, the text, Enter)
+- Chat commands of your own, one line for each key press: commands (`/...`) or an answer to the last whisper
+  (`@last ...`). POEasy never posts in public chat and never sends two lines with one key
+- Experience penalty of the zone at your level, over the game. Off until you switch it on: it reads the game's log
+  file (`Client.txt`), takes only level-ups, zones and the name of the last whisper from it, and stores or sends none
+  of it. The formula is the one on [poe2wiki](https://www.poe2wiki.net/wiki/Experience)
+- Stopwatch, notes and your own pictures over the game, each with a key
+- Craft log: a key writes the hovered item to a CSV file in `Documents\POEasy\Craft logs`, with the mods that came
+  and went since the last press
 
 Phase 2 (build compare) is in progress:
 
@@ -254,7 +278,8 @@ The installer is not code-signed yet, so Windows SmartScreen warns on first inst
 | `src/main/gameWatcher.ts`, `win32.ts` | Finds the game window and tracks its position (read-only Win32 calls) |
 | `src/main/windows.ts` | Main window and the transparent overlay window |
 | `src/main/hotkeys.ts` | Global hotkeys, registered only while the game is active |
-| `src/main/input.ts`, `chatCommand.ts` | The key presses sent to the game: one copy, or one chat command |
+| `src/main/input.ts`, `chatCommand.ts` | The key presses sent to the game: one copy, one stash search, or one chat line |
+| `src/main/tools/` | Tools page: game log reader, craft log, stopwatch, pictures over the game |
 | `src/main/updater.ts` | Background updates from GitHub Releases (electron-updater) |
 | `src/main/prices/` | poe.ninja exchange prices: parsing, cache, refresh schedule |
 | `src/main/pricecheck/` | Copy item, parse item text, match trade stats, search the trade site |

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { stepped } from '@shared/format'
+import { wheelStep } from './wheel'
 
 /** One line of the search: the whole line switches it, the two boxes set its range. */
 const props = defineProps<{
@@ -31,6 +33,17 @@ function read(e: Event): number | null {
   const v = (e.target as HTMLInputElement).value.replace(',', '.')
   const n = Number(v)
   return v.trim() === '' || !Number.isFinite(n) ? null : n
+}
+const BOX_HINT = 'Click, then turn the mouse wheel or press the arrow keys to change it. Right-click to clear.'
+/** An empty box starts from the item's own number. */
+function nudge(which: 'min' | 'max', by: 1 | -1, large = false): void {
+  const v = props[which] === null ? (props.value ?? 0) : stepped(props[which]!, by, large)
+  if (which === 'min') emit('update:min', v)
+  else emit('update:max', v)
+}
+function turn(which: 'min' | 'max', e: WheelEvent): void {
+  const by = wheelStep(e)
+  if (by) nudge(which, by, e.shiftKey)
 }
 const selectAll = (e: Event): void => (e.target as HTMLInputElement).select()
 
@@ -65,9 +78,12 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
       inputmode="decimal"
       :aria-label="`${text}, minimum`"
       placeholder="min"
-      title="Right-click to clear"
+      :title="BOX_HINT"
       :value="min ?? ''"
       @focus="selectAll"
+      @wheel="turn('min', $event)"
+      @keydown.up.prevent="nudge('min', 1, $event.shiftKey)"
+      @keydown.down.prevent="nudge('min', -1, $event.shiftKey)"
       @input="emit('update:min', read($event))"
       @contextmenu.prevent="emit('update:min', null)"
     />
@@ -78,9 +94,12 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
       inputmode="decimal"
       :aria-label="`${text}, maximum`"
       placeholder="max"
-      title="Right-click to clear"
+      :title="BOX_HINT"
       :value="max ?? ''"
       @focus="selectAll"
+      @wheel="turn('max', $event)"
+      @keydown.up.prevent="nudge('max', 1, $event.shiftKey)"
+      @keydown.down.prevent="nudge('max', -1, $event.shiftKey)"
       @input="emit('update:max', read($event))"
       @contextmenu.prevent="emit('update:max', null)"
     />

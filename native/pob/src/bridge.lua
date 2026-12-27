@@ -1025,6 +1025,25 @@ function handlers.craftdata()
 	return { pobVersion = launch.versionNumber, bases = bases, mods = mods, essences = essences }
 end
 
+-- What goes in sockets (runes, soul cores, idols, ...), with what each does by kind of item.
+function handlers.augments()
+	local list = { }
+	for name, slots in pairs(data.itemMods.Runes) do
+		local bySlot = { }
+		for slot, mod in pairs(slots) do
+			local lines = { }
+			for i, line in ipairs(mod) do lines[i] = line end
+			bySlot[slot] = {
+				lines = lines, limit = mod.limit, level = mod.levelReq or 1, localMod = mod.localMod or false,
+				corrupted = mod.canSocketInCorruptedSanctified or false,
+			}
+		end
+		list[#list + 1] = { name = name, slots = bySlot }
+	end
+	table.sort(list, function(a, b) return a.name < b.name end)
+	return { augments = list }
+end
+
 function handlers.tree()
 	if not loaded then error("no build loaded", 0) end
 	dress("trial")

@@ -37,3 +37,12 @@ export function timeAgo(ms: number, now = Date.now()): string {
   if (h < 24) return `${h} h ago`
   return `${Math.round(h / 24)} d ago`
 }
+
+/**
+ * The next number up or down from the one in a box: whole numbers by one, others by a tenth, and by
+ * ten times as much with Shift held.
+ */
+export function stepped(value: number, by: 1 | -1, large = false): number {
+  const step = (Number.isInteger(value) ? 1 : 0.1) * (large ? 10 : 1)
+  return Math.round((value + by * step) * 100) / 100
+}

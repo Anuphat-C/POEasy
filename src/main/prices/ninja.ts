@@ -111,7 +111,7 @@ export function parseExchange(json: unknown, category: string): ParsedExchange {
       divine: pv !== null && divRate !== null ? pv * divRate : null,
       exalted: pv !== null && exRate !== null ? pv * exRate : null,
       chaos: pv !== null && chaosRate !== null ? pv * chaosRate : null,
-      volume: num(l.volumePrimaryValue),
+      volume: ((v) => (v !== null && divRate !== null ? v * divRate : null))(num(l.volumePrimaryValue)),
       change7d: num(spark.totalChange)
     })
   }
