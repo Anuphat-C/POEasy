@@ -177,6 +177,43 @@ describe('advanced descriptions', () => {
     })
     expect(index.match(parseItemText(BELT)!.mods[1], null)).toMatchObject({ stat: { id: 'implicit.stat_1' }, value: 2 })
   })
+
+  it('finds one with "are" for "is", and "fewer" as less than none additional (Ashcaller, Constricting Command)', () => {
+    const boosted = 'The next # Fire Spell you cast after gaining a Fire Infusion is Ancestrally Boosted'
+    const index = new StatIndex({
+      result: [
+        {
+          id: 'explicit',
+          entries: [
+            { id: 'explicit.stat_1', text: boosted, type: 'explicit' },
+            { id: 'explicit.stat_2', text: 'Require # additional enemies to be Surrounded', type: 'explicit' }
+          ]
+        }
+      ]
+    })
+    const find = (text: string, value: number) => index.match({ text, kind: 'explicit', values: [value] }, null)
+    expect(find('The next 3 Fire Spells you cast after gaining a Fire Infusion are Ancestrally Boosted', 3)).toMatchObject({ stat: { id: 'explicit.stat_1' }, value: 3 })
+    expect(find('Require 4 fewer enemies to be Surrounded', 4)).toMatchObject({ stat: { id: 'explicit.stat_2' }, value: -4 })
+  })
+
+  it('finds one that differs in a plural and has an ending on the site (Pragmatism)', () => {
+    const index = new StatIndex({
+      result: [
+        {
+          id: 'explicit',
+          entries: [
+            { id: 'explicit.stat_1', text: 'Has # Charm Slot', type: 'explicit' },
+            { id: 'explicit.stat_2', text: '# Charm Slot (Global)', type: 'explicit' }
+          ]
+        }
+      ]
+    })
+    const armour = 'Item Class: Body Armours\nRarity: Unique\nPragmatism\nMaji Platemail\n--------\nItem Level: 81\n--------\n{ Unique Modifier — Charm }\n+2(1-3) Charm Slots\n'
+    const mod = parseItemText(armour)!.mods[0]
+    expect(mod).toMatchObject({ values: [2], ranges: [[1, 3]] })
+    expect(index.match(mod, 'armour')).toMatchObject({ stat: { id: 'explicit.stat_2' }, value: 2 })
+    expect(index.match({ ...mod, text: '+1 Charm Slot', values: [1] }, 'armour')).toMatchObject({ stat: { id: 'explicit.stat_2' }, value: 1 })
+  })
 })
 
 describe('mods the game writes differently from the trade site', () => {

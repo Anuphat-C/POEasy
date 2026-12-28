@@ -46,12 +46,14 @@ export function template(text: string): string {
 
 /**
  * The same line without the small differences between the game and the site: every word in the
- * singular ("2 Charm Slots", "# Charm Slot") and "an additional Arrow" as "# additional Arrow".
+ * singular ("2 Charm Slots", "# Charm Slot"; "Spells ... are", "Spell ... is") and "an additional
+ * Arrow" as "# additional Arrow".
  */
 const loose = (key: string): string =>
   key
     .replace(/\ban additional\b/g, '# additional')
     .replace(/boxes\b/g, 'box')
+    .replace(/\bare\b/g, 'is')
     .replace(/([a-z]{3,})s\b/g, '$1')
 
 /** Lines the site words in its own way, by the number of the stat they are. */
@@ -177,9 +179,9 @@ export class StatIndex {
     const vals = mod.values
     const value = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null
 
+    const endings = (k: string): string[] => [...(local === 'weapon' || (local && !WEAPON_ONLY.test(k)) ? [' (local)'] : []), ...(variant ? [` (${variant})`] : []), '', ' (global)']
     const pick = (k: string): TradeStat[] | null => {
-      const names = [...(local === 'weapon' || (local && !WEAPON_ONLY.test(k)) ? [' (local)'] : []), ...(variant ? [` (${variant})`] : []), '', ' (global)']
-      for (const n of names) {
+      for (const n of endings(k)) {
         const list = map.get(k + n)
         if (list?.length) return list
       }
@@ -209,6 +211,7 @@ export class StatIndex {
       [/\bmore\b/, 'less'],
       [/\bslower\b/, 'faster'],
       [/\bfaster\b/, 'slower'],
+      [/\bfewer\b/, 'additional'],
       [/^lose\b/, 'gain'],
       [/^lose\b/, 'recover']
     ]
@@ -218,7 +221,9 @@ export class StatIndex {
       if (flipped) return found(flipped, value === null ? null : -value)
     }
 
-    const list = near.length ? pick(near[0]) : null
+    // "+2 Charm Slots" is "# Charm Slot (Global)": another number and an ending as well.
+    const close = near[0] ?? endings(key).flatMap((n) => this.looseKeys.get(category)?.get(loose(key) + n) ?? [])[0]
+    const list = close ? pick(close) : null
     if (list) return found([...list, ...same], value ?? one)
 
     const id = ALIASES[key] && `${category}.stat_${ALIASES[key]}`
