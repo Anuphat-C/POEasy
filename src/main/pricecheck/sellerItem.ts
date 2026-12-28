@@ -1,11 +1,12 @@
 import type { ModKind, ParsedItem, ParsedMod, Rarity } from '@shared/item'
-import type { SellerItem, SellerMod } from '@shared/sellerItem'
+import type { GameLine, GameLook, SellerItem, SellerMod } from '@shared/sellerItem'
 import { equipmentStats } from './itemStats'
 import { pseudoTotals } from './pseudo'
 
 interface RawProperty {
   name?: string
   values?: [string, number][]
+  displayMode?: number
 }
 interface RawMod {
   description?: string
@@ -37,6 +38,12 @@ export interface RawItem {
   runeMods?: (RawMod | string)[]
   implicitMods?: (RawMod | string)[]
   explicitMods?: (RawMod | string)[]
+  requirements?: RawProperty[]
+  utilityMods?: (RawMod | string)[]
+  flavourText?: string[]
+  secDescrText?: string
+  gemSkill?: string
+  gemTabs?: { pages?: { skillName?: string; properties?: RawProperty[]; stats?: string[] }[] }[]
 }
 
 /** The site marks words it explains: "[Critical|Critical Hit] Chance" reads "Critical Hit Chance". */
@@ -67,7 +74,7 @@ function readMods(raw: RawItem): SellerMod[] {
         same.copies = (same.copies ?? 1) + 1
         continue
       }
-      const tiers = list(mod.mods).flatMap((t) => (/^[PS]\d+$/.test(t.tier ?? '') ? [Number(t.tier!.slice(1))] : []))
+      const tiers = list(mod.mods).flatMap((t) => (/^[PS]\d+$/.test(t.tier ?? '') ? [t.tier!] : []))
       const read: SellerMod = { text, kind, stat: mod.hash?.split('.').at(-1) ?? null, ...(tiers.length ? { tiers } : {}) }
       seen.set(`${kind}:${text}`, read)
       out.push(read)
@@ -79,6 +86,30 @@ function readMods(raw: RawItem): SellerMod[] {
   add(raw.implicitMods, 'implicit')
   add(raw.explicitMods, 'explicit')
   return out
+}
+
+const lineOf = (p: RawProperty): GameLine => ({
+  name: plainWords(p.name ?? ''),
+  mode: p.displayMode ?? 0,
+  values: list(p.values).map((v) => ({ text: plainWords(String(v?.[0] ?? '')), type: Number(v?.[1]) || 0 }))
+})
+
+function lookOf(raw: RawItem): GameLook {
+  const pages = list(raw.gemTabs).flatMap((t) => list(t.pages))
+  return {
+    properties: list(raw.properties).map(lineOf),
+    requires: list(raw.requirements).map(lineOf),
+    effects: list(raw.utilityMods).map((m) => plainWords(typeof m === 'string' ? m : (m?.description ?? ''))).filter(Boolean),
+    description: raw.secDescrText ? plainWords(raw.secDescrText) : null,
+    pages: pages.map((p) => ({
+      // With one form there is nothing to tell apart.
+      name: pages.length > 1 ? plainWords(p.skillName ?? '') : '',
+      properties: list(p.properties).map(lineOf),
+      stats: list(p.stats).map(plainWords)
+    })),
+    flavour: list(raw.flavourText).map(plainWords),
+    skillIcon: raw.gemSkill?.startsWith('https://web.poecdn.com/') ? raw.gemSkill : null
+  }
 }
 
 const RARITIES: Rarity[] = ['Normal', 'Magic', 'Rare', 'Unique', 'Currency', 'Gem']
@@ -137,6 +168,7 @@ function read(raw: RawItem | undefined): SellerItem | null {
       ...(raw.sanctified ? ['Sanctified'] : [])
     ],
     numbers: equipmentStats(parsed).map(({ id, label, value }) => ({ id, label, value })),
-    mods: [...totals, ...mods]
+    mods: [...totals, ...mods],
+    look: lookOf(raw)
   }
 }

@@ -692,7 +692,7 @@ const kindLabel: Record<string, string> = {
               </tr>
             </tbody>
           </table>
-          <p v-if="hasSellerItems" class="note tip">Point at a listing to see the whole item next to yours.</p>
+          <p v-if="hasSellerItems" class="note tip">Point at a listing to see the item as in the game, with yours at the edge.</p>
           <SellerCard v-if="pointed && pointedItem" :item="pointedItem" :filters="filters" :row="pointed" :judged="!isWaystone" />
         </section>
         </template>

@@ -25,6 +25,8 @@ const FLAG_LINES = new Set([
 const UNIDENTIFIED = /^Unidentified(\s*\(Tier \d+\))?$/
 /** Lines that start a property section ("Armour: 612", "Requires: Level 33"). */
 const PROPERTY = /^([A-Z][A-Za-z' ]{1,40}?(?: \([A-Z][A-Za-z' ]+\))?): (.+)$/
+/** What a flask or charm does and its charges, written between its properties: "Lasts 3.40 (augmented) Seconds". */
+const CHARGES = /^(Consumes [\d.]+ .*Charges on use|Currently has [\d.]+ .*Charges?)$/
 /** The quality a catalyst gives: "Quality (Life Modifiers): +20%". */
 const CATALYST_QUALITY = /^Quality \((.+?) Modifiers\)$/
 const NUMBER = /[+-]?\d+(?:\.\d+)?/g
@@ -205,6 +207,13 @@ export function parseItemText(text: string): ParsedItem | null {
       continue
     }
 
+    // "Your speed is unaffected by Slows" here is what the charm does anyway, not a mod to search.
+    if (section.some((l) => CHARGES.test(l))) {
+      readProperties(section, item.properties)
+      item.other.push(...section.filter((l) => !PROPERTY.test(l)))
+      continue
+    }
+
     if (isPropertySection(section)) {
       readProperties(section, item.properties)
       continue
@@ -248,5 +257,5 @@ export function parseItemText(text: string): ParsedItem | null {
 
 /** Mod sections without numbers still exist ("Dazes on Hit"); usage hints start with a verb phrase. */
 function isModSection(section: string[]): boolean {
-  return !section.some((l) => /^(Right click|Place into|Travel to|Can be used|Shift click)/i.test(l))
+  return !section.some((l) => /^(Right click|Place into|Travel to|Can be used|Shift click|Used automatically)/i.test(l))
 }

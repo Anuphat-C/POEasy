@@ -13,6 +13,7 @@ import type { CheckFilters, TryChange } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
 import { ART_SCHEME, ItemArt } from './build/itemArt'
+import { ItemFrames } from './pricecheck/itemFrames'
 import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
 import { GameWatcher } from './gameWatcher'
@@ -45,7 +46,7 @@ import { priceCheckBounds } from './panelPlace'
 const OVERLAY_CHECK_MS = 6000
 
 // Saved item pictures are shown straight from disk (poeasy-art://img/<file>), not sent as text.
-protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
+protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 
 /** Saving every picture starts this long after launch, once the app has settled. */
 const ART_START_MS = 20_000
@@ -86,11 +87,19 @@ function start(): void {
   void rm(join(dataDir, 'item-art'), { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
     console.warn('[item-art] could not remove the old pictures:', err instanceof Error ? err.message : err)
   )
+  const itemFrames = new ItemFrames(join(dataDir, 'item-frames'), userAgent)
   const sheets = new Sheets(join(dataDir, 'sheets'))
   protocol.handle(ART_SCHEME, async (req) => {
     if (new URL(req.url).hostname === 'sheet') {
       const sheet = await sheets.read(decodeURIComponent(new URL(req.url).pathname.slice(1)))
       return sheet ? new Response(new Uint8Array(sheet.bytes), { headers: { 'content-type': sheet.type } }) : new Response(null, { status: 404 })
+    }
+    if (new URL(req.url).hostname === 'frame') {
+      const name = new URL(req.url).pathname.slice(1)
+      const bytes = await itemFrames.file(name)
+      // Pages load fonts only with leave from where they come from.
+      const headers = { 'content-type': name.endsWith('.woff') ? 'font/woff' : 'image/webp', 'access-control-allow-origin': '*' }
+      return bytes ? new Response(new Uint8Array(bytes), { headers }) : new Response(null, { status: 404 })
     }
     const bytes = await itemArt.file(new URL(req.url).pathname.slice(1))
     return bytes
@@ -787,6 +796,7 @@ function start(): void {
    * patch added. Settings and the Craft page can start it too.
    */
   async function saveAllArt(): Promise<void> {
+    void itemFrames.save()
     const data = await loadCraftData().catch(() => null)
     const rank = (type: string): number => (ART_FIRST.includes(type) ? ART_FIRST.indexOf(type) : ART_FIRST.length)
     const bases = data

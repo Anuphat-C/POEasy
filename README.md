@@ -20,8 +20,11 @@ Phase 0 (foundation) is done:
 - Automatic updates from GitHub Releases
 - Exchange prices for 15 poe.ninja categories, cached on disk and refreshed hourly; a category that a new
   league adds is picked up from the trade site's own groups
-- Point at a listing in the price check to see the seller's whole item, with what yours has on each line and the
-  mods only yours has; it comes with the prices, so it costs no extra request to the trade site
+- Point at a listing in the price check to see the seller's whole item in the game's own item window: title bar,
+  lettering, colours and order of lines. What yours has stands at the edge of each line; DPS and the mods only
+  yours has are in a strip below. It comes with the prices, so it costs no extra request to the trade site. The
+  window's pictures (poe2db) and lettering (the trade site's fonts) are GGG's: each copy of the app saves them
+  for itself (about 90 kB) and shows a plain frame until then
 - New bases, uniques, mods and item classes come from the trade site's lists: fetched again every six hours
   while POEasy runs, and right away (at most once an hour) for an item they do not know
 - Price lookup page and the price tag used by every overlay

@@ -8,10 +8,46 @@ export interface SellerMod {
   kind: StatFilter['kind']
   /** Its trade stat without the group: "stat_1509134228", or "stat_264262054|9" for a pick from a list. */
   stat: string | null
-  /** Tiers of the affixes behind the line, 1 being the best; two affixes can share one line. */
-  tiers?: number[]
+  /** The affixes behind the line, "P1" being the best prefix tier; two affixes can share one line. */
+  tiers?: string[]
   /** How often the item has this line. */
   copies?: number
+}
+
+/** A property or a requirement, with the trade site's word on how to write it down. */
+export interface GameLine {
+  name: string
+  /** 0 "Name: value", 1 "value Name", 3 a name with places for the values. */
+  mode: number
+  /** The type is a colour: 1 a changed number, 2 not met, 4 to 7 fire, cold, lightning and chaos. */
+  values: { text: string; type: number }[]
+}
+
+/** What the game's own item window shows besides the mods. */
+export interface GameLook {
+  properties: GameLine[]
+  requires: GameLine[]
+  /** What a charm does by itself. */
+  effects: string[]
+  /** What a gem does, in words. */
+  description: string | null
+  /** A gem's numbers, a part for each form of the skill. */
+  pages: { name: string; properties: GameLine[]; stats: string[] }[]
+  flavour: string[]
+  skillIcon: string | null
+}
+
+/** The words of a line in order, each value with its colour. */
+export function wordsOf(line: GameLine): { text: string; type: number | null }[] {
+  const { name, mode, values } = line
+  if (!values.length) return [{ text: name, type: null }]
+  if (mode === 3)
+    return name
+      .split(/\{(\d+)\}/)
+      .map((text, i) => (i % 2 ? { text: values[Number(text)]?.text ?? '', type: values[Number(text)]?.type ?? null } : { text, type: null }))
+      .filter((w) => w.text)
+  const listed = values.flatMap((v, i) => [...(i ? [{ text: ', ', type: null }] : []), v])
+  return mode === 1 ? [...listed, { text: ` ${name}`, type: null }] : [...(name ? [{ text: `${name}: `, type: null }] : []), ...listed]
 }
 
 /** The item behind a listing, as the trade site sends it along with the price. */
@@ -26,6 +62,7 @@ export interface SellerItem {
   /** Weapon damage, armour, a gem's level: the same numbers the search offers. */
   numbers: { id: EquipmentStatId; label: string; value: number }[]
   mods: SellerMod[]
+  look: GameLook
 }
 
 /** Who has the higher roll, from the player's side. */
@@ -34,7 +71,7 @@ export type Verdict = 'better' | 'worse' | 'same'
 export interface SellerLine {
   text: string
   kind: SellerMod['kind'] | 'number'
-  tiers?: number[]
+  tiers?: string[]
   copies?: number
   /** What the player's own item has here: "69", "12–21", "28%"; null when it has nothing like it. */
   yours: string | null

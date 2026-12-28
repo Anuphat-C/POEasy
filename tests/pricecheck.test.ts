@@ -287,6 +287,46 @@ describe('priceCheckBounds', () => {
   })
 })
 
+describe('charms and flasks', () => {
+  const charm = (quality: string) => `Item Class: Charms
+Rarity: Magic
+Hearty Silver Charm of the Copious
+--------
+${quality}Lasts 3.50 (augmented) Seconds
+Consumes 20 of 58 (augmented) Charges on use
+Currently has 0 Charges
+Your speed is unaffected by Slows
+--------
+Requires: Level 37
+--------
+Item Level: 80
+--------
+{ Implicit Modifier }
+Used when you are affected by a Slow
+--------
+{ Prefix Modifier "Hearty" (Tier: 5) }
+Recover 106(96-130) Life when Used
+{ Suffix Modifier "of the Copious" (Tier: 3) }
+45(39-46)% increased Charges
+--------
+Used automatically when condition is met. Can only hold charges while in belt. Refill at Wells or by killing monsters.
+`
+  it('reads the quality above what the charm does, and only its real mods', () => {
+    const item = parseItemText(charm('Quality: +17% (augmented)\n'))!
+    expect(item).toMatchObject({ quality: 17, itemLevel: 80 })
+    expect(item.mods.map((m) => [m.kind, m.text])).toEqual([
+      ['implicit', 'Used when you are affected by a Slow'],
+      ['explicit', 'Recover 106 Life when Used'],
+      ['explicit', '45% increased Charges']
+    ])
+    expect(parseItemText(charm(''))!).toMatchObject({ quality: null, mods: { length: 3 } })
+  })
+  it('reads a flask the same way', () => {
+    const item = parseItemText(`Item Class: Life Flasks\nRarity: Normal\nUltimate Life Flask\n--------\nQuality: +20% (augmented)\nRecovers 1104 (augmented) Life over 3 Seconds\nConsumes 10 of 75 Charges on use\nCurrently has 75 Charges\n--------\nRequires: Level 60\n--------\nItem Level: 65\n--------\nRight click to drink. Can only hold charges while in belt. Refill at Wells or by killing monsters.\n`)!
+    expect(item).toMatchObject({ quality: 20, itemLevel: 65, mods: [] })
+  })
+})
+
 describe('StatIndex', () => {
   it('normalises numbers and plus signs', () => {
     expect(template('+69 to maximum Life')).toBe('# to maximum life')

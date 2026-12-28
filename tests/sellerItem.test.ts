@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { EquipmentFilter, StatFilter } from '../src/shared/pricecheck'
-import { compareWithSeller } from '../src/shared/sellerItem'
+import { compareWithSeller, wordsOf } from '../src/shared/sellerItem'
 import { plainWords, readSellerItem } from '../src/main/pricecheck/sellerItem'
 
 const mod = (description: string, hash: string, tier?: string, flags?: Record<string, boolean>) => ({
@@ -47,10 +47,37 @@ describe('a seller\'s item', () => {
     expect(item.numbers.map((n) => [n.id, n.value])).toEqual([['dps', 203.5], ['pdps', 165], ['edps', 38.5], ['aps', 1.1], ['crit', 5], ['rune_sockets', 2]])
     expect(item.mods.map((m) => [m.kind, m.text, m.tiers])).toEqual([
       ['rune', '34% increased Physical Damage', undefined],
-      ['fractured', 'Adds 11 to 19 Physical Damage', [6]],
-      ['explicit', '84% increased Physical Damage', [6]],
-      ['explicit', '+103 to Accuracy Rating', [9, 1]]
+      ['fractured', 'Adds 11 to 19 Physical Damage', ['P6']],
+      ['explicit', '84% increased Physical Damage', ['P6']],
+      ['explicit', '+103 to Accuracy Rating', ['P9', 'S1']]
     ])
+  })
+
+  it('keeps the properties, requirements and words the game shows', () => {
+    const look = readSellerItem({
+      ...bow,
+      requirements: [{ name: 'Level', values: [['45', 0]], displayMode: 0 }, { name: '[Dexterity|Dex]', values: [['80', 0]], displayMode: 1 }],
+      flavourText: ['Rivers of power.\r', 'Now it is yours.']
+    })!.look
+    const text = (l: (typeof look.properties)[number]) => wordsOf(l).map((w) => w.text).join('')
+    expect(look.properties.map(text)).toEqual(['Bow', 'Quality: +20%', 'Physical Damage: 110-190', 'Elemental Damage: 20-30, 5-15', 'Critical Hit Chance: 5.00%', 'Attacks per Second: 1.10'])
+    expect(wordsOf(look.properties[3]).map((w) => w.type)).toEqual([null, 4, null, 5])
+    expect(look.requires.map(text)).toEqual(['Level: 45', '80 Dex'])
+    expect(look.flavour).toEqual(['Rivers of power.', 'Now it is yours.'])
+    expect(wordsOf({ name: 'Uses {0} of {1} charges', mode: 3, values: [{ text: '10', type: 1 }, { text: '60', type: 0 }] }).map((w) => w.text).join('')).toBe('Uses 10 of 60 charges')
+  })
+
+  it('says what a charm does by itself', () => {
+    const { look } = readSellerItem({ typeLine: 'Topaz Charm', rarity: 'Magic', properties: [{ name: 'Lasts {0} Seconds', values: [['4.60', 1]], displayMode: 3 }], utilityMods: ['+25% to [Resistances|Lightning Resistance]'] })!
+    expect(look.effects).toEqual(['+25% to Lightning Resistance'])
+    expect(wordsOf(look.properties[0]).map((w) => w.text).join('')).toBe('Lasts 4.60 Seconds')
+  })
+
+  it('names a skill\'s forms only when it has several', () => {
+    const gem = (pages: object[]) => readSellerItem({ typeLine: 'Spark', frameTypeId: 'Gem', gemSkill: 'https://example.com/x.png', gemTabs: [{ pages }] })!.look
+    const page = (skillName: string) => ({ skillName, stats: ['Deals 10 to 193 [Lightning] Damage'] })
+    expect(gem([page('Base')])).toMatchObject({ pages: [{ name: '', stats: ['Deals 10 to 193 Lightning Damage'] }], skillIcon: null })
+    expect(gem([page('Base'), page('Cold-Infused')]).pages.map((p) => p.name)).toEqual(['Base', 'Cold-Infused'])
   })
 
   it('is left out for currency and for a form POEasy does not know', () => {
