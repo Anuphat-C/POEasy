@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { CheckedItem } from '@shared/history'
 import type { PriceCheckView } from '@shared/pricecheck'
 import type { OverlayHud } from '@shared/tools'
 import type { AppState, ArtDownloadState, OverlayScene, PoeasyApi } from '@shared/types'
@@ -34,6 +35,12 @@ const api: PoeasyApi = {
     openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),
     openTradeSearch: (filters) => ipcRenderer.invoke('poeasy:pc-open-trade-search', filters),
     onView: (cb) => listen<PriceCheckView>('poeasy:pc-view', cb)
+  },
+  history: {
+    list: () => ipcRenderer.invoke('poeasy:history-list'),
+    open: (id) => ipcRenderer.invoke('poeasy:history-open', id),
+    remove: (id) => ipcRenderer.invoke('poeasy:history-remove', id),
+    onChange: (cb) => listen<CheckedItem[]>('poeasy:history', cb)
   },
   art: {
     want: (names) => ipcRenderer.invoke('poeasy:art-want', names),

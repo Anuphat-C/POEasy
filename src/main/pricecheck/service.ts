@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { BuildCompareResult, BuildCompareView } from '@shared/build'
+import { type BuildCompareResult, type BuildCompareView, type ListingSlot, impactChips, impactOf } from '@shared/build'
 import type { ParsedItem, ParsedMod } from '@shared/item'
 import type { BulkView, CheckFilters, NinjaPrice, PriceCheckView, SearchResult, StatFilter, TryChange, TryOption, UniqueChoice } from '@shared/pricecheck'
 import type { PriceEntry } from '@shared/types'
@@ -10,6 +10,7 @@ import { modRank } from './importance'
 import { joinLegacies } from './legacies'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
+import { sellerText } from './sellerText'
 import { isRolled, localMods, statVariant } from './stats'
 import { type TradeData, type TradeLists, plainBaseType, resolveBaseType } from './tradeData'
 import { equipmentStats, isLocalDamageMod, isWaystone, weaponElement } from './itemStats'
@@ -38,6 +39,7 @@ const EMPTY: PriceCheckView = {
   retryInSeconds: null,
   league: '',
   compare: null,
+  impacts: null,
   bulk: null,
   tryOn: null
 }
@@ -166,13 +168,16 @@ export class PriceCheckService extends EventEmitter {
     return this.text
   }
 
-  /** Starts a check for copied item text. Returns false if the text is not an item. */
-  async open(text: string): Promise<boolean> {
+  /**
+   * Starts a check for copied item text. Returns false if the text is not an item. `again` opens one
+   * from the history as it was left: what was ticked, and which unique it is.
+   */
+  async open(text: string, again?: { chosen: string | null; filters: CheckFilters | null }): Promise<boolean> {
     const item = parseItemText(text)
     if (!item) return false
     this.text = text
     this.tried = null
-    return this.show(item)
+    return this.show(item, again?.chosen ?? null, again?.filters ?? null, !!again)
   }
 
   /** The runes or catalysts the item on screen can take, the ones that change its own numbers first. */
@@ -222,7 +227,7 @@ export class PriceCheckService extends EventEmitter {
       .sort((a, b) => (b.price?.divine ?? -1) - (a.price?.divine ?? -1) || a.name.localeCompare(b.name))
   }
 
-  private async show(item: ParsedItem, chosen: string | null = null, keep: CheckFilters | null = null): Promise<boolean> {
+  private async show(item: ParsedItem, chosen: string | null = null, keep: CheckFilters | null = null, exact = false): Promise<boolean> {
     const run = ++this.run
     const openRun = ++this.openRun
 
@@ -350,7 +355,10 @@ export class PriceCheckService extends EventEmitter {
       equipment,
       stats: statFilters
     }
-    const filters = keep ? carryOver(keep, fresh) : fresh
+    // The very same lines keep their minimums too.
+    const sameLines = (a: CheckFilters, b: CheckFilters): boolean =>
+      a.stats.map((s) => `${s.key}|${s.statId}`).join() === b.stats.map((s) => `${s.key}|${s.statId}`).join() && a.equipment.map((e) => e.id).join() === b.equipment.map((e) => e.id).join()
+    const filters = !keep ? fresh : exact && sameLines(keep, fresh) ? { ...fresh, ...keep } : carryOver(keep, fresh)
 
     const uniqueEntry = item.rarity === 'Unique' && item.name ? uniquePrice(this.prices.uniques(), item.name, baseType) : null
     const ninjaEntry = item.rarity === 'Unique' ? uniqueEntry : (this.prices.get(item.name || baseType) ?? this.prices.get(baseType))
@@ -460,12 +468,13 @@ export class PriceCheckService extends EventEmitter {
     const key = `${this.league()}|${JSON.stringify(buildQuery(input))}`
     const known = this.recent.get(key)
     if (known && Date.now() - known.searchedAt < REUSE_MS) {
-      this.set({ ...view, filters, phase: 'done', result: known, error: null, retryInSeconds: null })
+      this.set({ ...view, filters, phase: 'done', result: known, error: null, impacts: null, retryInSeconds: null })
+      void this.tryListings(known)
       return
     }
     // A short wait for a free slot is shown as a countdown; a long lockout is reported instead.
     const wait = searchWaitSeconds()
-    this.set({ ...view, filters, phase: 'searching', error: null, retryInSeconds: wait > 0 && wait * 1000 <= SEARCH_QUEUE_MS ? wait : null })
+    this.set({ ...view, filters, phase: 'searching', error: null, impacts: null, retryInSeconds: wait > 0 && wait * 1000 <= SEARCH_QUEUE_MS ? wait : null })
     try {
       const result = await searchTrade(
         this.league(),
@@ -475,6 +484,7 @@ export class PriceCheckService extends EventEmitter {
       this.remember(key, result)
       if (run !== this.run) return
       this.set({ ...this.current, phase: 'done', result })
+      void this.tryListings(result)
     } catch (err) {
       if (run !== this.run) return
       const limited = err instanceof RateLimitedError
@@ -484,6 +494,36 @@ export class PriceCheckService extends EventEmitter {
         error: err instanceof Error ? err.message : String(err),
         retryInSeconds: limited ? err.retryInSeconds : null
       })
+    }
+  }
+
+  /**
+   * Puts each listed item on the build, one after the other. The trade site sends the items along
+   * with their prices, so this asks it nothing. Stops as soon as other listings are on screen.
+   */
+  private async tryListings(result: SearchResult): Promise<void> {
+    const build = this.build?.current() ?? null
+    const { item, category, compare } = this.current
+    if (!this.build || !build || !item || !isEquipment(category) || !compare || compare.status === 'no-build') return
+    const gear = result.listings.filter((l) => l.item)
+    if (!gear.length) return
+    const shown = (): boolean => this.current.result === result
+    const by: Record<string, ListingSlot[] | null> = {}
+    const show = (loading: boolean): void => {
+      if (shown()) this.set({ ...this.current, impacts: { loading, by: { ...by } } })
+    }
+    show(true)
+    for (const l of gear) {
+      if (!shown()) return
+      const text = sellerText(l.item!, item.itemClass)
+      try {
+        const answer = text ? await this.build.compare(text) : null
+        const dpsStat = this.build.current()?.dpsStat ?? build.dpsStat
+        by[l.id] = answer?.slots.map((s) => ({ slot: s.slot, label: s.label, ...impactOf(s.rows, dpsStat), chips: impactChips(s.rows, dpsStat) })) ?? null
+      } catch {
+        by[l.id] = null
+      }
+      show(l !== gear[gear.length - 1])
     }
   }
 

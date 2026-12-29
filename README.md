@@ -9,7 +9,7 @@ the clipboard and public price data.
 Phase 0 (foundation) is done:
 
 - Finds the game window and lays a click-through overlay exactly over the game picture
-- Hotkeys that are active only while the game is the active window
+- Hotkeys that are active only while the game is the active window; each can be changed in Settings, whatever language the keyboard types
 - `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard;
   press again up to five times a second if it did not take, while holding the key sends it only once
 - Lives in the system tray, with no taskbar button. `Alt+Shift+P` in game shows the window over the game,
@@ -91,37 +91,39 @@ Phase 1A (price check) is in progress:
   15)"). The mods are folded away
 - Tray / Overview: price check item text already on the clipboard
 
-Phase 1B (panel prices) is in progress:
+- With a build chosen, each listing shows what it would change in your DPS and effective HP. Sort by price, DPS,
+  effective HP or value (what it gains for each divine). The items come with the listings, so this asks the trade
+  site nothing more
+- History page: the last 100 items you checked, what they were worth then and at the check before. Opening one checks
+  it again with the same mods ticked, without the game. Kept on this computer only (`price-history.json`)
 
-- While the game is in front, the left 55% of the game picture is read about once a second with the
-  OCR built into Windows (`native/ocr`, a small Rust program; no game memory, no key presses)
-- Item names on text panels (e.g. "3x Gemcutter's Prism") are matched to poe.ninja prices, allowing
-  small OCR slips; panel titles, cost columns and chat are ignored
-- Prices show only on the Ritual favours window and the Expedition vendors (Tujen, Gwennen, Rog,
-  Dannig), recognised by their titles and buttons; the Currency Exchange, stash, inventory and chat
-  get none
-- Price tags are pinned next to each name, with the total for stacks and the most valuable row
-  highlighted; unchanged pictures skip OCR, and reads slow down when nothing is found
-- Ritual's picture grid (no names): the 12 x 10 grid is found under the "Favours" title and lined
-  up with its own grid lines; every spot is compared, over all the cells an item covers, with the
-  saved pictures of every priced item (poe.ninja's ~600 stackables and ~500 uniques), a few pixels
-  either way. Only clear matches get a tag. Greyed-out items (not affordable or usable yet) are
-  matched by brightness alone, so they get a tag too. Stack counts the OCR reads in a cell's corner
-  multiply the price
-- Unique prices come from poe.ninja's listings and always show as approximate (~): the rolls are
-  not visible in the grid. Where a picture has several bases, the cheapest is shown. Rare and magic
-  gear shows no price
-- Once the Favours window is found, a quick look (about 6 ms, twelve times a second) checks that its
-  grid lines or title are still there, so the tags go within about 0.1 s of closing it; the pictures
-  are matched again (about 0.2 s) only when they change, and the whole panel is read every 3 s. A tag
-  stays for 1.5 s after its picture is last seen, so an item's description passing over the grid does
-  not make it blink. The overlay is left
-  out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots
+Prices on Ritual and Expedition:
+
+- One key (F6 at first) reads the screen once and pins prices on the Ritual favours window or the Expedition panel
+  that is open: Runeshape Combinations and the vendors. Nothing is read without a key press, as GGG's third-party
+  policy asks. The tags go when you press Esc or Space, walk, click elsewhere, or after 30 seconds; pressing the key
+  again reads again
+- The left 55% of the game picture is read with the OCR built into Windows (`native/ocr`, a small Rust program; no
+  game memory, no key presses). A second reading of the same picture at another size catches what the first missed.
+  Prices are up in about 0.1 to 0.35 s
+- Expedition: rows such as "3x Gemcutter's Prism" are matched to poe.ninja prices by the whole name, allowing small
+  OCR slips. The total of a stack is shown and the most valuable row highlighted; a row without a price gets a "?"
+- The Currency Exchange, stash, inventory and chat get no prices
+- Ritual's picture grid (no names): the 12 x 10 grid is found by the "Favours" title, the tribute counter or the button
+  under it, and lined up with its own grid lines; every spot is compared with the saved pictures of every priced item
+  (poe.ninja's stackables and uniques). Only clear matches get a tag. Greyed-out items are matched by brightness alone.
+  Stack counts the OCR reads in a cell's corner multiply the price
+- Unique prices come from poe.ninja's listings and always show as approximate (~): the rolls are not visible in the
+  grid. Where a picture has several bases, the cheapest is shown. Rare and magic gear shows no price
+- The overlay is left out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots
   and streams do not show them either
 
 Tools page:
 
 - Saved stash searches: one key types a text in the search box of the open stash or vendor (Ctrl+F, the text, Enter)
+- Find the waystones you can run: one key (F7 at first) searches the open stash tab for waystones with none of the mods
+  you marked dangerous; leaving out careful mods and asking for a good one are switches. The search is made from the
+  shortest pieces of text that fit only those mods, and what does not fit in the search box is listed
 - Chat commands of your own, one line for each key press: commands (`/...`) or an answer to the last whisper
   (`@last ...`). POEasy never posts in public chat and never sends two lines with one key
 - Experience penalty of the zone at your level, over the game. Off until you switch it on: it reads the game's log
@@ -286,7 +288,7 @@ The installer is not code-signed yet, so Windows SmartScreen warns on first inst
 | `src/main/updater.ts` | Background updates from GitHub Releases (electron-updater) |
 | `src/main/prices/` | poe.ninja exchange prices: parsing, cache, refresh schedule |
 | `src/main/pricecheck/` | Copy item, parse item text, match trade stats, search the trade site |
-| `src/main/scan/` | Panel prices: screen reader client, OCR line matching, scan loop |
+| `src/main/scan/` | Prices on Ritual and Expedition: screen reader client, row and grid matching, one read per key press |
 | `native/ocr/` | `poeasy-ocr.exe`: screen copy (GDI) + Windows OCR, JSON lines over stdin/stdout |
 | `src/main/build/` | Build compare: build codes and links, PoB's build folder, engine client, build state |
 | `native/pob/` | `poeasy-pob.exe` + `bridge.lua`: runs Path of Building (MIT) headless, JSON lines over stdin/stdout |

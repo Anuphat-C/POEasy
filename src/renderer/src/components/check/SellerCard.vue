@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import type { ListingSlot } from '@shared/build'
 import type { CheckFilters } from '@shared/pricecheck'
 import { compareWithSeller, type SellerItem, type SellerLine } from '@shared/sellerItem'
 import GameLines from './GameLines.vue'
@@ -14,6 +15,8 @@ const props = defineProps<{
   filters: Pick<CheckFilters, 'stats' | 'equipment'>
   /** The listing it belongs to: its top and bottom edge in the window. */
   row: { top: number; bottom: number }
+  /** What it changes in the player's build. */
+  impact?: ListingSlot | null
   /** False when more of a mod is not a good thing, as on a waystone. */
   judged: boolean
 }>()
@@ -110,7 +113,10 @@ watch(() => [props.item, props.row], place)
         </section>
       </div>
     </div>
-    <div v-if="totals.length || (hasYours && compared.missing.length)" class="strip">
+    <div v-if="impact?.chips.length || totals.length || (hasYours && compared.missing.length)" class="strip">
+      <p v-if="impact?.chips.length" class="on-build">
+        <span v-for="c in impact.chips" :key="c.key">{{ c.label }} <b class="num" :class="c.better ? 'better' : 'worse'">{{ c.text }}</b></span>
+      </p>
       <ul v-if="totals.length" class="totals">
         <li v-for="(l, i) in totals" :key="i">
           {{ l.text }}<span v-if="l.yours !== null" class="num" :class="l.verdict"> (yours {{ l.yours }})</span>
@@ -343,6 +349,15 @@ section {
   color: var(--bone-dim);
   font-size: var(--t-sm);
   line-height: 1.35;
+}
+.on-build {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
+  color: var(--bone);
+}
+.on-build + * {
+  margin-top: 4px;
 }
 .totals {
   display: grid;

@@ -16,8 +16,8 @@ const props = withDefaults(
     quantity?: number
     confidence?: 'sure' | 'unsure' | 'unknown'
     best?: boolean
-    /** Small tag, for pictures in a grid. */
-    compact?: boolean
+    /** Smaller tags over the game: behind a row of text, or on a picture in a grid. */
+    size?: 'row' | 'cell'
     /** Writes the currency's name after the number. */
     named?: boolean
   }>(),
@@ -37,7 +37,7 @@ const label = computed(() =>
 <template>
   <span
     class="tag"
-    :class="[`is-${confidence}`, { 'is-best': best, compact }, shown ? `cur-${shown.currency}` : 'cur-none']"
+    :class="[`is-${confidence}`, { 'is-best': best }, size, shown ? `cur-${shown.currency}` : 'cur-none']"
     :aria-label="label"
   >
     <template v-if="shown">
@@ -97,27 +97,39 @@ const label = computed(() =>
   font-size: var(--t-xs);
   color: var(--bone-dim);
 }
-.compact {
-  gap: 3px;
-  height: 18px;
-  padding: 0 4px 0 3px;
+.row {
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+}
+.row .orb {
+  width: 17px;
+  height: 17px;
+}
+.row .amount {
+  font-size: 15px;
+}
+.cell {
+  gap: 2px;
+  height: 16px;
+  padding: 0 3px 0 2px;
   border-left-width: 2px;
 }
-.compact .orb {
-  width: 13px;
-  height: 13px;
+.cell .orb {
+  width: 11px;
+  height: 11px;
 }
-.compact .amount {
-  font-size: 12px;
+.cell .amount {
+  font-size: 11px;
 }
-.compact .each {
+.cell .each {
   display: none;
 }
 .is-unsure {
   opacity: 0.62;
 }
 /* Over a picture a see-through tag is hard to read; the ~ says it is approximate. */
-.compact.is-unsure {
+.cell.is-unsure {
   opacity: 0.9;
 }
 .is-unsure .amount::before {

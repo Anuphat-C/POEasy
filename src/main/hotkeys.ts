@@ -32,6 +32,9 @@ export class Hotkeys {
   }
 
   setConfig(config: HotkeyConfig): void {
+    // What was wrong with a key says nothing about the one that replaced it.
+    const failed = Object.fromEntries(Object.entries(this.status.failed).filter(([k]) => config[k as keyof HotkeyConfig] === this.config[k as keyof HotkeyConfig]))
+    this.status = { ...this.status, failed }
     this.config = config
     this.apply()
   }

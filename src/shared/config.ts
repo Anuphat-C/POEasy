@@ -1,11 +1,14 @@
 import type { BuildSource } from './build'
 import { type CheatSheet, HUD_PLACES, type HudPlace, MAP_MARKS, MAX_SEARCH, type MarkedMod, type SavedCommand, type SavedSearch } from './tools'
+import type { WaystoneSearchConfig } from './waystoneSearch'
 
 export interface HotkeyConfig {
   /** Copies the hovered item and opens the price check. */
   priceCheck: string
   /** Types /hideout in the game's chat. */
   hideout: string
+  /** Shows prices on the Ritual or Expedition panel that is open. */
+  panelPrices: string
   /** Opens the POEasy window. */
   openApp: string
   /** Shows sample price tags over the game for a few seconds to check overlay alignment. */
@@ -29,8 +32,6 @@ export interface AppConfig {
   startMinimized: boolean
   /** Check for, and download, new versions in the background. Installing always waits for the user or for quit. */
   autoUpdate: boolean
-  /** Read Ritual and Expedition panels on screen and pin prices next to the items. */
-  panelPrices: boolean
   /** The build items are compared against, or null when none is chosen. */
   buildSource: BuildSource | null
   /** Price check minimums start this many percent below the item's own values (0 = the exact value). */
@@ -39,6 +40,8 @@ export interface AppConfig {
   onePerSeller: boolean
   /** Waystone mods the player marked as dangerous, tricky or good. */
   mapMods: MarkedMod[]
+  /** The stash search made from them. */
+  waystoneSearch: WaystoneSearchConfig
   /** Texts for the stash search box. */
   searches: SavedSearch[]
   /** Chat commands of the player's own. */
@@ -63,6 +66,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   hotkeys: {
     priceCheck: 'Ctrl+D',
     hideout: 'F5',
+    panelPrices: 'F6',
     openApp: 'Alt+Shift+P',
     overlayCheck: 'Alt+Shift+O',
     timer: 'Alt+Shift+T',
@@ -73,11 +77,11 @@ export const DEFAULT_CONFIG: AppConfig = {
   smallCurrency: 'exalted',
   startMinimized: false,
   autoUpdate: true,
-  panelPrices: true,
   buildSource: null,
   statFillPercent: 10,
   onePerSeller: false,
   mapMods: [],
+  waystoneSearch: { hotkey: 'F7', careful: false, good: false },
   searches: [],
   commands: [],
   xpTracker: false,
@@ -107,6 +111,7 @@ export function mergeConfig(stored: unknown): AppConfig {
     hotkeys: {
       priceCheck: str(hk.priceCheck, DEFAULT_CONFIG.hotkeys.priceCheck),
       hideout: str(hk.hideout, DEFAULT_CONFIG.hotkeys.hideout),
+      panelPrices: str(hk.panelPrices, DEFAULT_CONFIG.hotkeys.panelPrices),
       openApp: str(hk.openApp, DEFAULT_CONFIG.hotkeys.openApp),
       overlayCheck: str(hk.overlayCheck, DEFAULT_CONFIG.hotkeys.overlayCheck),
       timer: str(hk.timer, DEFAULT_CONFIG.hotkeys.timer),
@@ -117,7 +122,6 @@ export function mergeConfig(stored: unknown): AppConfig {
     smallCurrency: s.smallCurrency === 'chaos' ? 'chaos' : 'exalted',
     startMinimized: s.startMinimized === true,
     autoUpdate: s.autoUpdate !== false,
-    panelPrices: s.panelPrices !== false,
     buildSource: mergeBuildSource(s.buildSource),
     statFillPercent:
       typeof s.statFillPercent === 'number' && Number.isFinite(s.statFillPercent)
@@ -128,6 +132,7 @@ export function mergeConfig(stored: unknown): AppConfig {
       const mark = MAP_MARKS.find((k) => k === m.mark)
       return mark && text(m.text, 500) ? { text: text(m.text, 500), mark } : null
     }, 500),
+    waystoneSearch: mergeWaystoneSearch(s.waystoneSearch),
     searches: list(s.searches, (e) =>
       text(e.id, 60) ? { id: text(e.id, 60), name: text(e.name, 60), text: text(e.text, MAX_SEARCH), hotkey: hotkeyOf(e.hotkey) } : null
     ),
@@ -143,6 +148,12 @@ export function mergeConfig(stored: unknown): AppConfig {
       /^[\w-]+\.(png|jpe?g|webp|gif)$/i.test(text(e.file, 100)) && text(e.id, 60) ? { id: text(e.id, 60), name: text(e.name, 100), file: text(e.file, 100) } : null
     , 30)
   }
+}
+
+function mergeWaystoneSearch(v: unknown): WaystoneSearchConfig {
+  if (!v || typeof v !== 'object') return { ...DEFAULT_CONFIG.waystoneSearch }
+  const w = v as Partial<WaystoneSearchConfig>
+  return { hotkey: hotkeyOf(w.hotkey), careful: w.careful === true, good: w.good === true }
 }
 
 function mergeBuildSource(v: unknown): BuildSource | null {

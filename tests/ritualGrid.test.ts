@@ -6,9 +6,9 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { isPackaged: false, getAppPath: () => '' } }))
 import type { PriceEntry } from '../src/shared/types'
 import type { OcrLine } from '../src/main/scan/matcher'
-import { type GridLook, type GridResult, GridMemory, HOLD_MS, gridMatches, ritualGridGuess } from '../src/main/scan/ritualGrid'
+import { type GridResult, gridMatches, ritualGridGuess } from '../src/main/scan/ritualGrid'
 import { OcrClient } from '../src/main/scan/ocrClient'
-import { PanelScanner, type PanelLabels } from '../src/main/scan/panelScanner'
+import { type PanelLabels, PanelReader } from '../src/main/scan/panelReader'
 import { buildCatalog } from '../src/main/scan/matcher'
 
 const entry = (name: string, divine: number): PriceEntry => ({
@@ -22,6 +22,10 @@ const entry = (name: string, divine: number): PriceEntry => ({
   volume: null,
   change7d: null
 })
+const line = (...parts: [text: string, x: number, w: number][]): OcrLine => ({
+  text: parts.map((p) => p[0]).join(' '),
+  words: parts.map(([text, x, w]) => ({ text, x, y: 0, w, h: 19 }))
+})
 const word = (text: string, x: number, y: number, w = 10, h = 12): OcrLine => ({ text, words: [{ text, x, y, w, h }] })
 
 describe('ritualGridGuess', () => {
@@ -31,11 +35,21 @@ describe('ritualGridGuess', () => {
     expect(g.rows).toBe(10)
     expect(g.x).toBeCloseTo(307.4, 0)
     expect(g.y).toBe(266)
-    const small = ritualGridGuess([word('Favours', 500, 100, 70, 14)], 720)!
+    const small = ritualGridGuess([word('FAVOURS', 500, 100, 70, 14)], 720)!
     expect(small.cell).toBeCloseTo(35.07, 1)
   })
-  it('needs the title', () => {
-    expect(ritualGridGuess([word('TRIBUTE', 600, 220)], 1080)).toBeNull()
+  it('finds the same place without the title, from the tribute counter or the button', () => {
+    const down = (l: OcrLine, y: number): OcrLine => ({ ...l, words: l.words.map((w) => ({ ...w, y })) })
+    const counter = down(line(['4,943', 578, 55], ['TRIBUTE', 642, 87]), 218)
+    const button = down(line(['OFFER', 526, 42], ['TRIBUTE', 573, 59], ['TO', 636, 20], ['THE', 660, 27], ['KING', 691, 35]), 879)
+    for (const l of [counter, button]) {
+      const g = ritualGridGuess([l], 1080)!
+      expect(Math.abs(g.x - 307.4)).toBeLessThan(2)
+      expect(Math.abs(g.y - 266)).toBeLessThan(2)
+    }
+  })
+  it('needs one of them, not the objective "Ritual Favours"', () => {
+    expect(ritualGridGuess([line(['Ritual', 623, 30], ['Favours', 656, 41]), word('Tribute: 40', 600, 220)], 1080)).toBeNull()
   })
 })
 
@@ -115,129 +129,81 @@ describe.skipIf(!local)('Ritual grid on a real screenshot', () => {
   })
 })
 
-describe('PanelScanner on the Ritual window', () => {
-  it('asks for the grid under the title and labels what it matches', async () => {
-    const lines = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
-    const grid = vi.fn(async () => ({ x: 307, y: 266, cell: 52.6, cells: [{ col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 }] }))
-    const ocr = { unavailable: null, read: async () => ({ changed: true, fingerprint: 'a', lines, ms: 5 }), grid } as unknown as OcrClient
-    const scanner = new PanelScanner(ocr, {
-      area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
-      catalog: () => buildCatalog([entry('Divine Orb', 1)]),
-      gridItems: () => new Map([['Art/G', [entry('Omen of Greater Exaltation', 0.2)]]])
-    })
-    const labels = new Promise<PanelLabels>((resolve) => scanner.once('labels', resolve))
-    scanner.setActive(true, true)
-    const got = await labels
-    scanner.dispose()
-    expect(grid).toHaveBeenCalledWith(expect.objectContaining({ cols: 12, rows: 10, y: 266 }))
-    expect(got.matches.map((m) => [m.entry.name, m.place, m.box.y])).toEqual([['Omen of Greater Exaltation', 'cell', 266 + 9 * 52.6]])
-  })
-})
-
-describe('PanelScanner fast Ritual reads', () => {
-  const lines = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
-  const hit = { x: 307, y: 266, cell: 52.6, print: 'p', cells: [{ col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 }] }
-  const open: GridLook = { lines: 0.85, changed: false, sameHead: true, head: 'h' }
-  const gone: GridLook = { lines: 0.18, changed: true, sameHead: false, head: 'x' }
-  const scan = (looks: GridLook[]) => {
-    const read = vi.fn(async () => ({ changed: true, fingerprint: 'a', lines: read.mock.calls.length > 1 ? [] : lines, ms: 5 }))
-    const grid = vi.fn(async () => hit)
-    const look = vi.fn(async () => looks.shift() ?? gone)
-    const scanner = new PanelScanner({ unavailable: null, read, grid, look } as unknown as OcrClient, {
-      area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
-      catalog: () => buildCatalog([entry('Divine Orb', 1)]),
-      gridItems: () => new Map([['Art/G', [entry('Omen of Greater Exaltation', 0.2)]]])
-    })
-    const shown: number[] = []
-    const cleared = new Promise<void>((resolve) =>
-      scanner.on('labels', (l: PanelLabels) => {
-        shown.push(l.matches.length)
-        if (!l.matches.length) resolve()
-      })
-    )
-    scanner.setActive(true, true)
-    return { read, grid, look, shown, scanner, cleared }
-  }
-
-  it('matches pictures again only when they changed, and drops the tags at the first look without a window', async () => {
-    const s = scan([{ ...open, changed: true }, open, open, open])
-    await s.cleared
-    s.scanner.dispose()
-    // One full read with its grid, one grid for the change, then looks alone: no wait for another read.
-    expect(s.read).toHaveBeenCalledTimes(1)
-    expect(s.grid).toHaveBeenCalledTimes(2)
-    expect(s.look).toHaveBeenCalledTimes(5)
-    expect(s.shown).toEqual([1, 0])
-  })
-
-  it('keeps the tags while the title still shows under a huge description', async () => {
-    const s = scan([open, { ...open, lines: 0.28 }, { ...open, lines: 0.28 }, open])
-    await s.cleared
-    s.scanner.dispose()
-    expect(s.look).toHaveBeenCalledTimes(5)
-    expect(s.shown).toEqual([1, 0])
-  })
-})
-
-describe('steady Ritual tags', () => {
+describe('PanelReader', () => {
+  const title = [word('FAVOURS', 576, 143, 94, 19), word('4,943 TRIBUTE', 578, 220)]
+  const rows = (...texts: string[]): OcrLine[] =>
+    texts.map((text, i) => ({ text, words: text.split(' ').map((t, j, all) => ({ text: t, x: 485 - (all.length - j) * 60, y: 100 + i * 42, w: 60, h: 14 })) }))
   const items = new Map([
-    ['Art/A', [entry('Omen of Amelioration', 0.1)]],
-    ['Art/B', [entry('Omen of Light', 2)]]
+    ['Art/G', [entry('Omen of Greater Exaltation', 0.2)]],
+    ['Art/L', [entry('Omen of Light', 2)]]
   ])
-  type Cell = GridResult['cells'][number]
-  const cell = (col: number, row: number, key: string, more: Partial<Cell> = {}): Cell => ({ col, row, key, score: 0.95, second: 0.6, ...more })
-  const found = (cells: Cell[], lines: OcrLine[] = []) => gridMatches({ x: 300, y: 200, cell: 50, cells }, items, lines)
-  const names = (ms: ReturnType<typeof found>): string[] => ms.map((m) => `${m.cell!.col},${m.cell!.row} ${m.quantity}x ${m.entry.name} ${m.confidence}`)
-
-  it('keeps a covered cell for a moment, then lets it go', () => {
-    const mem = new GridMemory()
-    const both = names(mem.steady(found([cell(0, 0, 'Art/A'), cell(1, 2, 'Art/B')]), 0))
-    expect(both).toHaveLength(2)
-    expect(names(mem.steady(found([cell(1, 2, 'Art/B')]), 300))).toEqual(both)
-    expect(names(mem.steady(found([cell(1, 2, 'Art/B')]), HOLD_MS))).toEqual(both)
-    expect(names(mem.steady(found([cell(1, 2, 'Art/B')]), HOLD_MS + 1))).toEqual([both[1]])
-  })
-
-  it('does not let one read change a count or its certainty', () => {
-    const mem = new GridMemory()
-    const first = names(mem.steady(found([cell(0, 0, 'Art/A')], [word('3', 302, 203)]), 0))
-    expect(first).toEqual(['0,0 3x Omen of Amelioration sure'])
-    expect(names(mem.steady(found([cell(0, 0, 'Art/A', { second: 0.9 })]), 250))).toEqual(first)
-  })
-
-  it('shows a new item at once, also when it covers the old one', () => {
-    const mem = new GridMemory()
-    mem.steady(found([cell(0, 0, 'Art/A')]), 0)
-    expect(names(mem.steady(found([cell(0, 0, 'Art/B')]), 250))).toEqual(['0,0 1x Omen of Light sure'])
-    mem.steady(found([cell(1, 1, 'Art/A')]), 500)
-    expect(names(mem.steady(found([cell(0, 0, 'Art/B', { w: 2, h: 3 })]), 750))).toEqual(['0,0 1x Omen of Light sure'])
-  })
-
-  it('sends the tags once while the mouse passes over the items', async () => {
-    const a = cell(0, 0, 'Art/A')
-    const b = cell(1, 2, 'Art/B')
-    const reads = [[a, b], [b], [a, b], [a], [a, b], [b], [a, b]]
-    const lines = [word('FAVOURS', 576, 143, 94, 19), word('Omen of Light', 700, 400, 90, 14)]
-    let done = (): void => undefined
-    const all = new Promise<void>((resolve) => (done = resolve))
-    const grid = vi.fn(async () => {
-      const cells = reads.shift()
-      if (!cells) done()
-      return { x: 307, y: 266, cell: 52.6, cells: cells ?? [a, b] }
-    })
-    const look = async (): Promise<GridLook> => ({ lines: 0.6, changed: true, sameHead: true, head: 'h' })
-    const ocr = { unavailable: null, read: async () => ({ changed: true, fingerprint: 'a', lines, ms: 5 }), grid, look } as unknown as OcrClient
-    const scanner = new PanelScanner(ocr, {
+  const cells = [
+    { col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 },
+    { col: 1, row: 0, key: 'Art/L', score: 0.93, second: 0.8 }
+  ]
+  const setup = (first: OcrLine[], second: OcrLine[] = first) => {
+    const read = vi.fn(async () => ({ lines: first, ms: 5 }))
+    const again = vi.fn(async () => ({ lines: second, ms: 5 }))
+    const grid = vi.fn(async () => ({ x: 307, y: 266, cell: 52.6, cells }))
+    const reader = new PanelReader({ unavailable: null, read, again, grid } as unknown as OcrClient, {
       area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
-      catalog: () => buildCatalog([entry('Omen of Light', 2)]),
+      catalog: () => buildCatalog([entry('Divine Orb', 1), entry('Exalted Orb', 0.01)]),
       gridItems: () => items
     })
-    const sent: number[] = []
-    scanner.on('labels', (l: PanelLabels) => sent.push(l.matches.length))
-    scanner.setActive(true, true)
-    await all
-    scanner.dispose()
-    expect(sent).toEqual([2])
+    const shown: string[][] = []
+    reader.on('labels', (l: PanelLabels) => shown.push(l.matches.map((m) => `${m.quantity}x ${m.entry.name}`)))
+    return { reader, read, again, grid, shown }
+  }
+
+  it('copies the screen once for each press and never by itself', async () => {
+    const s = setup(title)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(s.read).not.toHaveBeenCalled()
+    expect(await s.reader.press()).toBe('shown')
+    expect(s.read).toHaveBeenCalledTimes(1)
+    expect(s.again).not.toHaveBeenCalled()
+    expect(s.grid).toHaveBeenCalledWith(expect.objectContaining({ cols: 12, rows: 10, y: 266 }))
+    expect(s.shown).toEqual([['1x Omen of Greater Exaltation', '1x Omen of Light']])
+    await new Promise((r) => setTimeout(r, 30))
+    expect(s.read).toHaveBeenCalledTimes(1)
+  })
+  it('reads the same picture once more when the title was missed', async () => {
+    const s = setup([], title)
+    expect(await s.reader.press()).toBe('shown')
+    expect(s.read).toHaveBeenCalledTimes(1)
+    expect(s.again).toHaveBeenCalledTimes(1)
+  })
+  it('shows Expedition rows at once and completes them', async () => {
+    const s = setup(rows('Divine Orb', '2x Exalted Orb', '1x Divine Orb'), rows('3x Divine Orb', '2x Exalted Orb', '1x Divine Orb'))
+    expect(await s.reader.press()).toBe('shown')
+    expect(s.shown).toEqual([
+      ['1x Divine Orb', '2x Exalted Orb', '1x Divine Orb'],
+      ['3x Divine Orb', '2x Exalted Orb', '1x Divine Orb']
+    ])
+    expect(s.grid).not.toHaveBeenCalled()
+  })
+  it('takes the old prices away when the panel is gone, and says so', async () => {
+    const s = setup(title)
+    await s.reader.press()
+    s.read.mockResolvedValue({ lines: [], ms: 5 })
+    s.again.mockResolvedValue({ lines: [], ms: 5 })
+    expect(await s.reader.press()).toBe('no-panel')
+    expect(s.shown.at(-1)).toEqual([])
+  })
+  it('drops the tag of a favour that is clicked, and all of them on any other click', async () => {
+    const s = setup(title)
+    await s.reader.press()
+    s.reader.clicked(307 + 60, 266 + 10)
+    expect(s.shown.at(-1)).toEqual(['1x Omen of Greater Exaltation'])
+    s.reader.clicked(600, 200)
+    expect(s.shown.at(-1)).toEqual([])
+  })
+  it('does not bring back tags the player closed while the read was under way', async () => {
+    const s = setup(title)
+    const press = s.reader.press()
+    s.reader.clear()
+    await press
+    expect(s.shown).toEqual([])
   })
 })
 

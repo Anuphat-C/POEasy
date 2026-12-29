@@ -4,12 +4,10 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { app } from 'electron'
 import type { OcrLine } from './matcher'
-import type { GridGuess, GridIcon, GridLook, GridResult } from './ritualGrid'
+import type { GridGuess, GridIcon, GridResult } from './ritualGrid'
 
 export interface ReadResult {
-  changed: boolean
-  fingerprint?: string
-  lines?: OcrLine[]
+  lines: OcrLine[]
   ms: number
 }
 
@@ -46,20 +44,22 @@ export class OcrClient {
 
   constructor(private readonly exe = ocrExecutable()) {}
 
-  read(rect: { x: number; y: number; width: number; height: number }, scale: number, since?: string): Promise<ReadResult> {
-    return this.send({
+  /** Copies a part of the screen once and reads its text. `path` reads a saved screenshot instead. */
+  read(rect: { x: number; y: number; width: number; height: number }, scale: number, path?: string): Promise<ReadResult> {
+    return this.text({
       cmd: 'read',
       x: Math.round(rect.x),
       y: Math.round(rect.y),
       w: Math.round(rect.width),
       h: Math.round(rect.height),
       scale,
-      ...(since ? { since } : {})
+      ...(path ? { path } : {})
     })
   }
 
-  readFile(path: string, scale = 1): Promise<ReadResult> {
-    return this.send({ cmd: 'read-file', path, scale })
+  /** Reads the picture of the last `read` once more at another size; the screen is not looked at. */
+  again(scale: number): Promise<ReadResult> {
+    return this.text({ cmd: 'again', scale })
   }
 
   /** The pictures the grid is compared with. */
@@ -80,7 +80,8 @@ export class OcrClient {
   }
 
   /**
-   * Matches the pictures in a grid on screen (or in a saved screenshot, `path`) against the icons.
+   * Matches the pictures in a grid against the icons, on the picture of the last `read` (or on a
+   * saved screenshot, `path`).
    * `guess` may be a few pixels off; the reader lines it up with the grid's own lines.
    */
   async grid(guess: GridGuess, path?: string, reach = Math.max(4, Math.round(guess.cell * 0.2))): Promise<GridResult> {
@@ -99,21 +100,8 @@ export class OcrClient {
       x: Number(res.x),
       y: Number(res.y),
       cell: Number(res.cell),
-      cells: (res.cells as GridResult['cells']) ?? [],
-      print: res.print as string | undefined
+      cells: (res.cells as GridResult['cells']) ?? []
     }
-  }
-
-  /** Whether a grid found before is still on screen and unchanged; takes some milliseconds. */
-  async look(guess: GridGuess, since?: string, head?: string, path?: string): Promise<GridLook> {
-    const res = await this.request({
-      cmd: 'look',
-      ...guess,
-      ...(since ? { since } : {}),
-      ...(head ? { head } : {}),
-      ...(path ? { path } : {})
-    })
-    return { lines: Number(res.lines), changed: res.changed === true, sameHead: res.sameHead === true, head: String(res.head) }
   }
 
   dispose(): void {
@@ -149,14 +137,9 @@ export class OcrClient {
     return child
   }
 
-  private async send(req: Record<string, unknown>): Promise<ReadResult> {
+  private async text(req: Record<string, unknown>): Promise<ReadResult> {
     const msg = await this.request(req)
-    return {
-      changed: msg.changed as boolean,
-      fingerprint: msg.fingerprint as string | undefined,
-      lines: msg.lines as OcrLine[] | undefined,
-      ms: msg.ms as number
-    }
+    return { lines: (msg.lines as OcrLine[]) ?? [], ms: Number(msg.ms) }
   }
 
   private request(req: Record<string, unknown>, timeoutMs = TIMEOUT_MS): Promise<Record<string, unknown>> {

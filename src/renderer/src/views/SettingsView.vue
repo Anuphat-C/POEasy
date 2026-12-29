@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { timeAgo } from '@shared/format'
 import { type AppConfig, type HotkeyConfig, STAT_FILL_CHOICES } from '@shared/config'
+import { HOTKEY_LABELS, sharedWith } from '@shared/hotkeys'
 import type { AppState, ArtDownloadState, League } from '@shared/types'
 import HotkeyInput from '../components/HotkeyInput.vue'
 
@@ -20,12 +21,12 @@ onMounted(async () => {
   }
 })
 
-const hotkeyRows: { key: keyof HotkeyConfig; label: string }[] = [
-  { key: 'priceCheck', label: 'Price check hovered item' },
-  { key: 'hideout', label: 'Go to your hideout' },
-  { key: 'openApp', label: 'Open or hide POEasy' },
-  { key: 'overlayCheck', label: 'Check overlay position' }
-]
+const hotkeyRows: (keyof HotkeyConfig)[] = ['priceCheck', 'panelPrices', 'hideout', 'openApp', 'overlayCheck']
+/** Why a key does not work, as far as known now. */
+function hotkeyProblem(key: keyof HotkeyConfig): string {
+  const other = sharedWith(props.state.config, key)
+  return other ? `Also set for “${other}”. Choose another key for one of them.` : (props.state.hotkeys.failed[key] ?? '')
+}
 
 const u = computed(() => props.state.update)
 const updateLine = computed(() => {
@@ -124,6 +125,19 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
     </section>
 
     <section>
+      <h2>Hotkeys</h2>
+      <p class="muted">
+        Click a key, then press the new one: F1 to F12 alone, or any key with Ctrl, Alt or Shift. Esc cancels. Keys for searches, commands and the stopwatch are on
+        the Tools page.
+      </p>
+      <div v-for="key in hotkeyRows" :key="key" class="row">
+        <span>{{ HOTKEY_LABELS[key] }}</span>
+        <HotkeyInput :value="state.config.hotkeys[key]" :label="HOTKEY_LABELS[key]" @change="setHotkey(key, $event)" />
+        <span v-if="hotkeyProblem(key)" class="error-text">{{ hotkeyProblem(key) }}</span>
+      </div>
+    </section>
+
+    <section>
       <h2>Small prices</h2>
       <p class="muted">Items worth less than one divine are shown in this currency.</p>
       <div class="choice" role="radiogroup" aria-label="Currency for small prices">
@@ -159,32 +173,16 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
     </section>
 
     <section>
-      <h2>Hotkeys</h2>
-      <p class="muted">Click a key, then press the new combination. Esc cancels.</p>
-      <div v-for="h in hotkeyRows" :key="h.key" class="row">
-        <span>{{ h.label }}</span>
-        <HotkeyInput :value="state.config.hotkeys[h.key]" @change="setHotkey(h.key, $event)" />
-        <span v-if="state.hotkeys.failed[h.key]" class="error-text">{{ state.hotkeys.failed[h.key] }}</span>
-      </div>
-    </section>
-
-    <section>
-      <h2>Panel prices</h2>
-      <label class="check">
-        <input
-          type="checkbox"
-          :checked="state.config.panelPrices"
-          @change="update({ panelPrices: ($event.target as HTMLInputElement).checked })"
-        />
-        Show prices next to items on Ritual and Expedition panels
-      </label>
+      <h2>Ritual and Expedition prices</h2>
+      <p class="muted">
+        Open the Ritual favours window or the Expedition rune page and press <kbd>{{ state.config.hotkeys.panelPrices }}</kbd>. The prices go away when you close the
+        panel, walk on or click; press again after a reroll or after scrolling. You can choose another key under Hotkeys above.
+      </p>
       <p class="muted small">
-        While the game is the active window, POEasy reads the left half of the game picture about once a
-        second, the same way a screenshot does. It never reads game memory or presses keys for you.
+        Each press reads the left half of the game picture once, the same way a screenshot does. POEasy never reads it on its own, never reads game memory and never
+        plays for you.
       </p>
-      <p v-if="state.panel.status === 'unavailable' || state.panel.status === 'error'" class="error-text">
-        {{ state.panel.message }}
-      </p>
+      <p v-if="state.panel.status !== 'ready'" class="error-text">{{ state.panel.message }}</p>
     </section>
 
     <section>
@@ -275,7 +273,7 @@ section p {
 }
 .row {
   display: grid;
-  grid-template-columns: 200px auto 1fr;
+  grid-template-columns: 240px auto 1fr;
   align-items: center;
   gap: var(--space-3);
 }

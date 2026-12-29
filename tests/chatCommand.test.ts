@@ -48,7 +48,7 @@ describe('chat commands', () => {
   })
   it('tells the game the letter of a hotkey is up, and only that', () => {
     const sent: KeyEvent[][] = []
-    for (const accel of ['Alt+D', 'Alt+;']) letGo(accel, (e) => sent.push(e) > 0)
+    for (const accel of ['Alt+D', 'Alt+MediaPlayPause']) letGo(accel, (e) => sent.push(e) > 0)
     expect(sent).toEqual([[{ vk: 0x44, up: true }]])
   })
   it('runs once while a key is held', () => {
@@ -62,6 +62,6 @@ describe('chat commands', () => {
     expect(ran).toBe(2)
   })
   it('knows the key of a hotkey', () => {
-    expect(['F5', 'F24', 'Alt+Shift+T', 'Ctrl+1', 'Alt+Space', 'Alt+;'].map(keyOf)).toEqual([0x74, 0x87, 0x54, 0x31, 0x20, null])
+    expect(['F5', 'F24', 'Alt+Shift+T', 'Ctrl+1', 'Alt+Space', 'Alt+MediaPlayPause'].map(keyOf)).toEqual([0x74, 0x87, 0x54, 0x31, 0x20, null])
   })
 })

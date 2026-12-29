@@ -14,6 +14,7 @@ import LookUp from './components/check/LookUp.vue'
 import MapMods from './components/check/MapMods.vue'
 import TryOn from './components/check/TryOn.vue'
 import SellerCard from './components/check/SellerCard.vue'
+import { LISTING_ORDERS, type ListingOrder, listingRows, percentText } from '@shared/listingOrder'
 import UniquePicker from './components/check/UniquePicker.vue'
 import { WARM_UP_VIEW } from './components/check/warmUp'
 
@@ -334,6 +335,16 @@ const replacingName = computed(() => {
   const r = activeSlot.value?.replacing
   return r ? (r.title ?? r.name) : null
 })
+
+// ----- listings on the build -----
+const order = ref<ListingOrder>('price')
+const impacts = computed(() => (Object.values(view.value?.impacts?.by ?? {}).some((s) => s?.length) ? view.value!.impacts : null))
+const rows = computed(() => {
+  const r = view.value?.result
+  return r ? listingRows(r.listings, r.ignoredCheap, impacts.value, activeSlot.value?.slot ?? null, order.value) : []
+})
+const pointedImpact = computed(() => rows.value.find((r) => r.listing.id === pointed.value?.id)?.impact ?? null)
+const tone = (v: number | null): string => (v === null || Math.abs(v) < 0.05 ? '' : v > 0 ? 'rise' : 'fall')
 
 const kindLabel: Record<string, string> = {
   desecrated: 'desecrated',
@@ -662,20 +673,32 @@ const kindLabel: Record<string, string> = {
         </div>
 
         <section v-if="view.result?.listings.length" class="listings" aria-label="Cheapest listings">
+          <div v-if="impacts" class="order">
+            <span id="order-label">Sort by</span>
+            <div class="seg" role="radiogroup" aria-labelledby="order-label">
+              <button v-for="[id, name, hint] in LISTING_ORDERS" :key="id" role="radio" :aria-checked="order === id" :class="{ on: order === id }" :title="hint" @click="order = id">
+                {{ name }}
+              </button>
+            </div>
+          </div>
           <table @mouseleave="pointed = null">
             <thead>
               <tr>
                 <th scope="col" class="price-col">Price</th>
-                <th v-if="showItemLevel" scope="col" class="ilvl">Item level</th>
+                <template v-if="impacts">
+                  <th scope="col" class="gain">DPS</th>
+                  <th scope="col" class="gain">Eff. HP</th>
+                </template>
+                <th v-else-if="showItemLevel" scope="col" class="ilvl">Item level</th>
                 <th scope="col">Listed</th>
                 <th scope="col">Seller</th>
               </tr>
             </thead>
             <tbody>
               <tr
-                v-for="(l, i) in view.result.listings"
+                v-for="{ listing: l, ignored, impact } in rows"
                 :key="l.id"
-                :class="{ ignored: i < view.result.ignoredCheap, pointed: l.item && pointed?.id === l.id }"
+                :class="{ ignored, pointed: l.item && pointed?.id === l.id }"
                 :tabindex="l.item ? 0 : undefined"
                 @mouseenter="pointAt(l.id, $event)"
                 @focus="pointAt(l.id, $event)"
@@ -686,14 +709,21 @@ const kindLabel: Record<string, string> = {
                   <img v-if="iconFor(l.currency)" class="cur-icon" :src="iconFor(l.currency)!" alt="" />
                   <span class="cur">{{ cur(l.currency) }}</span>
                 </td>
-                <td v-if="showItemLevel" class="ilvl num">{{ l.itemLevel }}</td>
+                <template v-if="impacts">
+                  <td class="gain num" :class="tone(impact?.dps ?? null)">{{ impact ? percentText(impact.dps) : '' }}</td>
+                  <td class="gain num" :class="tone(impact?.ehp ?? null)">{{ impact ? percentText(impact.ehp) : '' }}</td>
+                </template>
+                <td v-else-if="showItemLevel" class="ilvl num">{{ l.itemLevel }}</td>
                 <td class="age">{{ timeAgo(Date.parse(l.indexed)) }}</td>
                 <td class="seller" :title="l.seller">{{ l.seller.replace(/#\d+$/, '') }}</td>
               </tr>
             </tbody>
           </table>
-          <p v-if="hasSellerItems" class="note tip">Point at a listing to see the item as in the game, with yours at the edge.</p>
-          <SellerCard v-if="pointed && pointedItem" :item="pointedItem" :filters="filters" :row="pointed" :judged="!isWaystone" />
+          <p v-if="hasSellerItems" class="note tip">
+            Point at a listing to see the item as in the game, with yours at the edge.
+            <template v-if="impacts"> DPS and effective HP are what it changes in {{ compare?.buildName ?? 'your build' }}, against what you wear now.</template>
+          </p>
+          <SellerCard v-if="pointed && pointedItem" :item="pointedItem" :impact="pointedImpact" :filters="filters" :row="pointed" :judged="!isWaystone" />
         </section>
         </template>
       </div>
@@ -1068,6 +1098,22 @@ body {
 }
 .listings tr.pointed td {
   background: var(--stone-2);
+}
+.order {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  color: var(--bone-dim);
+}
+.order .seg button {
+  height: 24px;
+}
+.gain {
+  width: 58px;
+}
+td.gain {
+  font-weight: 600;
 }
 .tip {
   margin: var(--space-2) 0 0;

@@ -115,6 +115,11 @@ export class StatIndex {
     return [...(group?.values() ?? [])].flat().flatMap((s) => (prefix && s.id.startsWith(prefix) ? [s.id] : []))
   }
 
+  /** Every stat of one kind as the trade site writes it. */
+  textsOf(type: string): string[] {
+    return [...(this.byCategory.get(type)?.values() ?? [])].flat().map((s) => s.text)
+  }
+
   get size(): number {
     let n = 0
     for (const m of this.byCategory.values()) n += m.size

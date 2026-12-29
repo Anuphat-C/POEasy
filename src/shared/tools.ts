@@ -1,3 +1,5 @@
+import type { WaystoneSearch } from './waystoneSearch'
+
 /** How the player feels about a waystone mod. */
 export type MapMark = 'danger' | 'warn' | 'good'
 /** From worst to best, the order they are listed in. */
@@ -40,6 +42,8 @@ export interface SavedSearch {
   /** Electron accelerator, or null for none. */
   hotkey: string | null
 }
+/** Stands for the search made from the marked waystone mods, among the ids of the player's own. */
+export const WAYSTONE_SEARCH_ID = 'waystones'
 /** The most characters the game's search box takes. */
 export const MAX_SEARCH = 250
 
@@ -132,4 +136,6 @@ export interface ToolsState {
   gameLog: GameLogState
   timer: OverlayHud['timer']
   craftLog: CraftLogState
+  /** The stash search made from the marked waystone mods. */
+  waystones: WaystoneSearch
 }

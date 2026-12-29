@@ -246,6 +246,24 @@ export interface BuildCompareView {
   dpsStat: string | null
 }
 
+/** What a seller's item would do for the build in one slot. */
+export interface ListingSlot {
+  slot: string
+  label: string
+  /** Change in percent; null when the build has none to begin with. */
+  dps: number | null
+  ehp: number | null
+  chips: ImpactChip[]
+}
+
+/** The listings of a search tried on the build one by one. */
+export interface ListingImpacts {
+  /** True until the last one is done. */
+  loading: boolean
+  /** By listing id; null for an item Path of Building cannot read. */
+  by: Record<string, ListingSlot[] | null>
+}
+
 export interface BuildSource {
   /** file: a build saved by Path of Building on this PC, reloaded when it changes. code: an imported code or link. */
   kind: 'file' | 'code'
@@ -319,26 +337,32 @@ function signed(n: number, digits = 0): string {
   return `${v > 0 ? '+' : '−'}${s}`
 }
 
+const percentOf = (r: BuildStatRow): number | null => r.percent ?? (r.before !== 0 ? (r.diff / Math.abs(r.before)) * 100 : null)
+
+/** The row a build's damage is judged by; undefined when nothing about it changes. */
+function dpsRowOf(rows: BuildStatRow[], dpsStat: string | null): BuildStatRow | undefined {
+  const of = (group: BuildStatRow['group'], stat: string): BuildStatRow | undefined => rows.find((r) => r.group === group && r.stat === stat)
+  return dpsStat === 'MinionFullDPS'
+    ? (of('minion', 'FullDPS') ?? of('minion', 'TotalDPS'))
+    : (of('player', dpsStat ?? 'CombinedDPS') ?? of('player', 'CombinedDPS') ?? of('player', 'TotalDPS') ?? of('minion', 'TotalDPS'))
+}
+
+/** Damage and effective HP in percent. A stat that is not among the rows does not change. */
+export function impactOf(rows: BuildStatRow[], dpsStat: string | null): { dps: number | null; ehp: number | null } {
+  const of = (row: BuildStatRow | undefined): number | null => (row ? percentOf(row) : 0)
+  return { dps: of(dpsRowOf(rows, dpsStat)), ehp: of(rows.find((r) => r.group === 'player' && r.stat === 'TotalEHP')) }
+}
+
 /**
  * The few changes a player decides on: damage, effective HP, life / energy shield / mana / spirit,
  * and resistances. Everything else stays in the full list.
  */
 export function impactChips(rows: BuildStatRow[], dpsStat: string | null): ImpactChip[] {
   const player = new Map(rows.filter((r) => r.group === 'player').map((r) => [r.stat, r]))
-  const minion = new Map(rows.filter((r) => r.group === 'minion').map((r) => [r.stat, r]))
   const chips: ImpactChip[] = []
-  const pct = (r: BuildStatRow): number | null =>
-    r.percent ?? (r.before !== 0 ? (r.diff / Math.abs(r.before)) * 100 : null)
-
-  const dpsRow =
-    dpsStat === 'MinionFullDPS'
-      ? (minion.get('FullDPS') ?? minion.get('TotalDPS'))
-      : (player.get(dpsStat ?? 'CombinedDPS') ??
-        player.get('CombinedDPS') ??
-        player.get('TotalDPS') ??
-        minion.get('TotalDPS'))
+  const dpsRow = dpsRowOf(rows, dpsStat)
   if (dpsRow) {
-    const p = pct(dpsRow)
+    const p = percentOf(dpsRow)
     chips.push({
       key: 'dps',
       label: dpsRow.group === 'minion' ? 'Minion DPS' : 'DPS',
@@ -348,7 +372,7 @@ export function impactChips(rows: BuildStatRow[], dpsStat: string | null): Impac
   }
   const ehp = player.get('TotalEHP')
   if (ehp) {
-    const p = pct(ehp)
+    const p = percentOf(ehp)
     chips.push({ key: 'ehp', label: 'Effective HP', text: p !== null ? `${signed(p, 1)}%` : signed(ehp.diff), better: ehp.better })
   }
   for (const [stat, label] of [

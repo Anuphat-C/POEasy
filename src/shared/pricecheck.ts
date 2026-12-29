@@ -1,4 +1,4 @@
-import type { BuildCompareView } from './build'
+import type { BuildCompareView, ListingImpacts } from './build'
 import type { ModKind, ParsedItem } from './item'
 import type { SellerItem } from './sellerItem'
 
@@ -252,6 +252,8 @@ export interface PriceCheckView {
   league: string
   /** What the item would change in the player's build; null for items that are not gear. */
   compare: BuildCompareView | null
+  /** What each listed item would change in the player's build; null without a build or for items that are not gear. */
+  impacts: ListingImpacts | null
   /** Null for items that do not stack. */
   bulk: BulkView | null
   /** Null for items that take neither runes nor catalysts. */

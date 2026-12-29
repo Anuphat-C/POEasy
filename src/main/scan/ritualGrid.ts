@@ -4,9 +4,9 @@ import type { OcrLine, PanelMatch } from './matcher'
 /**
  * The Ritual favours window shows a 12 x 10 grid of item pictures with no names. Measured on a
  * 1080-line game picture: cells are 52.6 px, the grid is centred under the "FAVOURS" title and
- * starts 123 px below the title's top. Everything scales with the game picture's height.
+ * starts 123 px below the title's top, 48 px below the tribute counter's and 613 px above the button's. Everything scales with the game picture's height.
  */
-export const RITUAL_GRID = { cols: 12, rows: 10, cell: 52.6, belowTitle: 123 } as const
+export const RITUAL_GRID = { cols: 12, rows: 10, cell: 52.6, belowTitle: 123, belowTribute: 48, aboveOffer: 613 } as const
 
 export interface GridGuess {
   x: number
@@ -44,45 +44,34 @@ export interface GridResult {
   y: number
   cell: number
   cells: GridCell[]
-  /** What the cells looked like, to tell a later `look` whether they changed. */
-  print?: string
 }
 
-/** A quick check of a grid found before. */
-export interface GridLook {
-  /** Share of the grid's lines that can be seen. */
-  lines: number
-  /** The cells differ from the `print` given. */
-  changed: boolean
-  /** The title above the grid looks like the `head` given. */
-  sameHead: boolean
-  head: string
-}
-
-/** Measured: 0.75 and up for an open window, about 0.6 under an item's description, 0.32 at most without it. */
-const LINES_OPEN = 0.42
-/** The window is there and hardly covered. */
-export const LINES_CLEAR = 0.7
-
-/** Whether the window is still there. One look settles it; a huge description leaves the title. */
-export const stillOpen = (look: GridLook): boolean => look.lines >= LINES_OPEN || look.sameHead
-
-/** Where the grid should be, from the title the OCR found (screen pixels), or null without one. */
+/**
+ * Where the grid should be (screen pixels), or null when the window is not there. Three texts give it
+ * away, so one that OCR misses does not matter: the title, the tribute counter and the button below.
+ */
 export function ritualGridGuess(lines: OcrLine[], gameHeight: number): GridGuess | null {
-  for (const line of lines)
-    for (const w of line.words) {
-      if (w.text.replace(/[^a-z]/gi, '').toLowerCase() !== 'favours') continue
-      const s = gameHeight / 1080
-      const cell = RITUAL_GRID.cell * s
-      return {
-        x: w.x + w.w / 2 - (RITUAL_GRID.cols / 2) * cell,
-        y: w.y + RITUAL_GRID.belowTitle * s,
-        cell,
-        cols: RITUAL_GRID.cols,
-        rows: RITUAL_GRID.rows
-      }
-    }
-  return null
+  const s = gameHeight / 1080
+  const at = (centre: number, y: number): GridGuess => {
+    const cell = RITUAL_GRID.cell * s
+    return { x: centre - (RITUAL_GRID.cols / 2) * cell, y, cell, cols: RITUAL_GRID.cols, rows: RITUAL_GRID.rows }
+  }
+  const letters = (t: string): string => t.replace(/[^a-z]/gi, '')
+  let below: GridGuess | null = null
+  let above: GridGuess | null = null
+  for (const line of lines) {
+    const text = letters(line.text)
+    const first = line.words[0]
+    const last = line.words[line.words.length - 1]
+    // In capitals and alone on its line: the list of objectives says "Ritual Favours".
+    if (text === 'FAVOURS') return at((first.x + last.x + last.w) / 2, first.y + RITUAL_GRID.belowTitle * s)
+    if (text === 'TRIBUTE') {
+      // The number and the word are centred together: every digit moves the end by half its width.
+      const digits = line.text.replace(/\D/g, '').length || 4
+      above ??= at(last.x + last.w - (106 + (digits - 4) * 7) * s, last.y + RITUAL_GRID.belowTribute * s)
+    } else if (text === 'OFFERTRIBUTETOTHEKING') below ??= at((first.x + last.x + last.w) / 2 - 3 * s, first.y - RITUAL_GRID.aboveOffer * s)
+  }
+  return above ?? below
 }
 
 /**
@@ -134,51 +123,4 @@ export function gridMatches(res: GridResult, items: ReadonlyMap<string, PriceEnt
     })
   }
   return out
-}
-
-/** How long a cell keeps its tag after its picture stops matching, e.g. under an item's description. */
-export const HOLD_MS = 1500
-
-type Box = PanelMatch['box']
-/** More than a sliver: neighbouring cells touch, and the grid may drift by a pixel between reads. */
-const overlap = (a: Box, b: Box): boolean =>
-  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 8 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 8
-
-/**
- * Keeps the Ritual tags steady, because one read is not proof: the description of the item under
- * the mouse covers other cells for a moment, a stack count is missed, or a match sits right at the
- * line between sure and unsure.
- */
-export class GridMemory {
-  private cells = new Map<string, { match: PanelMatch; seenAt: number }>()
-
-  /** The tags to show after a read that found `found`. */
-  steady(found: PanelMatch[], now = Date.now()): PanelMatch[] {
-    const next = new Map<string, { match: PanelMatch; seenAt: number }>()
-    for (const m of found) {
-      const key = `${m.cell?.col},${m.cell?.row}`
-      const before = this.cells.get(key)?.match
-      const match = { ...m }
-      if (before && before.entry.id === m.entry.id) {
-        if (m.quantity === 1) match.quantity = before.quantity
-        if (before.confidence === 'sure') match.confidence = 'sure'
-      }
-      next.set(key, { match, seenAt: now })
-    }
-    for (const [key, old] of this.cells) {
-      if (next.has(key) || now - old.seenAt > HOLD_MS) continue
-      // Another item lies there now.
-      if (found.some((m) => overlap(m.box, old.match.box))) continue
-      next.set(key, old)
-    }
-    this.cells = next
-    // Always in the same order, so a tag that is kept does not count as a change.
-    return [...next.values()]
-      .map((c) => c.match)
-      .sort((a, b) => (a.cell?.row ?? 0) - (b.cell?.row ?? 0) || (a.cell?.col ?? 0) - (b.cell?.col ?? 0))
-  }
-
-  clear(): void {
-    this.cells.clear()
-  }
 }

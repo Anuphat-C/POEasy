@@ -8,15 +8,17 @@ import { inventoryOpen } from './inventory'
 import { useAppState } from './useAppState'
 import BuildView from './views/BuildView.vue'
 import CraftView from './views/CraftView.vue'
+import HistoryView from './views/HistoryView.vue'
 import OverviewView from './views/OverviewView.vue'
 import PricesView from './views/PricesView.vue'
 import SettingsView from './views/SettingsView.vue'
 import ToolsView from './views/ToolsView.vue'
 
-type Page = 'overview' | 'prices' | 'build' | 'craft' | 'tools' | 'settings'
+type Page = 'overview' | 'prices' | 'history' | 'build' | 'craft' | 'tools' | 'settings'
 const pages: { id: Page; label: string }[] = [
   { id: 'overview', label: 'Overview' },
   { id: 'prices', label: 'Prices' },
+  { id: 'history', label: 'History' },
   { id: 'build', label: 'Build' },
   { id: 'craft', label: 'Craft' },
   { id: 'tools', label: 'Tools' },
@@ -77,6 +79,7 @@ const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
       <template v-if="state">
         <OverviewView v-if="page === 'overview'" :state="state" @go="page = $event" />
         <PricesView v-else-if="page === 'prices'" :state="state" />
+        <HistoryView v-else-if="page === 'history'" :state="state" />
         <BuildView v-else-if="page === 'build'" :state="state" :incoming="tryOnBuild" :wearing="wearing" @took="tryOnBuild = null" @wore="wearing = null" />
         <ToolsView v-else-if="page === 'tools'" :state="state" :update="update" />
         <SettingsView v-else-if="page === 'settings'" :state="state" :update="update" />
@@ -247,6 +250,7 @@ body {
   }
 }
 @media (max-width: 560px) {
+  .version,
   .league {
     display: none;
   }

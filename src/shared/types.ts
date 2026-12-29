@@ -2,6 +2,7 @@ import type { BuildCompareResult, BuildDetails, BuildRemoveResult, BuildState, B
 import type { BuildCalcs, CalcsQuery } from './calcs'
 import type { AppConfig } from './config'
 import type { CraftData, MeasuredWeights } from './craft'
+import type { CheckedItem } from './history'
 import type { Inventory } from './inventory'
 import type { ReferenceSite } from './links'
 import type { OverlayHud, ToolsState } from './tools'
@@ -83,10 +84,10 @@ export interface UpdateState {
 }
 
 export interface PanelScanState {
-  /** off: switched off; waiting: game not in front; reading: working; unavailable: cannot run on this PC. */
-  status: 'off' | 'waiting' | 'reading' | 'error' | 'unavailable'
+  /** error: the last press failed; unavailable: cannot run on this PC. */
+  status: 'ready' | 'error' | 'unavailable'
   message: string | null
-  /** How long the last screen read took, in ms. */
+  /** From the key press to the prices, in ms. */
   lastReadMs: number | null
   /** Priced items found in the last read. */
   found: number
@@ -134,7 +135,7 @@ export interface OverlayLabel {
   centered?: boolean
   entry: PriceEntry
   quantity: number
-  confidence: 'sure' | 'unsure'
+  confidence: 'sure' | 'unsure' | 'unknown'
   best: boolean
 }
 
@@ -188,6 +189,15 @@ export interface PoeasyApi {
     /** Opens the trade site in the browser with this search filled in; no in-app search needed. */
     openTradeSearch(filters: CheckFilters): Promise<void>
     onView(cb: (view: PriceCheckView) => void): () => void
+  }
+  /** The items price checked last, the latest first. */
+  history: {
+    list(): Promise<CheckedItem[]>
+    /** Price checks it again, with what was ticked then. */
+    open(id: string): Promise<void>
+    /** Forgets one item, or all of them. */
+    remove(id?: string): Promise<void>
+    onChange(cb: (items: CheckedItem[]) => void): () => void
   }
   /** Saving every base picture on this computer, so the Craft page shows them at once. */
   art: {

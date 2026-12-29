@@ -26,7 +26,9 @@ const KEYEVENTF_UNICODE = 0x0004
 export const VK = { ENTER: 0x0d, SHIFT: 0x10, CONTROL: 0x11, ALT: 0x12, C: 0x43, F: 0x46 } as const
 
 const NAMED_KEYS: Record<string, number> = {
-  space: 0x20, pageup: 0x21, pagedown: 0x22, end: 0x23, home: 0x24, left: 0x25, up: 0x26, right: 0x27, down: 0x28, insert: 0x2d, delete: 0x2e
+  space: 0x20, pageup: 0x21, pagedown: 0x22, end: 0x23, home: 0x24, left: 0x25, up: 0x26, right: 0x27, down: 0x28, insert: 0x2d, delete: 0x2e,
+  backspace: 0x08, tab: 0x09, enter: 0x0d, esc: 0x1b,
+  '`': 0xc0, '-': 0xbd, '=': 0xbb, plus: 0xbb, '[': 0xdb, ']': 0xdd, '\\': 0xdc, ';': 0xba, "'": 0xde, ',': 0xbc, '.': 0xbe, '/': 0xbf
 }
 /** The key of a hotkey like "Alt+Shift+T" without its modifiers; null for one POEasy cannot tell. */
 export function keyOf(accelerator: string): number | null {
@@ -34,6 +36,8 @@ export function keyOf(accelerator: string): number | null {
   const f = name.match(/^f(\d{1,2})$/)
   if (f) return Number(f[1]) >= 1 && Number(f[1]) <= 24 ? 0x6f + Number(f[1]) : null
   if (/^[a-z0-9]$/.test(name)) return name.toUpperCase().charCodeAt(0)
+  const pad = name.match(/^num(\d)$/)
+  if (pad) return 0x60 + Number(pad[1])
   return NAMED_KEYS[name] ?? null
 }
 
@@ -41,6 +45,17 @@ export function keyOf(accelerator: string): number | null {
 export type KeyEvent = { vk: number; up: boolean } | { char: string; up: boolean }
 
 export const isDown = (vk: number): boolean => (GetAsyncKeyState(vk) & 0x8000) !== 0
+
+const wasDown = new Set<number>()
+/** Whether a key or mouse button went down since the last time this was asked, however short. */
+export function edge(vk: number): boolean {
+  const state = GetAsyncKeyState(vk)
+  const down = (state & 0x8000) !== 0
+  const before = wasDown.has(vk)
+  if (down) wasDown.add(vk)
+  else wasDown.delete(vk)
+  return !before && (down || (state & 1) !== 0)
+}
 
 const WATCH_MS = 10
 /** Calls back once the key is let go. */

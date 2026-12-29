@@ -70,6 +70,7 @@ export const WARM_UP_VIEW: PriceCheckView = {
   retryInSeconds: null,
   league: '',
   compare: null,
+  impacts: null,
   bulk: null,
   tryOn: { kind: 'rune', sockets: 1, now: null }
 }

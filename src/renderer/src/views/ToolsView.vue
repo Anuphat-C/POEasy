@@ -8,6 +8,7 @@ import {
   type MapMark,
   type SavedCommand,
   type SavedSearch,
+  WAYSTONE_SEARCH_ID,
   commandProblem,
   setMark,
   sheetUrl,
@@ -64,11 +65,12 @@ const searchNote = ref('')
 async function runSearch(id: string): Promise<void> {
   searchNote.value = (await window.poeasy.tools.runSearch(id)) ? '' : 'Start the game and open your stash or a vendor first.'
 }
+const waystoneKey = computed(() => ({ id: WAYSTONE_SEARCH_ID, hotkey: config.value.waystoneSearch.hotkey }))
 /** Two of the player's keys that are the same: only the first would work. */
 const taken = computed(() => {
   const seen = new Set(Object.values(config.value.hotkeys).map((k) => k.toLowerCase()))
   const twice = new Set<string>()
-  for (const e of [...searches.value, ...commands.value]) {
+  for (const e of [waystoneKey.value, ...searches.value, ...commands.value]) {
     if (!e.hotkey) continue
     if (seen.has(e.hotkey.toLowerCase())) twice.add(e.id)
     seen.add(e.hotkey.toLowerCase())
@@ -126,6 +128,12 @@ const removeSheet = (id: string): Promise<void> => window.poeasy.tools.removeShe
 const marked = computed(() =>
   MAP_MARKS.map((mark) => ({ mark, mods: config.value.mapMods.filter((m) => m.mark === mark).sort((a, b) => a.text.localeCompare(b.text)) })).filter((g) => g.mods.length)
 )
+const waystones = computed(() => tools.value.waystones)
+const changeWaystones = (patch: Partial<AppConfig['waystoneSearch']>): Promise<void> => props.update({ waystoneSearch: { ...config.value.waystoneSearch, ...patch } })
+const waystoneNote = ref('')
+async function runWaystones(): Promise<void> {
+  waystoneNote.value = (await window.poeasy.tools.runSearch(WAYSTONE_SEARCH_ID)) ? '' : 'Start the game and open your stash first.'
+}
 const newMod = ref('')
 const newMark = ref<MapMark>('danger')
 const markMod = (text: string, mark: MapMark | null): Promise<void> => props.update({ mapMods: copy(setMark(config.value.mapMods, text, mark)) })
@@ -213,6 +221,32 @@ const openCraftLogs = (): Promise<void> => window.poeasy.tools.openCraftLogs()
         </select>
         <button class="btn" :disabled="!newMod.trim()">Mark it</button>
       </form>
+
+      <h3>Find the ones you can run</h3>
+      <p class="muted">With a stash tab open, one key lights up the waystones that have none of the mods you marked dangerous. Unidentified ones stay dark.</p>
+      <div class="line">
+        <span>Search my waystones</span>
+        <HotkeyInput :value="config.waystoneSearch.hotkey ?? ''" clearable @change="changeWaystones({ hotkey: $event || null })" />
+        <span class="ends"><button class="btn" :disabled="!waystones.text" title="Goes back to the game and searches" @click="runWaystones">Search</button></span>
+      </div>
+      <p v-if="keyProblem(waystoneKey)" class="error-text">{{ keyProblem(waystoneKey) }}</p>
+      <label class="check">
+        <input type="checkbox" :checked="config.waystoneSearch.careful" @change="changeWaystones({ careful: ($event.target as HTMLInputElement).checked })" />
+        Leave out the ones with a careful mod too
+      </label>
+      <label class="check">
+        <input type="checkbox" :checked="config.waystoneSearch.good" @change="changeWaystones({ good: ($event.target as HTMLInputElement).checked })" />
+        Only the ones with a good mod
+      </label>
+      <p v-if="waystones.text" class="muted small searched">Searches for <code>{{ waystones.text }}</code></p>
+      <p v-else class="muted small">Mark a mod above first.</p>
+      <div v-if="waystones.leftOut.length" class="error-text">
+        <p>The search cannot take these in, so check for them yourself:</p>
+        <ul>
+          <li v-for="m in waystones.leftOut" :key="m.text">{{ m.text }} ({{ MARK_NAMES[m.mark].toLowerCase() }})</li>
+        </ul>
+      </div>
+      <p v-if="waystoneNote" class="error-text">{{ waystoneNote }}</p>
     </section>
 
     <section>
@@ -348,6 +382,10 @@ code {
 }
 .small {
   font-size: var(--t-xs);
+}
+.searched code {
+  overflow-wrap: anywhere;
+  font-weight: 400;
 }
 .rows {
   display: grid;

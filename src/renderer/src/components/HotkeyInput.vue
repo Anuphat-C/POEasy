@@ -1,42 +1,37 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import { hotkeyFrom } from '@shared/hotkeys'
 
 /** Records a key combination in Electron accelerator form, e.g. "Alt+Shift+P". */
-const props = defineProps<{ value: string; clearable?: boolean }>()
+const props = defineProps<{ value: string; clearable?: boolean; label?: string }>()
 const emit = defineEmits<{ change: [combo: string] }>()
 
 const recording = ref(false)
+/** A key that was pressed alone but only works with Ctrl, Alt or Shift. */
+const needs = ref('')
 
-const KEY_NAMES: Record<string, string> = {
-  ' ': 'Space',
-  ArrowUp: 'Up',
-  ArrowDown: 'Down',
-  ArrowLeft: 'Left',
-  ArrowRight: 'Right',
-  Escape: 'Esc',
-  '+': 'Plus'
+function record(on: boolean): void {
+  recording.value = on
+  needs.value = ''
 }
 
 function onKey(e: KeyboardEvent): void {
   if (!recording.value) return
   e.preventDefault()
-  if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-    recording.value = false
-    return
-  }
-  if (props.clearable && ['Backspace', 'Delete'].includes(e.key) && !e.ctrlKey && !e.altKey && !e.shiftKey) {
-    recording.value = false
+  const alone = !e.ctrlKey && !e.altKey && !e.shiftKey
+  if (e.key === 'Escape' && alone) return record(false)
+  if (props.clearable && ['Backspace', 'Delete'].includes(e.key) && alone) {
+    record(false)
     return emit('change', '')
   }
-  if (['Control', 'Alt', 'Shift', 'Meta'].includes(e.key)) return
-  const mods = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift'].filter(Boolean) as string[]
-  // A hotkey needs a modifier, except the function keys, so normal typing in game is never caught.
-  const isF = /^F\d{1,2}$/.test(e.key)
-  if (!mods.length && !isF) return
-  const key = KEY_NAMES[e.key] ?? (e.key.length === 1 ? e.key.toUpperCase() : e.key)
-  recording.value = false
-  const combo = [...mods, key].join('+')
-  if (combo !== props.value) emit('change', combo)
+  const pressed = hotkeyFrom(e)
+  if (!pressed) return
+  if ('needs' in pressed) {
+    needs.value = pressed.needs
+    return
+  }
+  record(false)
+  if (pressed.combo !== props.value) emit('change', pressed.combo)
 }
 </script>
 
@@ -45,31 +40,50 @@ function onKey(e: KeyboardEvent): void {
     type="button"
     class="hotkey"
     :class="{ recording }"
-    :aria-label="recording ? 'Press the new key combination' : value ? `Hotkey ${value}, click to change` : 'No hotkey, click to set one'"
-    :title="clearable && value ? 'Click, then press the new keys, or Backspace for no key' : undefined"
-    @click="recording = !recording"
+    :aria-label="
+      (label ? `${label}: ` : '') +
+      (recording ? 'press the new key combination' : value ? `hotkey ${value}, click to change` : 'no hotkey, click to set one')
+    "
+    :title="clearable && value ? 'Click, then press the new keys, or Backspace for no key' : 'Click, then press the new keys'"
+    @click="record(!recording)"
     @keydown="onKey"
-    @blur="recording = false"
+    @blur="record(false)"
   >
-    <span v-if="recording">Press keys…</span>
-    <kbd v-else-if="value">{{ value }}</kbd>
+    <span v-if="needs" role="status">Hold Ctrl, Alt or Shift with {{ needs }}</span>
+    <span v-else-if="recording">Press keys…</span>
+    <template v-else-if="value">
+      <kbd>{{ value }}</kbd>
+      <span class="change">Change</span>
+    </template>
     <span v-else class="unset">Set a key</span>
   </button>
 </template>
 
 <style scoped>
 .hotkey {
-  min-width: 140px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 170px;
   height: 34px;
-  padding: 0 var(--space-2);
-  border: 1px dashed transparent;
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border: 1px solid var(--stone-line);
   border-radius: var(--r-control);
   background: none;
   cursor: pointer;
   text-align: left;
+  white-space: nowrap;
 }
 .hotkey:hover {
-  border-color: var(--stone-line);
+  border-color: var(--brass);
+}
+.change {
+  color: var(--bone-dim);
+  font-size: var(--t-xs);
+}
+.hotkey:hover .change {
+  color: var(--brass-hi);
 }
 .unset {
   color: var(--bone-dim);

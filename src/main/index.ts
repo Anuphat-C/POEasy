@@ -23,6 +23,7 @@ import { Hotkeys } from './hotkeys'
 import { keyOf, letGo, oncePerPress } from './input'
 import { listLeagues } from './leagues'
 import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
+import { PriceHistory } from './pricecheck/history'
 import { PriceCheckService } from './pricecheck/service'
 import { TradeData } from './pricecheck/tradeData'
 import type { Augment } from './pricecheck/tryOn'
@@ -32,13 +33,15 @@ import { type Catalog, buildCatalog } from './scan/matcher'
 import { OcrClient } from './scan/ocrClient'
 import { RunLog } from './runLog'
 import { REFERENCE_NAMES, referenceLinks } from '@shared/links'
-import { type OverlayHud, commandProblem, fillCommand, sheetUrl } from '@shared/tools'
+import { type OverlayHud, commandProblem, fillCommand, sheetUrl, WAYSTONE_SEARCH_ID } from '@shared/tools'
+import { type WaystoneSearch, waystoneMods, waystoneSearch } from '@shared/waystoneSearch'
 import { xpView } from '@shared/xp'
 import { CraftLog } from './tools/craftLog'
 import { GameLog, isPeaceful } from './tools/gameLog'
 import { Sheets } from './tools/sheets'
 import { Stopwatch } from './tools/stopwatch'
-import { type PanelLabels, PanelScanner } from './scan/panelScanner'
+import { Dismiss } from './scan/dismiss'
+import { type PanelLabels, PanelReader, type PressResult, REGION_WIDTH } from './scan/panelReader'
 import { Updater } from './updater'
 import { createMainWindow, createOverlayWindow, createPriceCheckWindow, placeOverlay } from './windows'
 import { priceCheckBounds } from './panelPlace'
@@ -133,14 +136,14 @@ function start(): void {
       ocr.setIcons(icons)
       gridItems = items
       gridItemsFor = key
-      if (config.config.panelPrices) await ocr.warmIcons()
+      await ocr.warmIcons()
     })()
       .catch((err) => console.warn('[scan] grid pictures:', err instanceof Error ? err.message : err))
       .finally(() => {
         gridItemsJob = null
       })
   }
-  const scanner = new PanelScanner(ocr, {
+  const panels = new PanelReader(ocr, {
     area: () => game.physicalBounds,
     catalog: () => {
       // Rebuild only when a new set of prices arrives.
@@ -192,6 +195,7 @@ function start(): void {
       hideout: () => {
         if (game.state.foreground) chat.run(HIDEOUT, keyOf(config.config.hotkeys.hideout))
       },
+      panelPrices: oncePerPress(() => keyOf(config.config.hotkeys.panelPrices), () => void pricePanel()),
       openApp: () => toggleMainWindow(),
       overlayCheck: () => runOverlayCheck(),
       timer: oncePerPress(() => keyOf(config.config.hotkeys.timer), () => runTimer('toggle')),
@@ -212,9 +216,9 @@ function start(): void {
     prices: prices.state,
     hotkeys: hotkeys.state,
     update: updater.state,
-    panel: scanner.state,
+    panel: panels.state,
     build: build.state,
-    tools: { gameLog: gameLog.state, timer: stopwatch.state, craftLog: craftLog.state }
+    tools: { gameLog: gameLog.state, timer: stopwatch.state, craftLog: craftLog.state, waystones: waystones() }
   })
 
   function broadcast(): void {
@@ -349,16 +353,44 @@ function start(): void {
     broadcast()
   })
   /** The log is read only for what the player switched on: the penalty, or a command for the last whisper. */
+  /** Mods a waystone can have, from the trade site's list. */
+  let mapStats: string[] = []
+  let waystonesFor = ''
+  let waystonesNow: WaystoneSearch = { text: null, leftOut: [] }
+  function waystones(): WaystoneSearch {
+    const { mapMods, waystoneSearch: choice } = config.config
+    const key = JSON.stringify([mapMods, choice.careful, choice.good, mapStats.length])
+    if (key !== waystonesFor) {
+      waystonesFor = key
+      waystonesNow = waystoneSearch(mapMods, choice, mapStats)
+    }
+    return waystonesNow
+  }
+  function searchWaystones(key: number | null = null): boolean {
+    const { text, leftOut } = waystones()
+    if (!game.state.foreground) return false
+    if (!text) {
+      toast('Mark waystone mods first: price check a waystone and press its mods.')
+      return false
+    }
+    const done = stashSearch.search(text, key)
+    const missed = leftOut.filter((m) => m.mark !== 'good').length
+    if (done && missed) toast(`${missed} of your marked mods did not fit in the search. Check the waystones for them.`)
+    return done
+  }
   function syncTools(): void {
     const c = config.config
     void gameLog.set(c.xpTracker || c.commands.some((x) => x.hotkey && /@last\b/i.test(x.text)), c.gameLog)
+    const waystoneKey = c.waystoneSearch.hotkey
     hotkeys.setOwn([
+      ...(waystoneKey ? [{ id: WAYSTONE_SEARCH_ID, accel: waystoneKey, run: () => void searchWaystones(keyOf(waystoneKey)) }] : []),
       ...c.searches.flatMap((s) => (s.hotkey && s.text ? [{ id: s.id, accel: s.hotkey, run: () => runSearch(s.id, keyOf(s.hotkey!)) }] : [])),
       ...c.commands.flatMap((x) => (x.hotkey && !commandProblem(x.text) ? [{ id: x.id, accel: x.hotkey, run: () => runCommand(x.id) }] : []))
     ])
     updateHud()
   }
   function runSearch(id: string, key: number | null = null): boolean {
+    if (id === WAYSTONE_SEARCH_ID) return searchWaystones(key)
     const search = config.config.searches.find((s) => s.id === id)
     return !!search?.text && game.state.foreground && stashSearch.search(search.text, key)
   }
@@ -422,7 +454,7 @@ function start(): void {
       return {
         // Grid tags are keyed by their cell, so a pixel of drift between reads does not redraw them.
         key: m.cell ? `${m.entry.id}:cell:${m.cell.col},${m.cell.row}` : `${m.entry.id}:${Math.round(m.box.y)}`,
-        x: Math.round(anchor.x - b.x + (cell ? 0 : 10)),
+        x: Math.round(anchor.x - b.x + (cell ? 0 : 14)),
         y: Math.round(anchor.y - b.y),
         ...(cell ? { centered: true } : {}),
         entry: m.entry,
@@ -433,22 +465,45 @@ function start(): void {
     })
   }
 
-  scanner.on('labels', (found: PanelLabels) =>
+  const PRESS_SAYS: Partial<Record<PressResult, string>> = {
+    'no-panel': 'Open the Ritual favours window or the Expedition rune page first.',
+    'no-prices': 'Nothing here has a price.',
+    'not-ready': 'Prices are still loading. Try again in a moment.',
+    failed: 'Could not read the screen. POEasy tells why on its Overview page.'
+  }
+  async function pricePanel(): Promise<void> {
+    if (!game.state.foreground) return
+    const result = await panels.press()
+    if (result === 'busy') return
+    runLog.write(`panel prices: ${result}, ${panels.state.found} found in ${panels.state.lastReadMs} ms`)
+    if (PRESS_SAYS[result]) toast(PRESS_SAYS[result])
+  }
+  const dismiss = new Dismiss(
+    () => panels.clear(),
+    () => {
+      const at = screen.dipToScreenPoint(screen.getCursorScreenPoint())
+      const area = game.physicalBounds
+      // The right half is the inventory, where bought items are put away.
+      if (area && at.x < area.x + area.width * REGION_WIDTH) panels.clicked(at.x, at.y)
+    }
+  )
+  panels.on('labels', (found: PanelLabels) => {
+    if (found.matches.length) dismiss.watch()
+    else dismiss.stop()
     setScene({
       ...scene,
       labels: toOverlayLabels(found),
       smallCurrency: config.config.smallCurrency,
       currencyIcons: prices.state.currencyIcons
     })
-  )
-  scanner.on('state', () => broadcast())
+  })
+  panels.on('state', () => broadcast())
   // Have the Ritual pictures ready before the window opens: when prices load and pictures land.
   prices.on('change', () => refreshGridItems())
   itemArt.on('state', (s: { status: string }) => {
     if (s.status === 'done') refreshGridItems()
   })
   setTimeout(() => refreshGridItems(), 5000)
-  const syncScanner = (): void => scanner.setActive(game.state.foreground, config.config.panelPrices)
 
   // ----- price check -----
 
@@ -507,7 +562,17 @@ function start(): void {
   }
 
   // Loaded ahead of the first price check, once the windows are up.
-  setTimeout(() => void tradeData.ready().catch(() => undefined), 1500)
+  setTimeout(
+    () =>
+      void tradeData
+        .ready()
+        .then(({ stats }) => {
+          mapStats = waystoneMods(stats.textsOf('explicit'))
+          broadcast()
+        })
+        .catch(() => undefined),
+    1500
+  )
 
   async function priceCheckFromClipboard(): Promise<boolean> {
     const text = await itemTextFromClipboard()
@@ -531,7 +596,19 @@ function start(): void {
     }, 8000)
   }
 
+  const history = new PriceHistory(dataDir)
+  history.on('change', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:history', history.list)
+  })
+  ipcMain.handle('poeasy:history-list', () => history.list)
+  ipcMain.handle('poeasy:history-open', async (_e, id: unknown) => {
+    const entry = history.get(String(id))
+    if (entry && (await priceCheck.open(entry.text, entry))) showPriceCheck()
+  })
+  ipcMain.handle('poeasy:history-remove', (_e, id?: unknown) => history.remove(typeof id === 'string' ? id : undefined))
+
   priceCheck.on('change', (view) => {
+    history.note(view, priceCheck.itemText, prices.state)
     if (listingsSince && (view.phase === 'done' || view.phase === 'error')) {
       runLog.write(`price check: ${view.phase === 'done' ? 'listings' : 'no answer'} after ${Date.now() - listingsSince} ms`)
       listingsSince = null
@@ -585,7 +662,7 @@ function start(): void {
   game.on('change', () => {
     hotkeys.setActive(game.state.foreground)
     leaveGame()
-    syncScanner()
+    if (!game.state.foreground) panels.clear()
     updateOverlay()
     broadcast()
   })
@@ -598,7 +675,6 @@ function start(): void {
   config.on('change', (next: AppConfig, prev: AppConfig) => {
     hotkeys.setConfig(next.hotkeys)
     updater.setEnabled(next.autoUpdate)
-    syncScanner()
     if (next.league !== prev.league) void prices.setLeague(next.league)
     syncTools()
     broadcast()
@@ -875,7 +951,8 @@ function start(): void {
     gameLog.stop()
     game.stop()
     prices.dispose()
-    scanner.dispose()
+    dismiss.stop()
+    history.flush()
     ocr.dispose()
     build.dispose()
     updater.dispose()
@@ -884,7 +961,6 @@ function start(): void {
   app.on('window-all-closed', () => undefined)
 
   game.start()
-  syncScanner()
   syncTools()
   void build.restore(config.config.buildSource)
   updater.setEnabled(config.config.autoUpdate)

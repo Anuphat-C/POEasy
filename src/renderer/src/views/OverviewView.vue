@@ -34,26 +34,10 @@ const rate = computed(() =>
 const hotkeys = computed(() => [
   { key: 'priceCheck' as const, label: 'Price check the item under the mouse', combo: props.state.config.hotkeys.priceCheck },
   { key: 'hideout' as const, label: 'Go to your hideout', combo: props.state.config.hotkeys.hideout },
-  { key: 'openApp' as const, label: 'Open POEasy', combo: props.state.config.hotkeys.openApp },
+  { key: 'panelPrices' as const, label: 'Prices on the open Ritual or Expedition panel', combo: props.state.config.hotkeys.panelPrices },
+  { key: 'openApp' as const, label: 'Open or hide POEasy', combo: props.state.config.hotkeys.openApp },
   { key: 'overlayCheck' as const, label: 'Check overlay position', combo: props.state.config.hotkeys.overlayCheck }
 ])
-
-const panelLine = computed(() => {
-  const s = props.state.panel
-  switch (s.status) {
-    case 'off':
-      return 'Panel prices are off.'
-    case 'waiting':
-      return 'Panel prices start when the game is the active window.'
-    case 'reading':
-      return s.found
-        ? `Panel prices: ${s.found} ${s.found === 1 ? 'item' : 'items'} priced on screen.`
-        : 'Panel prices: open a Ritual favours window or an Expedition vendor to see prices.'
-    default:
-      return `Panel prices are not working: ${s.message ?? 'unknown error'}`
-  }
-})
-const panelBroken = computed(() => ['error', 'unavailable'].includes(props.state.panel.status))
 
 const buildLine = computed(() => {
   const b = props.state.build
@@ -118,10 +102,7 @@ async function checkClipboard(): Promise<void> {
         <a href="#" class="link" @click.prevent="$emit('go', 'prices')">Look up a price</a>
       </p>
       <p v-if="p.error" class="error-text">{{ p.error }}</p>
-      <p :class="panelBroken ? 'error-text' : 'muted'">
-        {{ panelLine }}
-        <a href="#" class="link" @click.prevent="$emit('go', 'settings')">Settings</a>
-      </p>
+      <p v-if="state.panel.status !== 'ready'" class="error-text">Ritual and Expedition prices are not working: {{ state.panel.message ?? 'unknown error' }}</p>
     </section>
 
     <section class="keys">
