@@ -1,0 +1,384 @@
+{
+ "result": [
+  {
+   "id": "explicit",
+   "entries": [
+    {
+     "id": "explicit.stat_2250533757",
+     "text": "#% increased Movement Speed",
+     "type": "explicit"
+    },
+    {
+     "id": "explicit.stat_1",
+     "text": "#% increased maximum Life",
+     "type": "explicit"
+    }
+   ]
+  },
+  {
+   "id": "sanctum",
+   "entries": [
+    {
+     "id": "sanctum.stat_767926824",
+     "text": "Zarokh, the Temporal drops Blessed Bonds",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3840591093",
+     "text": "Zarokh, the Temporal drops Against the Darkness",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2878762585",
+     "text": "#% chance to Avoid Resolve loss from Enemy Hits",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_4057192895",
+     "text": "Gain # Sacred Water when you complete a Room",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3376488707",
+     "text": "#% to all Maximum Resistances",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1307773596",
+     "text": "Aureus Coins are converted to Experience upon defeating the Herald of the Scourge",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_315260783",
+     "text": "Aureus Coins are converted to Relics upon defeating the Herald of the Scourge",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1019656601",
+     "text": "Aureus Coins are converted to Tainted Currency upon defeating the Herald of the Scourge",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2149490821",
+     "text": "Zarokh, the Temporal deals #% more Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2226900052",
+     "text": "Zarokh, the Temporal takes #% more Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1175354969",
+     "text": "The Herald of the Scourge drops an additional Invocation",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3878191575",
+     "text": "Zarokh, the Temporal drops an additional Barya",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_502549687",
+     "text": "Duplicates up to # random Offer Reward upon defeating the Herald of the Scourge",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3909654181",
+     "text": "Monsters have #% increased Attack, Cast and Movement Speed",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3114474137",
+     "text": "Monsters take #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1890519597",
+     "text": "Monsters deal #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1737465970",
+     "text": "#% increased Armour",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3470883829",
+     "text": "#% additional Physical Damage Reduction",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2948404493",
+     "text": "Hits against you have #% reduced Critical Damage Bonus",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_978111083",
+     "text": "#% increased Slowing Potency of Debuffs on You",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1016362888",
+     "text": "#% increased Armour, Evasion and Energy Shield",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_698936647",
+     "text": "Your Armour, Evasion and Energy Shield are zero",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1040593638",
+     "text": "# metre to Dodge Roll distance",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1707887759",
+     "text": "#% increased maximum Energy Shield",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3882471944",
+     "text": "#% increased Evasion Rating",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1200789871",
+     "text": "#% increased maximum Life",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1416455556",
+     "text": "#% increased Movement Speed",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3128852541",
+     "text": "#% to All Resistances",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3134588943",
+     "text": "#% increased chance to avoid Honour loss from Enemy Melee Hits",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1798691236",
+     "text": "#% increased chance to Avoid Resolve Loss from Enemy Projectile Hits",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2284543592",
+     "text": "#% chance to Avoid Honour loss from Enemy Hits if you've been Hit Recently",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3226329527",
+     "text": "Bosses take #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2469854926",
+     "text": "Zarokh, the Temporal drops Temporalis",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2821715641",
+     "text": "Zarokh, the Temporal drops Sekhema's Resolve",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3059754769",
+     "text": "Zarokh, the Temporal drops Sandstorm Visage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2207905451",
+     "text": "Bosses deal #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_408585189",
+     "text": "Rare Monsters take #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_199414195",
+     "text": "Rare Monsters deal #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_729354668",
+     "text": "#% increased quantity of Keys dropped by Monsters",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1680962389",
+     "text": "#% increased quantity of Relics dropped by Monsters",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1388771661",
+     "text": "#% increased Resolve Aegis",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3889616543",
+     "text": "Resolve Aegis Recovers #% faster while not losing Resolve",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3621177126",
+     "text": "Resolve Mitigation from Enemy Hits is based on #% of Armour",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_774484840",
+     "text": "#% chance for Resolve Mitigation to be doubled when Hit by an Enemy",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3554921410",
+     "text": "Traps deal #% increased Damage",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3170238729",
+     "text": "When you gain a Key #% chance to gain another",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3096543632",
+     "text": "#% to Maximum Honour Resistance",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1960517795",
+     "text": "#% chance to Avoid gaining an Affliction",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2545161750",
+     "text": "Cannot restore Honour",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3870327403",
+     "text": "#% chance if you were to lose all your Honour to have 1 Honour instead",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2155917449",
+     "text": "#% chance for each of your Keys to upgrade on completing a Floor",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2410906123",
+     "text": "# Resolve Aegis",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_142859883",
+     "text": "#% Resolve Mitigation from Enemy Hits",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2363402715",
+     "text": "Fountains have #% chance to grant double Sacred Water",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3237367570",
+     "text": "Rooms are unknown on the Trial Map",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2287831219",
+     "text": "#% to Honour Resistance",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1583320325",
+     "text": "#% increased Honour restored",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2150725270",
+     "text": "Damage taken cannot be Absorbed",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_386901949",
+     "text": "An additional Room is revealed on the Trial Map",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3970123360",
+     "text": "#% increased maximum Honour",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_4191312223",
+     "text": "Maximum Honour is 1",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_290775436",
+     "text": "The Merchant has an additional Choice",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3096446459",
+     "text": "#% increased Merchant Prices",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_231205265",
+     "text": "Monsters have #% chance to drop double Sacred Water",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2283325632",
+     "text": "Cannot have Boons",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3865020351",
+     "text": "Restore # Honour on killing a Boss",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2492340460",
+     "text": "Restore # Honour on venerating a Maraketh Shrine",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_521869848",
+     "text": "Restore # Honour on picking up a Key",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2114314842",
+     "text": "Restore # Honour on room completion",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_2393318075",
+     "text": "Gain # Sacred Water at the start of the Trial",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_1512067281",
+     "text": "Cannot be used with Trials below level #",
+     "type": "sanctum"
+    },
+    {
+     "id": "sanctum.stat_3182333322",
+     "text": "This item is destroyed when applied to a Trial",
+     "type": "sanctum"
+    }
+   ]
+  }
+ ]
+}

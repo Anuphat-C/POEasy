@@ -70,6 +70,8 @@ Phase 1A (price check) is in progress:
 - Fractured, desecrated (Abyss) and crafted mods are searched as plain ones, so items with the mod turn
   up whichever way they got it; the small label by the mod only says where it came from. Two lines with
   the same stat are added up, as the trade site does
+- Uniques whose mods have no numbers (Pale Sovereign's Demand, Split Personality) list them to tick like any other, and so do mods the site words in another way than the game
+- Relics are searched with the trade site's own list of relic mods, on their base and without item level
 - Tablet mods the trade site has twice (additional Azmeri Spirits and Strongboxes, where Overseer Tablets
   have a stat of their own) are searched by both
 - Matches the game's wording to the trade site's: rolls that are words (Mageblood legacies), mods over

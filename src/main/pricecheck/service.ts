@@ -60,6 +60,14 @@ export function defaultMin(value: number | null, percent = 10): number | null {
 }
 
 /**
+ * "18% reduced Slowing Potency of Debuffs on You" is -18 on the trade site, and the better roll is the
+ * lower number. What rolls on magic and rare items is there to help, so "reduced" is good on them.
+ */
+export const lessIsMore = (text: string, value: number | null): boolean => value !== null && value < 0 && /\breduced\b/i.test(text)
+/** The highest number to search such a mod with: `percent` weaker than the roll. */
+export const defaultMax = (value: number, percent = 10): number => -(defaultMin(-value, percent) ?? 0)
+
+/**
  * Lower bound for a unique's roll. Every copy has the same mods, so what counts is where the roll
  * sits between the lowest and the highest: `percent` of that span under it.
  */
@@ -83,7 +91,7 @@ function boundsOf(mod: ParsedMod, value: number | null): { min: number; max: num
 }
 
 /** Unique mods that differ from copy to copy without a number that rolls. */
-const VARIES = /^(allocates|passives in radius of|desecrated (prefix|suffix))/i
+const VARIES = /^(allocates|can allocate passive skills from|grants (lesser|moderate|greater) |passives in radius of|desecrated (prefix|suffix))/i
 
 /**
  * The bar of a mod on a rare or magic item: from nothing up to the best roll of its tier. Lower tiers
@@ -271,8 +279,9 @@ export class PriceCheckService extends EventEmitter {
           // Every mod ticked together finds nothing, so the player picks what matters. Only a
           // Mageblood's Legacies start ticked (joinLegacies).
           enabled: false,
-          min: span ? rollMin(value!, span, this.fillPercent()) : defaultMin(value, this.fillPercent()),
-          max: null,
+          ...(!unique && isRolled(mod.kind) && lessIsMore(mod.text, value)
+            ? { min: null, max: defaultMax(value!, this.fillPercent()) }
+            : { min: span ? rollMin(value!, span, this.fillPercent()) : defaultMin(value, this.fillPercent()), max: null }),
           ...(mod.tier ? { tier: mod.tier } : {}),
           ...(bounds ? { bounds } : {}),
           ...(fixed ? { fixed } : {})
@@ -283,7 +292,8 @@ export class PriceCheckService extends EventEmitter {
     const inTotal = new Set<number>()
     let totals: StatFilter[] = []
     // Totals (elemental resistance, life, ...) go first and replace the lines they add up.
-    if (stats && item.rarity !== 'Unique') {
+    // Those totals are of gear; a relic's mods are not in them.
+    if (stats && item.rarity !== 'Unique' && category !== 'sanctum.relic') {
       const pseudo = pseudoTotals(item.mods).filter((p) => stats!.has(p.id))
       for (const p of pseudo) if (p.preferred) for (const line of p.sources) inTotal.add(line)
       totals = pseudo.map((p) => {
@@ -338,8 +348,8 @@ export class PriceCheckService extends EventEmitter {
       // the tier filter find them instead.
       // An unidentified rare is only its base; its mods are anyone's guess.
       useBaseType: !isWaystone(item) && (item.rarity !== 'Rare' || !isEquipment(category) || !item.identified),
-      // Bases are bought for their item level; rares and uniques by their mods (tick it to add it).
-      useItemLevel: (item.rarity === 'Normal' || item.rarity === 'Magic' || (item.rarity === 'Rare' && !item.identified)) && !!item.itemLevel,
+      // Bases are bought for their item level; rares, uniques and relics by their mods (tick it to add it).
+      useItemLevel: category !== 'sanctum.relic' && (item.rarity === 'Normal' || item.rarity === 'Magic' || (item.rarity === 'Rare' && !item.identified)) && !!item.itemLevel,
       itemLevelMin: item.itemLevel ?? null,
       // Corrupted items are priced against corrupted ones, the rest against items that are not.
       corrupted: !!item.corrupted,

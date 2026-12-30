@@ -72,6 +72,53 @@ const ALIASES: Record<string, string> = {
   'curse enemies with enfeeble on block': '3830953767'
 }
 
+/**
+ * The same, for lines that say it in another way than the site, so that their numbers are not the
+ * site's: these are searched as "has this mod", without a minimum.
+ */
+const WORDED_APART: Record<string, string> = {
+  'empowered spells inflict corrupted blood on hit equal to #% of damage dealt': '1027907703',
+  'critical hits with this weapon inflicts corrupted blood on hit equal to #% of damage dealt': '3731939127',
+  'ambushing hits with this weapon inflict corrupted blood on hit equal to #% of damage dealt': '435806025',
+  'ambushing hits with this weapon inflict bleeding': '1811733220',
+  'hits with this weapon impale # times': '3386654651',
+  'hits with this weapon impale frozen enemies # times': '2380815789',
+  'no physical damage': '1509134228',
+  'projectile attacks chain an additional time': '1028592286',
+  'physical damage of enemies hitting you is unlucky': '2424163939',
+  'lightning damage of enemies hitting you is unlucky': '4224965099',
+  'lightning damage of enemies hitting you is unlucky during effect': '3246948616',
+  'wind skills which can be boosted by elemental ground surfaces count as being boosted by shocked ground': '2626360934',
+  'wind skills which can be boosted by elemental ground surfaces count as being boosted by ignited ground': '2626360934',
+  'wind skills which can be boosted by elemental ground surfaces have: #% chance to count as being boosted by ignited ground, #% chance to count as being boosted by shocked ground, #% chance to count as being boosted by chilled ground':
+    '1555892157',
+  'magnitudes of curses you inflict are zero': '2939415499',
+  'you can apply one fewer curse': '30642521',
+  'aggravate bleeding on targets you critically hit with attacks': '2438634449',
+  'gain an additional charge when you gain a charge': '1555237944',
+  'inflict elemental exposure on hit, lowering total elemental resistances by #%': '533542952',
+  'skill mana costs converted to life costs': '2480498143',
+  'you can socket # additional copies of each lineage support gem, in different skills': '664024640',
+  'you can only socket # emerald jewel in this item': '853326030',
+  'trigger skills refund half of energy spent': '599320227',
+  'current energy shield also grants elemental damage reduction': '2342939473',
+  '#% of your current energy shield is added to your armour for determining your physical damage reduction from armour': '3322550838',
+  '# seconds to base energy shield recharge delay': '4231559485',
+  '# seconds to minion revival timer when you cast bunkerbuster': '153446468',
+  'alternating every # seconds: take #% less damage from hits take #% less damage over time': '258955603',
+  '#% chance to grant volatility on critical hit': '2931872063',
+  'eat a soul when you hit a unique enemy, no more than once every # seconds': '2103621252',
+  "has # to # fire damage, # to # per boss's face broken": '1955786041',
+  '#% to maximum fire resistance per # red support gems socketed': '3810671395',
+  '#% to maximum cold resistance per # blue support gems socketed': '3481131474',
+  '#% to maximum lightning resistance per # green support gems socketed': '4155166839',
+  'cursed enemies killed by you, or by allies in your presence, have a #% chance to explode, dealing a quarter of their maximum life as chaos damage': '939568070',
+  'every # seconds, gain a verisium infusion': '3326854490'
+}
+
+/** The variant of relics, whose mods are a list of their own. */
+const RELIC = 'relic'
+
 /** The most lines one trade stat has. */
 const MAX_LINES = 5
 
@@ -162,8 +209,12 @@ export class StatIndex {
    * Fractured, desecrated and crafted mods are searched as plain explicit ones: the site then finds
    * the mod whichever way an item got it, while its own "fractured" and "desecrated" stats find only
    * items that got it that same way, often none.
+   *
+   * Every mod of a relic is in the "sanctum" list, also those that read like a mod of other gear:
+   * the plain "increased Movement Speed" finds no relic at all.
    */
   match(mod: Pick<ParsedMod, 'text' | 'kind' | 'values'>, local: LocalMods, variant = ''): StatMatch | null {
+    if (variant === RELIC) return this.matchIn('sanctum', mod, null, '')
     if (isRolled(mod.kind)) {
       const plain = this.matchIn(CATEGORY.explicit, mod, local, variant)
       if (plain) return plain
@@ -231,8 +282,9 @@ export class StatIndex {
     const list = close ? pick(close) : null
     if (list) return found([...list, ...same], value ?? one)
 
-    const id = ALIASES[key] && `${category}.stat_${ALIASES[key]}`
-    if (id) for (const l of map.values()) for (const stat of l) if (stat.id === id) return found([stat], value)
+    const number = ALIASES[key] ?? WORDED_APART[key]
+    const id = number && `${category}.stat_${number}`
+    if (id) for (const l of map.values()) for (const stat of l) if (stat.id === id) return found([stat], ALIASES[key] ? value : null)
     return null
   }
 }
@@ -243,6 +295,7 @@ export function statVariant(itemClass: string): string {
   if (/charm/i.test(itemClass)) return 'charm'
   if (/flask/i.test(itemClass)) return 'flask'
   if (/tablet/i.test(itemClass)) return 'tablets'
+  if (/^relics?$/i.test(itemClass.trim())) return RELIC
   return ''
 }
 

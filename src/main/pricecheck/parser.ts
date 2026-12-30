@@ -189,6 +189,8 @@ export function parseItemText(text: string): ParsedItem | null {
     s.some((l) => PROPERTY.test(l))
 
   let modCount = 0
+  /** Sections under the item level that did not look like mods: a unique's lore, or mods without numbers. */
+  const wordy: { section: string[]; parsed: ParsedMod[] }[] = []
   for (const [index, section] of sections.entries()) {
     if (section.every((l) => FLAG_LINES.has(l) || UNIDENTIFIED.test(l))) {
       for (const l of section) {
@@ -233,10 +235,20 @@ export function parseItemText(text: string): ParsedItem | null {
       if (mod) parsed.push(mod)
     }
     const hasNumbersOrTags = parsed.some((m) => m.values.length > 0 || m.kind !== 'explicit')
-    // A unique's lore section has no numbers; its real mods sit in a section that has some.
-    const looksLikeMods = hasNumbersOrTags || (rarity !== 'Unique' && isModSection(section))
+    // A unique's lore section has no numbers; its real mods sit in a section that has some, or the
+    // detailed description says they are mods ("Grants Lesser Vitae Affinity").
+    const looksLikeMods = hasNumbersOrTags || parsed.some((m) => m.headed) || (rarity !== 'Unique' && isModSection(section))
     if (looksLikeMods) item.mods.push(...parsed)
-    else item.other.push(...section)
+    else {
+      item.other.push(...section)
+      if (rarity === 'Unique' && item.properties['Item Level']) wordy.push({ section, parsed })
+    }
+  }
+  // No unique is without mods. Copied without details, the ones of Split Personality and a few others
+  // have neither numbers nor marks; they stand above the lore.
+  if (wordy.length && item.identified && !item.mods.some((m) => m.kind === 'explicit')) {
+    item.mods.push(...wordy[0].parsed)
+    item.other = item.other.filter((l) => !wordy[0].section.includes(l))
   }
 
   const p = item.properties
