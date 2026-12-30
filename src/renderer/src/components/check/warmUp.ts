@@ -62,6 +62,7 @@ export const WARM_UP_VIEW: PriceCheckView = {
     total: 1,
     listings: [{ id: 'a', amount: 1, currency: 'divine', divine: 1, indexed: '2026-01-01T00:00:00Z', seller: 'POEasy', stack: null, itemLevel: 80, item: null }],
     url: '',
+    leftOut: [],
     typicalDivine: 1,
     ignoredCheap: 0,
     searchedAt: 0

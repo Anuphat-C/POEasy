@@ -76,7 +76,6 @@ describe('skill gems in the price check', () => {
   it('are searched with the trade site\'s own gem filters', () => {
     expect(queryFor(RAGE)).toMatchObject({
       type: 'Eternal Rage',
-      stats: [{ type: 'and', filters: [] }],
       filters: { type_filters: { filters: { quality: { min: 19 } } }, misc_filters: { filters: { corrupted: { option: 'true' } } } }
     })
     const all = queryFor(RAGE, (list) => list.forEach((e) => (e.enabled = true)))

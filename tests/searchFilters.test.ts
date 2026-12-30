@@ -98,11 +98,11 @@ describe('the search', () => {
     expect(query({ quality: { on: false, min: 28 }, mirrored: false }).filters.misc_filters).toBeUndefined()
   })
   it('leaves out weapons with the other elements', () => {
-    expect(query({ element: { type: 'cold', on: true } }).stats[1]).toEqual({
+    expect(query({ element: { type: 'cold', on: true } }).stats[0]).toEqual({
       type: 'not',
       filters: ['explicit.stat_709508406', 'rune.stat_709508406', 'explicit.stat_3336890334', 'rune.stat_3336890334'].map((id) => ({ id }))
     })
-    expect(query({ element: { type: 'cold', on: false } }).stats).toHaveLength(1)
+    expect(query({ element: { type: 'cold', on: false } }).stats).toBeUndefined()
   })
   it('asks for new listings, a currency and one per seller, and only what the site knows', () => {
     expect(query({ listedWithin: '3days', pricedIn: 'divine', onePerSeller: true }).filters.trade_filters.filters).toEqual({

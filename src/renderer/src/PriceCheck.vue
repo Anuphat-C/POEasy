@@ -217,7 +217,8 @@ const closePanel = (): Promise<void> => window.poeasy.priceCheck.close()
  */
 function openOnTrade(): void {
   const result = view.value?.result
-  if (result && !changed.value) void window.poeasy.priceCheck.openTrade(result.url)
+  // In the browser the player may be logged in, and then the whole search fits.
+  if (result && !changed.value && !result.leftOut.length) void window.poeasy.priceCheck.openTrade(result.url)
   else if (filters.value) void window.poeasy.priceCheck.openTradeSearch(JSON.parse(JSON.stringify(filters.value)))
 }
 
@@ -426,6 +427,11 @@ const kindLabel: Record<string, string> = {
           <span>poe.ninja</span>
           <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" class="small" />
           <span v-if="trend" :class="trend.up ? 'rise' : 'fall'">{{ trend.text }}</span>
+        </p>
+        <p v-if="view.result?.leftOut.length" class="left-out">
+          Without logging in, the trade site takes short searches only. Not searched: {{ view.result.leftOut.join('; ') }}.
+          <template v-if="filters && !filters.useBaseType && view.category">Searching one base only leaves room for two more mods.</template>
+          The Trade site button opens the whole search, for when you are logged in there.
         </p>
         <p v-if="view.error" class="error-text">
           {{ retry ? `The trade site limits searches. Carrying on in ${retry} s.` : view.error }}
@@ -836,6 +842,11 @@ body {
 }
 .verdict .note {
   flex: 1 1 160px;
+}
+.left-out {
+  flex-basis: 100%;
+  color: var(--brass-hi);
+  line-height: 1.35;
 }
 .verdict .error-text {
   flex-basis: 100%;

@@ -2,12 +2,17 @@ import type { ParsedItem } from '@shared/item'
 import { type CheckFilters, LISTED_WITHIN, type Listing, PRICED_IN, type SearchResult, type StatFilter, type WeaponElement } from '@shared/pricecheck'
 import { userAgent } from '../http'
 import { duplicatesQuery } from './legacies'
+import { type OwnCheck, QueryLimit, fitSearch, passes } from './queryLimit'
 import { RateLimiter, RateLimitedError } from './rateLimiter'
 import { type RawItem, readSellerItem } from './sellerItem'
 
 export const SITE = 'https://www.pathofexile.com'
 // One fetch request (ten listings) is enough for the typical price and halves the fetch traffic.
 const FETCH_COUNT = 10
+/** More is fetched only when POEasy has to check the listings itself and too few pass. */
+const MOST_FETCHES = 3
+const ENOUGH = 7
+const queryLimit = new QueryLimit()
 
 // The trade site's limits per IP (December 2026); replaced by the live headers after each request.
 // Breaking one locks the IP out: 60 s for the 10 s rule, 300 s for a minute, 1800 s for 5 minutes.
@@ -15,7 +20,7 @@ const searchLimiter = new RateLimiter([
   { max: 5, periodMs: 10_000 },
   { max: 15, periodMs: 60_000 },
   { max: 30, periodMs: 300_000 },
-  { max: 600, periodMs: 21_600_000 }
+  { max: 300, periodMs: 21_600_000 }
 ])
 const fetchLimiter = new RateLimiter([
   { max: 12, periodMs: 4_000 },
@@ -52,7 +57,8 @@ function sameStatOnce(stats: StatFilter[]): StatFilter[] {
 const ADDS: Record<WeaponElement, string> = { fire: 'stat_709508406', cold: 'stat_1037193709', lightning: 'stat_3336890334' }
 const ADDED_AS = ['explicit', 'rune']
 
-export function buildQuery({ item, baseType, category, filters }: QueryInput): Record<string, unknown> {
+/** `own`: parts left out because POEasy checks the listings for them itself. */
+export function buildQuery({ item, baseType, category, filters }: QueryInput, own: ReadonlySet<OwnCheck> = new Set()): Record<string, unknown> {
   const query: Record<string, unknown> = { status: { option: filters.status } }
   const typeFilters: Record<string, unknown> = {}
   const miscFilters: Record<string, unknown> = {}
@@ -62,17 +68,17 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   if (item.rarity === 'Unique' && item.name) {
     query.name = item.name
     query.type = baseType
-    typeFilters.rarity = { option: 'unique' }
+    if (!own.has('rarity')) typeFilters.rarity = { option: 'unique' }
   } else if (item.rarity === 'Rare' || item.rarity === 'Magic' || item.rarity === 'Normal') {
     if (filters.useBaseType || !category) query.type = baseType
     else typeFilters.category = { option: category }
-    typeFilters.rarity = { option: 'nonunique' }
+    if (!own.has('rarity')) typeFilters.rarity = { option: 'nonunique' }
   } else {
     query.type = baseType
   }
 
-  if (filters.useItemLevel && filters.itemLevelMin !== null) typeFilters.ilvl = { min: filters.itemLevelMin }
-  if (filters.corrupted !== null) miscFilters.corrupted = { option: String(filters.corrupted) }
+  if (filters.useItemLevel && filters.itemLevelMin !== null && !own.has('itemLevel')) typeFilters.ilvl = { min: filters.itemLevelMin }
+  if (filters.corrupted !== null && !own.has('corrupted')) miscFilters.corrupted = { option: String(filters.corrupted) }
 
   if (filters.unidentified) miscFilters.identified = { option: 'false' }
   if (filters.mirrored) miscFilters.mirrored = { option: 'true' }
@@ -80,9 +86,9 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
   if (filters.quality?.on && filters.quality.min !== null) typeFilters.quality = { min: filters.quality.min }
 
   const tradeFilters: Record<string, unknown> = {}
-  if (LISTED_WITHIN.some(([id]) => id === filters.listedWithin)) tradeFilters.indexed = { option: filters.listedWithin }
-  if (PRICED_IN.some(([id]) => id === filters.pricedIn)) tradeFilters.price = { option: filters.pricedIn }
-  if (filters.onePerSeller) tradeFilters.collapse = { option: 'true' }
+  if (!own.has('listedWithin') && LISTED_WITHIN.some(([id]) => id === filters.listedWithin)) tradeFilters.indexed = { option: filters.listedWithin }
+  if (!own.has('pricedIn') && PRICED_IN.some(([id]) => id === filters.pricedIn)) tradeFilters.price = { option: filters.pricedIn }
+  if (filters.onePerSeller && !own.has('onePerSeller')) tradeFilters.collapse = { option: 'true' }
 
   for (const e of filters.equipment ?? []) {
     if (!e.enabled) continue
@@ -114,7 +120,9 @@ export function buildQuery({ item, baseType, category, filters }: QueryInput): R
     const others = (Object.keys(ADDS) as WeaponElement[]).filter((e) => e !== element)
     anyOf.push({ type: 'not', filters: others.flatMap((e) => ADDED_AS.map((kind) => ({ id: `${kind}.${ADDS[e]}` }))) })
   }
-  query.stats = [{ type: 'and', filters: stats }, ...anyOf]
+  // An empty group counts towards what the site takes.
+  const statGroups = [...(stats.length ? [{ type: 'and', filters: stats }] : []), ...anyOf]
+  if (statGroups.length) query.stats = statGroups
 
   const groups: Record<string, unknown> = {}
   if (Object.keys(typeFilters).length) groups.type_filters = { filters: typeFilters }
@@ -151,10 +159,15 @@ export async function request(url: string, limiter: RateLimiter, init?: RequestI
   if (res.status === 429) throw new RateLimitedError(Math.ceil(limiter.waitMs() / 1000) || 60)
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
   if (!res.ok) {
+    if (/too complex/i.test(body?.error?.message ?? ''))
+      throw new TooComplexError('The trade site only takes short searches without logging in, and this one is still too long. Untick something, or press Trade site to search where you are logged in.')
     throw new Error(body?.error?.message ? `Trade site: ${body.error.message}` : `Trade site answered HTTP ${res.status}`)
   }
   return body
 }
+
+/** The trade site takes no search this long from someone who is not logged in. */
+class TooComplexError extends Error {}
 
 interface RawListing {
   id: string
@@ -176,24 +189,45 @@ export async function searchTrade(
   toDivine: (amount: number, currency: string) => number | null
 ): Promise<SearchResult> {
   const leaguePath = encodeURIComponent(league)
-  const body = buildQuery(input)
-  const search = (await request(
-    `${SITE}/api/trade2/search/poe2/${leaguePath}`,
-    searchLimiter,
-    { method: 'POST', body: JSON.stringify(body) },
-    SEARCH_QUEUE_MS
-  )) as { id: string; result: string[]; total: number }
+  const fit = (): ReturnType<typeof fitSearch> => fitSearch(input.filters, (filters, own) => buildQuery({ ...input, filters }, own), queryLimit.max)
+  const ask = async (body: unknown): Promise<{ id: string; result: string[]; total: number }> =>
+    (await request(`${SITE}/api/trade2/search/poe2/${leaguePath}`, searchLimiter, { method: 'POST', body: JSON.stringify(body) }, SEARCH_QUEUE_MS)) as never
+  let fitted = fit()
+  let search: Awaited<ReturnType<typeof ask>> | null = null
+  while (!search) {
+    try {
+      search = await ask(buildQuery({ ...input, filters: fitted.filters }, fitted.own))
+    } catch (err) {
+      if (!(err instanceof TooComplexError)) throw err
+      // The site says no more than "too complex", so a shorter one is tried until it fits.
+      const { cost } = fitted
+      queryLimit.refused(cost)
+      fitted = fit()
+      if (fitted.cost >= cost) throw err
+    }
+  }
 
+  const { own, leftOut } = fitted
   const url = `${SITE}/trade2/search/poe2/${leaguePath}/${search.id}`
-  const ids = search.result.slice(0, FETCH_COUNT)
   const raw: RawListing[] = []
-  for (let i = 0; i < ids.length; i += 10) {
-    const chunk = ids.slice(i, i + 10).join(',')
-    const data = (await request(`${SITE}/api/trade2/fetch/${chunk}?query=${search.id}`, fetchLimiter, undefined, 15_000)) as {
+  const sellers = new Set<string>()
+  const wanted = (r: RawListing): boolean => {
+    if (!passes(own, input.filters, input.item.rarity === 'Unique', { item: r.item, indexed: r.listing.indexed, currency: r.listing.price?.currency })) return false
+    const seller = r.listing.account?.name
+    if (!own.has('onePerSeller') || !seller) return true
+    return !sellers.has(seller) && !!sellers.add(seller)
+  }
+  const pages = own.size ? MOST_FETCHES : 1
+  for (let i = 0; i < pages && raw.length < ENOUGH; i++) {
+    const chunk = search.result.slice(i * FETCH_COUNT, (i + 1) * FETCH_COUNT)
+    if (!chunk.length) break
+    const data = (await request(`${SITE}/api/trade2/fetch/${chunk.join(',')}?query=${search.id}`, fetchLimiter, undefined, 15_000)) as {
       result: (RawListing | null)[]
     }
-    raw.push(...data.result.filter((r): r is RawListing => !!r))
+    raw.push(...data.result.filter((r): r is RawListing => !!r && wanted(r)))
   }
+  // With every result looked at, the number of listings is known; otherwise it is the site's.
+  const all = own.size > 0 && search.result.length <= pages * FETCH_COUNT && raw.length < ENOUGH
 
   const listings: Listing[] = raw
     .filter((r) => r.listing.price)
@@ -212,7 +246,7 @@ export async function searchTrade(
       }
     })
 
-  return { total: search.total, listings, url, searchedAt: Date.now(), ...typicalPrice(listings) }
+  return { total: all ? raw.length : search.total, listings, url, leftOut, searchedAt: Date.now(), ...typicalPrice(listings) }
 }
 
 /**

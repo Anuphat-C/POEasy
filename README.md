@@ -45,6 +45,8 @@ Phase 1A (price check) is in progress:
   line to tick it, right-click a number to clear it. Ticking a mod or changing a number searches again by itself a moment later (one search for quick
   changes in a row, and never while the trade site asks to wait)
 - poe.ninja categories that fail to load keep their last prices and are tried again within minutes
+- Fits searches into the short ones the trade site takes without a login: rarity, corruption, item level and the
+  like are checked on the listings instead, and if ticked mods still do not fit, the panel says which were left out
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
 - Weapon and armour numbers to search by, worked out from the item: total, physical and elemental
   DPS, attack speed, crit, armour, evasion, energy shield, block, spirit

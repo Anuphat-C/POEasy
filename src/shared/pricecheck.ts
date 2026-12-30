@@ -160,6 +160,8 @@ export interface SearchResult {
   listings: Listing[]
   /** Link to the same search on pathofexile.com. */
   url: string
+  /** Ticked mods and numbers the trade site had no room for, in words. */
+  leftOut: string[]
   /** A typical price in divines, ignoring suspiciously cheap listings at the top. */
   typicalDivine: number | null
   /** Listings left out of the typical price because they look like bait. */
