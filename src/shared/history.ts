@@ -10,6 +10,8 @@ export interface CheckedItem {
   at: number
   title: string
   baseType: string
+  /** As the game writes it ("Body Armours"); empty for gems copied without one. */
+  itemClass: string
   rarity: string
   image: string | null
   /** What it was worth then; null when nothing told. */
@@ -26,7 +28,7 @@ export interface CheckedItem {
 }
 
 /** With what opening it again needs, which stays in the main process. */
-export interface HistoryEntry extends CheckedItem {
+export interface HistoryEntry extends Omit<CheckedItem, 'itemClass'> {
   /** The item as the game copied it. */
   text: string
   /** The unique the player said an unidentified item is. */

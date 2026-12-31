@@ -20,7 +20,8 @@ import { timeAgo } from '@shared/format'
 import type { AppState } from '@shared/types'
 import ItemCard from '../components/ItemCard.vue'
 import PassiveTree from '../components/PassiveTree.vue'
-import SlotGlyph, { type SlotKind } from '../components/SlotGlyph.vue'
+import SlotGlyph from '../components/SlotGlyph.vue'
+import { type SlotKind, glyphOf } from '../glyphs'
 import StatChanges from '../components/StatChanges.vue'
 import CalcsView from '../components/CalcsView.vue'
 import GearChoices from '../components/GearChoices.vue'
@@ -696,7 +697,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                 <template v-for="(gem, k) in g.gems" :key="k">
                   <span v-if="!gem.support" class="gem active" :class="{ off: !gem.enabled }">
                     <img v-if="art[gem.name]" :src="art[gem.name]" alt="" class="gem-art pop" />
-                    <span v-else class="gem-art none" aria-hidden="true" />
+                    <SlotGlyph v-else kind="gem" class="gem-art none" />
                     {{ gem.name }}
                     <span class="gem-level num" :title="`Level ${gem.level}${gem.quality ? `, ${gem.quality}% quality` : ''}`"
                       >{{ gem.level }}<template v-if="gem.quality"> <span class="gem-q">+{{ gem.quality }}%</span></template></span
@@ -705,6 +706,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
                 </template>
                 <span v-for="(gem, k) in g.gems.filter((x) => x.support)" :key="'s' + k" class="gem support" :class="{ off: !gem.enabled }">
                   <img v-if="art[gem.name]" :src="art[gem.name]" alt="" class="gem-art small pop" />
+                  <SlotGlyph v-else kind="gem" class="gem-art small none" />
                   {{ gem.name }}<template v-if="gem.level && gem.level > 1"> <span class="gem-level num">{{ gem.level }}</span></template>
                 </span>
               </div>
@@ -774,6 +776,7 @@ const tryChips = computed(() => impactChips(tryActive.value?.rows ?? [], dpsStat
               <li v-for="c in keptItems" :key="c.id" :class="{ on: c.text === tryText }">
                 <button class="saved-try" :title="`Try ${c.name} on this build`" @click="useSaved(c.text)">
                   <img v-if="art[c.base]" :src="art[c.base]" alt="" />
+                  <SlotGlyph v-else :kind="glyphOf(c.type)" class="ph" />
                   <span>
                     <strong>{{ c.name }}</strong>
                     <span class="muted small">{{ c.base }}</span>
@@ -1492,7 +1495,7 @@ h3 {
   align-items: center;
   gap: 6px;
 }
-/* Gem pictures; an empty socket shape where there is none. */
+/* Gem pictures; a drawn gem where there is none. */
 .gem-art {
   flex: none;
   width: 32px;
@@ -1500,9 +1503,8 @@ h3 {
   object-fit: contain;
 }
 .gem-art.none {
-  border: 1px dashed color-mix(in srgb, var(--r-gem) 40%, var(--stone-line));
-  border-radius: 50%;
-  transform: scale(0.7);
+  padding: 2px;
+  color: color-mix(in srgb, var(--r-gem) 60%, transparent);
 }
 .gem-art.small {
   width: 20px;
@@ -1662,7 +1664,8 @@ h3 {
   text-align: left;
   cursor: pointer;
 }
-.saved-try img {
+.saved-try img,
+.saved-try .ph {
   width: 32px;
   height: 38px;
   object-fit: contain;

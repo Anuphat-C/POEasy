@@ -1,7 +1,7 @@
 {
   "name": "poeasy",
   "productName": "POEasy",
-  "version": "0.1.23",
+  "version": "0.1.24",
   "description": "Path of Exile 2 helper: price checks, panel price overlays, build compare and crafting odds.",
   "private": true,
   "main": "out/main/index.js",
@@ -13,6 +13,7 @@
     "test": "vitest run",
     "build:ocr": "cargo build --release --manifest-path native/ocr/Cargo.toml",
     "fetch:pob": "node scripts/fetch-pob.mjs",
+    "art-names": "node scripts/art-names.mjs",
     "build:pob": "node scripts/fetch-pob.mjs && cd native/pob && cargo build --release",
     "dist": "npm run build:ocr && npm run build:pob && electron-vite build && electron-builder --win --publish never",
     "release": "npm run build:ocr && npm run build:pob && electron-vite build && electron-builder --win --publish always"

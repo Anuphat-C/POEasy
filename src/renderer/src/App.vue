@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import type { InventoryItem } from '@shared/inventory'
 import logo from './assets/logo.png'
+import ArtProgress from './components/ArtProgress.vue'
 import DragGhost from './components/DragGhost.vue'
 import InventoryDrawer from './components/InventoryDrawer.vue'
 import { inventoryOpen } from './inventory'
@@ -52,6 +53,7 @@ const installUpdate = (): Promise<void> => window.poeasy.installUpdate()
     <header class="titlebar">
       <span class="brand"><img :src="logo" alt="" width="22" height="22" />POEasy</span>
       <span v-if="state" class="league">{{ state.config.league }}</span>
+      <ArtProgress />
       <button
         v-if="state?.update.status === 'ready'"
         class="update-ready"
@@ -134,9 +136,16 @@ body {
   color: var(--brass-hi);
 }
 .league {
+  flex: none;
   color: var(--bone-dim);
+  white-space: nowrap;
+}
+.art-progress + .update-ready {
+  margin-left: 0;
 }
 .update-ready {
+  flex: none;
+  white-space: nowrap;
   /* Sits left of the window buttons drawn by the title bar overlay. */
   margin-left: auto;
   margin-right: 140px;

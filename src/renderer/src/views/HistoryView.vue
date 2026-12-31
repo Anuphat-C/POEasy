@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { timeAgo } from '@shared/format'
 import type { CheckedItem } from '@shared/history'
+import { artKey } from '@shared/itemArtNames'
 import type { AppState } from '@shared/types'
 import PriceTag from '../components/PriceTag.vue'
+import SlotGlyph from '../components/SlotGlyph.vue'
+import { glyphOf } from '../glyphs'
 
 defineProps<{ state: AppState }>()
 
@@ -13,8 +16,27 @@ const off = window.poeasy.history.onChange((l) => (items.value = l))
 // Keeps "5 min ago" true.
 const now = ref(Date.now())
 const tick = setInterval(() => (now.value = Date.now()), 30_000)
+
+/** Rare and magic gear has no picture from poe.ninja; it looks like its base. */
+const art = ref<Record<string, string>>({})
+const asked = new Set<string>()
+watch(items, async (list) => {
+  const fresh = [...new Set((list ?? []).filter((i) => !i.image).map((i) => i.baseType))].filter((b) => b && !asked.has(b))
+  if (!fresh.length) return
+  fresh.forEach((b) => asked.add(b))
+  const saved = await window.poeasy.build.art(fresh, true)
+  art.value = { ...art.value, ...saved }
+  const missing = [...asked].filter((b) => !art.value[b])
+  if (missing.length) void window.poeasy.art.want(missing)
+})
+const offPicture = window.poeasy.art.onPicture((key, url) => {
+  const hits = [...asked].filter((b) => !art.value[b] && artKey(b) === key)
+  if (hits.length) art.value = { ...art.value, ...Object.fromEntries(hits.map((b) => [b, url])) }
+})
+const picture = (i: CheckedItem): string | null => i.image ?? art.value[i.baseType] ?? null
 onBeforeUnmount(() => {
   off()
+  offPicture()
   clearInterval(tick)
 })
 
@@ -63,7 +85,7 @@ function source(i: CheckedItem): string {
     <ul v-else>
       <li v-for="i in shown" :key="i.id">
         <button class="row" :title="`Price check ${i.title} again`" @click="open(i.id)">
-          <span class="picture"><img v-if="i.image" :src="i.image" alt="" loading="lazy" /></span>
+          <span class="picture"><img v-if="picture(i)" :src="picture(i)!" alt="" loading="lazy" /><SlotGlyph v-else :kind="glyphOf(i.itemClass)" class="ph" /></span>
           <span class="names">
             <span class="title" :class="`r-${i.rarity.toLowerCase()}`">{{ i.title }}</span>
             <span class="sub">
@@ -151,7 +173,12 @@ li:hover {
   text-align: left;
   cursor: pointer;
 }
-.picture img {
+.picture .ph {
+  padding: 4px;
+  color: color-mix(in srgb, var(--bone-dim) 60%, transparent);
+}
+.picture img,
+.picture .ph {
   display: block;
   width: 36px;
   height: 36px;

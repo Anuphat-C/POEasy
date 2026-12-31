@@ -49,7 +49,7 @@ export class PriceHistory extends EventEmitter {
   }
 
   get list(): CheckedItem[] {
-    return this.entries.map(({ text: _text, filters: _filters, chosen: _chosen, ...shown }) => shown)
+    return this.entries.map(({ text, filters: _filters, chosen: _chosen, ...shown }) => ({ ...shown, itemClass: text.match(/^Item Class: (.+)$/m)?.[1].trim() ?? '' }))
   }
 
   get(id: string): HistoryEntry | undefined {

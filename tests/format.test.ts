@@ -31,6 +31,8 @@ describe('mergeConfig', () => {
     const merged = mergeConfig({ league: 'X', hotkeys: { openApp: '' }, smallCurrency: 'gold' })
     expect(merged.league).toBe('X')
     expect(merged.hotkeys.openApp).toBe(DEFAULT_CONFIG.hotkeys.openApp)
+    // A key chosen or saved before stays, whatever the default is now.
+    expect(mergeConfig({ hotkeys: { openApp: 'Alt+Shift+P' } }).hotkeys.openApp).toBe('Alt+Shift+P')
     // Settings saved before the hideout key existed get it.
     expect(merged.hotkeys.hideout).toBe('F5')
     expect(merged.smallCurrency).toBe('exalted')

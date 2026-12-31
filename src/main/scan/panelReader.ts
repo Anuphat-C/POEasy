@@ -24,12 +24,12 @@ export interface ReadContext {
   /** Game client area in physical screen pixels, or null when it cannot be read now. */
   area: () => Rect | null
   catalog: () => Catalog | null
-  /** Priced items by the art path of their picture, for the Ritual grid; null until pictures are ready. */
+  /** Priced items by the art path of their picture, for the Ritual grid; null while the pictures are on their way. */
   gridItems: () => ReadonlyMap<string, PriceEntry[]> | null
 }
 
 /** What a press came to, for the message over the game. */
-export type PressResult = 'shown' | 'no-prices' | 'no-panel' | 'not-ready' | 'failed' | 'busy'
+export type PressResult = 'shown' | 'no-prices' | 'no-panel' | 'not-ready' | 'no-pictures' | 'failed' | 'busy'
 
 /**
  * Prices the Ritual favours window or Expedition's rune page (nothing else) when the player presses
@@ -92,7 +92,7 @@ export class PanelReader extends EventEmitter {
         const items = this.ctx.gridItems()
         if (!items?.size) {
           show(null, [])
-          return 'not-ready'
+          return 'no-pictures'
         }
         const matches = gridMatches(await this.ocr.grid(guess), items, lines)
         show('ritual', matches)

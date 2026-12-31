@@ -67,7 +67,7 @@ export const DEFAULT_CONFIG: AppConfig = {
     priceCheck: 'Ctrl+D',
     hideout: 'F5',
     panelPrices: 'F6',
-    openApp: 'Alt+Shift+P',
+    openApp: 'Shift+Space',
     overlayCheck: 'Alt+Shift+O',
     timer: 'Alt+Shift+T',
     timerReset: 'Alt+Shift+R',

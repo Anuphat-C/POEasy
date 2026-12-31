@@ -25,6 +25,12 @@ describe('PriceHistory', () => {
     expect(h.list).toHaveLength(1)
     expect(h.list[0]).toMatchObject({ worth: { divine: 2, exalted: 600, chaos: 40 }, from: 'trade', listed: 40, before: null })
   })
+  it('says what kind of item it is', () => {
+    const h = new PriceHistory(folder())
+    h.note(view(), 'Item Class: Rings\r\nRarity: Rare\r\nGale Coil', RATES, 1000)
+    expect(h.list[0]).toMatchObject({ itemClass: 'Rings' })
+    expect(h.list[0]).not.toHaveProperty('text')
+  })
   it('keeps the price when a stricter search finds nothing', () => {
     const h = new PriceHistory(folder())
     const v = view()

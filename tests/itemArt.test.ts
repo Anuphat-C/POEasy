@@ -66,7 +66,7 @@ function fakeSites(opts: { repoeDown?: boolean } = {}) {
   return { calls, fetcher }
 }
 const newArt = (fetcher: typeof fetch, dir = mkdtempSync(join(tmpdir(), 'poeasy-art-'))): ItemArt =>
-  new ItemArt(dir, () => 'test', fetcher, 0)
+  new ItemArt(dir, () => 'test', fetcher, async () => null, 0)
 
 describe('picture catalog', () => {
   it('takes the art path of what is in the game now, and lists gems and uniques', () => {
@@ -115,13 +115,13 @@ describe('ItemArt', () => {
     ])
   })
 
-  it('announces each picture the moment it is saved, in the order asked', async () => {
+  it('announces each picture the moment it is saved', async () => {
     const { fetcher } = fakeSites()
     const art = newArt(fetcher)
     const seen: string[] = []
     art.on('picture', (key: string, url: string) => seen.push(`${key} ${url.startsWith('poeasy-art://img/')}`))
     await art.want(['Rapid Shot', 'Grand Regalia', "Kalandra's Touch", 'Sapphire Ring'])
-    expect(seen).toEqual(['Rapid Shot true', "Kalandra's Touch true", 'Sapphire Ring true'])
+    expect(seen.sort()).toEqual(["Kalandra's Touch true", 'Rapid Shot true', 'Sapphire Ring true'])
   })
 
   it('drops an older ask when a newer one comes', async () => {
@@ -171,11 +171,11 @@ describe('ItemArt', () => {
     expect(await art.pictures(['Sapphire Ring'])).toEqual({})
     expect(await art.pictures(['Rapid Shot'])).toEqual({})
     expect(pictureCalls).toBe(1)
-    const inner = art as unknown as { busyUntil: number }
-    expect(inner.busyUntil - Date.now()).toBeGreaterThan(55_000)
-    inner.busyUntil = 0
+    const site = (art as unknown as { busy: Record<string, { until: number }> }).busy['https://repoe-fork.github.io/poe2']
+    expect(site.until - Date.now()).toBeGreaterThan(55_000)
+    site.until = 0
     await art.pictures(['Rapid Shot'])
-    expect(inner.busyUntil - Date.now()).toBeGreaterThan(115_000)
+    expect(site.until - Date.now()).toBeGreaterThan(115_000)
   })
 
   it('has no pictures, and does not fail, when RePoE cannot be reached', async () => {
@@ -204,5 +204,93 @@ describe('ItemArt on a shaky connection', () => {
     const art = newArt(shaky)
     await art.download(['Sapphire Ring', 'Rapid Shot'])
     expect(art.state).toMatchObject({ status: 'done', done: 2, found: 2 })
+  })
+})
+
+describe('ItemArt fetching many at once', () => {
+  const NAMES = Array.from({ length: 300 }, (_, i) => `Base ${i}`)
+  const PASSIVES = Array.from({ length: 6 }, (_, i) => passiveArtKey(`passives/P${i}`))
+  const LIST = { fetchedAt: Date.now(), names: Object.fromEntries(NAMES.map((n, i) => [n, `Art/2DItems/B${i}`])), gems: [], uniques: [] }
+  /** Has every item on RePoE and every passive on poe2db; notes how many were asked at the same time. */
+  function busySites(answer: (url: string, n: number) => Response | null = () => null) {
+    const now = { repoe: 0, poe2db: 0 }
+    const most = { repoe: 0, poe2db: 0 }
+    const urls: string[] = []
+    const fetcher = (async (input: string | URL) => {
+      const url = String(input)
+      const site = url.includes('repoe') ? 'repoe' : 'poe2db'
+      urls.push(url)
+      most[site] = Math.max(most[site], ++now[site])
+      const own = answer(url, urls.length)
+      await new Promise((r) => setTimeout(r, 3))
+      now[site]--
+      if (own) return own
+      return url.includes('SkillIcons') === (site === 'poe2db') ? new Response(WEBP, { headers: { 'content-type': 'image/webp' } }) : new Response('', { status: 404 })
+    }) as unknown as typeof fetch
+    const art = new ItemArt(mkdtempSync(join(tmpdir(), 'poeasy-art-')), () => 'test', fetcher, async () => LIST, 0)
+    return { art, most, urls }
+  }
+
+  it('asks RePoE for 32 pictures at a time and poe2db for one, with the list that came with the app', async () => {
+    const { art, most, urls } = busySites()
+    const parts: boolean[] = []
+    art.on('state', (s) => s.status === 'done' && parts.push(s.passives))
+    await art.download(NAMES, PASSIVES)
+    expect(most).toEqual({ repoe: 32, poe2db: 1 })
+    expect(urls.some((u) => u.endsWith('.json'))).toBe(false)
+    expect(art.state).toMatchObject({ status: 'done', passives: true, total: 306, done: 306, found: 306 })
+    expect(parts).toContain(false)
+  })
+
+  it('keeps to 32 when several asks run together, and counts what is missing', async () => {
+    const { art, most } = busySites()
+    expect(await art.coverage([...NAMES, 'Base 1', 'Not An Item'])).toEqual({ total: 300, missing: 300 })
+    await Promise.all([art.first(NAMES.slice(0, 200)), art.pictures(NAMES.slice(150)), art.want(NAMES.slice(100, 250))])
+    expect(most.repoe).toBe(32)
+    expect(await art.coverage(NAMES)).toEqual({ total: 300, missing: 0 })
+  })
+
+  it('puts a page before the background at poe2db, and never waits for itself', async () => {
+    const { art, urls } = busySites()
+    const all = art.download([], PASSIVES)
+    await new Promise((r) => setTimeout(r, 12))
+    await art.want([passiveArtKey('passives/P5')])
+    await all
+    const order = urls.filter((u) => u.includes('poe2db')).map((u) => u.match(/P(\d)/)![1])
+    expect(order.indexOf('5')).toBeLessThan(5)
+    expect(new Set(order).size).toBe(order.length)
+  })
+
+  it('goes slower once RePoE asks it to, and still gets everything', async () => {
+    let told = false
+    const { art, most } = busySites((_url, n) => (n === 40 && !told ? ((told = true), new Response('', { status: 429, headers: { 'retry-after': '1' } })) : null))
+    const waits: number[] = []
+    art.on('state', (s) => s.status === 'waiting' && waits.push(s.resumeAt!))
+    await art.download(NAMES)
+    expect(new Set(waits).size).toBe(1)
+    expect((art as unknown as { atOnce: number }).atOnce).toBe(16)
+    expect(most.repoe).toBe(32)
+    expect(art.state).toMatchObject({ status: 'done', found: 300 })
+  })
+
+  it('does not hold up RePoE while poe2db asks to wait', async () => {
+    let told = false
+    const { art, urls } = busySites((url) => (url.includes('poe2db') && !told ? ((told = true), new Response('', { status: 429, headers: { 'retry-after': '4' } })) : null))
+    let doneWhenWaiting = 0
+    art.on('state', (s) => s.status === 'waiting' && (doneWhenWaiting ||= s.done))
+    // The passives stand first here, as an item only poe2db has would.
+    await art.download([...PASSIVES, ...NAMES])
+    expect(doneWhenWaiting).toBe(300)
+    expect(art.state).toMatchObject({ status: 'done', found: 306 })
+    // RePoE is not asked twice for what it does not have.
+    expect(urls.filter((u) => u.includes('repoe') && u.includes('SkillIcons'))).toHaveLength(6)
+  }, 20_000)
+
+  it('carries on past a few pictures that fail', async () => {
+    const failed = new Set<string>()
+    const { art } = busySites((url) => (/B(7|150)\.webp/.test(url) && !failed.has(url) ? (failed.add(url), new Response('', { status: 500 })) : null))
+    await art.download(NAMES)
+    expect(failed.size).toBe(2)
+    expect(art.state).toMatchObject({ status: 'done', found: 300 })
   })
 })

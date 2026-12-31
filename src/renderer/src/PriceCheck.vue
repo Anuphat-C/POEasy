@@ -378,6 +378,7 @@ const kindLabel: Record<string, string> = {
     <UniquePicker
       v-if="view.phase === 'choose'"
       :base-type="view.baseType"
+      :item-class="view.item?.itemClass ?? ''"
       :choices="view.choices"
       :icons="icons"
       :small-currency="small"

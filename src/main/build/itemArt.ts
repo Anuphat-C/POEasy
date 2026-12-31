@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PASSIVE_PREFIX, cleanArtName, plainBaseName } from '@shared/itemArtNames'
 import type { ArtDownloadState } from '@shared/types'
@@ -17,8 +17,13 @@ export { cleanArtName }
  * (cdn.poe2db.tw) for the few RePoE leaves out, such as most passive icons.
  *
  * The art is GGG's, so POEasy does not ship it: each copy of the app saves the pictures for
- * itself, once, shortly after it is first started (see download), and shows them straight from
- * disk through the poeasy-art:// scheme. Pages asking for a picture go ahead of that download.
+ * itself, once, when it is first started (see download), and shows them straight from disk through
+ * the poeasy-art:// scheme. Pages asking for a picture go ahead of that download. The list of names
+ * and art paths does come with the app (artNames.json), so the first picture needs nothing else.
+ *
+ * The pictures are small (8 KB on average): fetched one by one, nearly all the time goes to waiting
+ * for answers. RePoE is on GitHub Pages and takes many asks at once; poe2db is a community site and
+ * gets one at a time, with a pause after each.
  */
 
 const REPOE = 'https://repoe-fork.github.io/poe2'
@@ -30,16 +35,18 @@ const CATALOG_RETRY_MS = 10 * 60_000
 /** Pictures neither host has are asked again after this long. */
 const RETRY_MISSING_MS = 7 * 24 * 3600_000
 const MAX_BYTES = 1_000_000
-/** Names the background download looks up per step. */
-const BATCH = 40
-/** Pause between steps of the background download. */
-const PAUSE_MS = 1000
-/** Between pictures the background download fetches from RePoE (GitHub Pages). */
-const PICTURE_GAP_MS = 120
-/** Extra pause before asking poe2db, a community site, for a picture RePoE does not have. */
+/** Pictures asked of RePoE at the same time. Measured: 8 take four times as long, 64 are no faster. */
+const AT_ONCE = 32
+/** Halved each time RePoE asks to slow down, but not below this. */
+const LEAST_AT_ONCE = 4
+/** Names the background download looks up per step; what is saved is written down after each. */
+const BATCH = 200
+/** Pause after each picture asked of poe2db, a community site. */
 const POE2DB_GAP_MS = 400
-/** Between pictures a page asks for: they appear one by one. */
-const PAGE_GAP_MS = 40
+/** Progress is told at most this often. */
+const REPORT_MS = 250
+/** This many pictures of one ask failing means the connection is gone. */
+const MAX_FAILED_PICTURES = 5
 /** Most names one page ask looks up. */
 const MAX_WANT = 600
 /** Waits after a "too many requests" with no Retry-After: 1, 2, 4… minutes, at most 30. */
@@ -72,17 +79,27 @@ interface IndexEntry {
 }
 
 interface LookUpOptions {
-  gapMs?: number
   /** The background download: holds off while a page is fetching. */
   background?: boolean
   /** False once a newer ask replaced this one. */
   stillWanted?: () => boolean
+  /** After each name looked up. */
+  onStep?: () => void
+}
+
+/** When a site asked to wait, and how often in a row. */
+interface Busy {
+  until: number
+  strikes: number
 }
 
 type Fetch = typeof fetch
 
 export class HostBusyError extends Error {
-  constructor(readonly retryInSeconds: number) {
+  constructor(
+    readonly retryInSeconds: number,
+    readonly host: string
+  ) {
     super(`the picture site asked to wait ${retryInSeconds} s`)
   }
 }
@@ -146,17 +163,31 @@ export class ItemArt extends EventEmitter {
   private pageJobs = 0
   /** Counts `want` calls, so a newer one replaces the older. */
   private wantSeq = 0
-  /** No request before this time (a site asked to wait). */
-  private busyUntil = 0
-  private strikes = 0
+  /** Sites that asked to wait. One of them does not hold up the other. */
+  private readonly busy: Record<string, Busy> = {}
+  private atOnce = AT_ONCE
+  /** Asks of RePoE under way, and those waiting for one to finish: the limit is for the whole app. */
+  private asking = 0
+  private readonly inLine: (() => void)[] = []
+  /** Pictures being fetched right now, by art path, so a page and the background share one. */
+  private readonly fetching = new Map<string, Promise<string | null>>()
+  /** Asks of poe2db waiting for their turn; a page's go before the background's. */
+  private readonly forPages: (() => Promise<void>)[] = []
+  private readonly forBackground: (() => Promise<void>)[] = []
+  private askingPoe2db = false
+  /** Art paths RePoE answered it does not have, so only poe2db is left to ask. */
+  private readonly notOnRepoe = new Set<string>()
+  private saving: Promise<void> = Promise.resolve()
   private downloading = false
-  private current: ArtDownloadState = { status: 'idle', done: 0, total: 0, found: 0, bytes: 0, resumeAt: null, message: null }
+  private current: ArtDownloadState = { status: 'idle', done: 0, total: 0, found: 0, bytes: 0, resumeAt: null, message: null, passives: false }
 
   constructor(
     private readonly dir: string,
     private readonly userAgent: () => string,
     private readonly fetcher: Fetch = fetch,
-    private readonly pauseMs = PAUSE_MS
+    /** Names and art paths that come with the app, for before RePoE's own list is saved. */
+    private readonly bundled: () => Promise<ArtCatalog | null> = async () => null,
+    private readonly gentleMs = POE2DB_GAP_MS
   ) {
     super()
   }
@@ -202,61 +233,97 @@ export class ItemArt extends EventEmitter {
     const index = await this.loadIndex()
     if (!names.length) return
     await this.asPage(() =>
-      this.lookUp(names.slice(0, MAX_WANT), index, { gapMs: PAGE_GAP_MS, stillWanted: () => seq === this.wantSeq })
+      this.lookUp(names.slice(0, MAX_WANT), index, { stillWanted: () => seq === this.wantSeq })
     )
   }
 
+  /** Fetches all of these ahead of the background download; other page asks do not replace it. */
+  async first(names: string[]): Promise<void> {
+    const index = await this.loadIndex()
+    await this.asPage(() => this.lookUp(names, index))
+  }
+
+  /** How many different pictures these names have, and how many of those are still to be fetched. */
+  async coverage(names: string[]): Promise<{ total: number; missing: number }> {
+    const catalog = await this.loadCatalog()
+    const index = await this.loadIndex()
+    const paths = new Set(names.map((n) => this.pathOf(n, catalog)).filter((p): p is string => !!p))
+    return { total: paths.size, missing: [...paths].filter((p) => this.needsLookUp(index[p])).length }
+  }
+
   /**
-   * Saves the picture for every name not saved yet, in the order given, a batch at a time. Safe to
-   * call again: a running download carries on, and saved pictures cost nothing.
+   * Saves the picture for every name not saved yet, in the order given, a batch at a time: first
+   * `names`, then the passives', which come slowly from poe2db. Safe to call again: a running
+   * download carries on, and saved pictures cost nothing.
    */
-  async download(names: string[]): Promise<void> {
+  async download(names: string[], passives: string[] = []): Promise<void> {
     if (this.downloading) return
     this.downloading = true
     try {
-      const catalog = await this.loadCatalog()
-      const index = await this.loadIndex()
-      const all = [...new Set(names.map(cleanArtName).filter((n): n is string => !!n))]
-      const todoOf = (): string[] =>
-        all.filter((n) => {
-          const p = this.pathOf(n, catalog)
-          return p && this.needsLookUp(index[p])
-        })
-      this.report(all, 'running')
-      let failedSteps = 0
-      for (;;) {
-        const todo = todoOf()
-        if (!todo.length) break
-        const wait = this.busyUntil - Date.now()
-        if (wait > 0) {
-          this.report(all, 'waiting', this.busyUntil)
-          await sleep(wait)
-          this.report(all, 'running')
-          continue
-        }
-        try {
-          await this.lookUp(todo.slice(0, BATCH), index, { gapMs: this.pauseMs ? PICTURE_GAP_MS : 0, background: true })
-          await this.saveIndex()
-          failedSteps = 0
-        } catch (err) {
-          if (err instanceof HostBusyError) continue
-          // A dropped connection or a timeout: keep what is saved, wait, and try that step again.
-          console.warn('[item-art]', err instanceof Error ? err.message : err)
-          await this.saveIndex().catch(() => undefined)
-          if (++failedSteps >= MAX_FAILED_STEPS) {
-            this.report(all, 'failed', null, 'Could not reach the picture site. Pictures already saved still show; try again later.')
-            return
-          }
-          await sleep(this.pauseMs ? RETRY_AFTER_MS : 0)
-          continue
-        }
-        this.report(all, 'running')
-        await sleep(this.pauseMs)
-      }
-      this.report(all, 'done')
+      if (!(await this.saveAll(names, false))) return
+      if (passives.length && !(await this.saveAll([...names, ...passives], true))) return
     } finally {
       this.downloading = false
     }
+  }
+
+  /** One part of the download; false when it gave up. */
+  private async saveAll(names: string[], passives: boolean): Promise<boolean> {
+    const first = await this.loadCatalog()
+    const index = await this.loadIndex()
+    const all = [...new Set(names.map(cleanArtName).filter((n): n is string => !!n))]
+    const todoOf = (): string[] =>
+      all.filter((n) => {
+        const p = this.pathOf(n, this.catalog ?? first)
+        return p && this.needsLookUp(index[p])
+      })
+    const onlyPoe2db = (n: string): boolean => this.notOnRepoe.has(this.pathOf(n, this.catalog ?? first) ?? '')
+    const tell = (status: ArtDownloadState['status'], resumeAt: number | null = null, message: string | null = null): void =>
+      this.report(all, status, passives, resumeAt, message)
+    let told = 0
+    const onStep = (): void => {
+      if (Date.now() - told < REPORT_MS) return
+      told = Date.now()
+      tell('running')
+    }
+    tell('running')
+    let failedSteps = 0
+    let poe2dbLater = false
+    for (let todo = todoOf(); todo.length; ) {
+      let failure: unknown = null
+      try {
+        const step = poe2dbLater ? todo.filter((n) => !onlyPoe2db(n)) : todo
+        await this.lookUp(step.slice(0, BATCH), index, { background: true, onStep })
+      } catch (err) {
+        failure = err
+      }
+      await this.saveIndex().catch(() => undefined)
+      const left = todoOf()
+      const stuck = left.length === todo.length
+      todo = left
+      poe2dbLater = false
+      if (failure instanceof HostBusyError && failure.host === POE2DB && todo.some((n) => !onlyPoe2db(n))) {
+        // RePoE has more to give meanwhile.
+        poe2dbLater = true
+      } else if (failure instanceof HostBusyError) {
+        const until = this.busy[failure.host]?.until ?? 0
+        tell('waiting', until)
+        await sleep(Math.max(0, until - Date.now()))
+      } else if (failure && stuck) {
+        // A dropped connection or a timeout: keep what is saved, wait, and try that step again.
+        console.warn('[item-art]', failure instanceof Error ? failure.message : failure)
+        if (++failedSteps >= MAX_FAILED_STEPS) {
+          tell('failed', null, 'Could not reach the picture site. Pictures already saved still show; try again later.')
+          return false
+        }
+        await sleep(this.gentleMs ? RETRY_AFTER_MS : 0)
+      } else {
+        failedSteps = 0
+      }
+      tell('running')
+    }
+    tell('done')
+    return true
   }
 
   /**
@@ -324,8 +391,9 @@ export class ItemArt extends EventEmitter {
   private report(
     all: string[],
     status: ArtDownloadState['status'],
-    resumeAt: number | null = null,
-    message: string | null = null
+    passives: boolean,
+    resumeAt: number | null,
+    message: string | null
   ): void {
     const index = this.index ?? {}
     const catalog = this.catalog
@@ -337,9 +405,9 @@ export class ItemArt extends EventEmitter {
       done++
       if (p && index[p]?.file) found++
     }
-    this.current = { status, total: all.length, done, found, bytes: this.current.bytes, resumeAt, message }
+    this.current = { status, total: all.length, done, found, bytes: this.current.bytes, resumeAt, message, passives }
     this.emit('state', this.current)
-    if (status !== 'running' || done % (BATCH * 5) < BATCH) {
+    if (status !== 'running') {
       void this.bytesOnDisk().then((bytes) => {
         this.current = { ...this.current, bytes }
         this.emit('state', this.current)
@@ -361,6 +429,11 @@ export class ItemArt extends EventEmitter {
     }
   }
 
+  /**
+   * Fetches what is missing of these names, many at a time, and announces every picture. What RePoE
+   * lacks is asked of poe2db meanwhile, one by one. A picture that fails does not stop the others;
+   * the first failure is thrown at the end.
+   */
   private async lookUp(names: string[], index: Record<string, IndexEntry>, opts: LookUpOptions = {}): Promise<void> {
     const catalog = await this.loadCatalog()
     const wanted = opts.stillWanted ?? (() => true)
@@ -370,62 +443,152 @@ export class ItemArt extends EventEmitter {
       const p = this.pathOf(n, catalog)
       if (p) byPath.set(p, [...(byPath.get(p) ?? []), n])
     }
-    for (const [path, owners] of byPath) {
-      if (!wanted()) return
-      while (opts.background && this.pageJobs > 0) await sleep(200)
-      if (this.needsLookUp(index[path])) index[path] = { file: await this.save(path, opts.gapMs ?? 0), checked: Date.now() }
-      const file = index[path]?.file
-      if (file) for (const n of owners) this.emit('picture', n, artUrl(file))
-    }
-  }
-
-  private async save(path: string, gapMs: number): Promise<string | null> {
-    const file = `${createHash('sha1').update(path).digest('hex').slice(0, 16)}.webp`
-    if (await stat(join(this.dir, file)).then(() => true).catch(() => false)) return file
+    const queue = [...byPath.keys()]
+    let failures = 0
     let failure: unknown = null
-    for (const host of [REPOE, POE2DB]) {
-      if (gapMs) await sleep(host === POE2DB ? gapMs + POE2DB_GAP_MS : gapMs)
-      try {
-        const res = await this.get(`${host}/${urlPath(path)}.webp`, 20_000)
-        if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/')) continue
-        const bytes = Buffer.from(await res.arrayBuffer())
-        if (!bytes.length || bytes.length > MAX_BYTES) continue
-        await mkdir(this.dir, { recursive: true })
-        await writeFile(join(this.dir, file), bytes)
-        return file
-      } catch (err) {
-        if (err instanceof HostBusyError) throw err
+    let repoeBusy = false
+    const fail = (err: unknown): void => {
+      // A site asking to wait says more than a dropped connection.
+      if (err instanceof HostBusyError) {
         failure = err
+        if (err.host === REPOE) repoeBusy = true
+      } else {
+        failure ??= err
+        failures++
       }
     }
-    // Only "neither site has it" is remembered; a network error is tried again later.
-    if (failure) throw failure
-    return null
+    const settled = (path: string, file: string | null): void => {
+      index[path] = { file, checked: Date.now() }
+      if (file) for (const n of byPath.get(path)!) this.emit('picture', n, artUrl(file))
+      opts.onStep?.()
+    }
+    const stop = (): boolean => !wanted() || failures >= MAX_FAILED_PICTURES
+    const others: Promise<void>[] = []
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        while (opts.background && this.pageJobs > 0) await sleep(50)
+        const path = stop() || repoeBusy ? undefined : queue.shift()
+        if (path === undefined) return
+        const known = index[path]
+        if (!this.needsLookUp(known)) {
+          settled(path, known.file)
+          continue
+        }
+        try {
+          const file = this.notOnRepoe.has(path) ? null : await this.fetchOnce(path, REPOE)
+          if (!file) this.notOnRepoe.add(path)
+          if (file) settled(path, file)
+          else
+            others.push(
+              this.askPoe2db(!!opts.background, async () => {
+                if (stop()) return
+                // Another ask may have got it while this one waited.
+                const now = index[path]
+                settled(path, this.needsLookUp(now) ? await this.fetchOnce(path, POE2DB) : now.file)
+              }).catch(fail)
+            )
+        } catch (err) {
+          fail(err)
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(this.atOnce, queue.length) }, worker))
+    await Promise.all(others)
+    if (failure && wanted()) throw failure
   }
 
-  private async get(url: string, timeoutMs: number): Promise<Response> {
-    const wait = this.busyUntil - Date.now()
-    if (wait > 0) throw new HostBusyError(Math.ceil(wait / 1000))
-    const res = await this.fetcher(url, {
+  /** Runs the ask when it is its turn at poe2db. */
+  private askPoe2db(background: boolean, ask: () => Promise<void>): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const list = background ? this.forBackground : this.forPages
+      list.push(() => ask().then(resolve, reject))
+      void this.takeTurns()
+    })
+  }
+
+  private async takeTurns(): Promise<void> {
+    if (this.askingPoe2db) return
+    this.askingPoe2db = true
+    try {
+      for (let next; (next = this.forPages.shift() ?? this.forBackground.shift()); ) {
+        await next()
+        await sleep(this.gentleMs)
+      }
+    } finally {
+      this.askingPoe2db = false
+    }
+  }
+
+  private fetchOnce(path: string, host: string): Promise<string | null> {
+    const key = `${host}/${path}`
+    const running = this.fetching.get(key)
+    if (running) return running
+    const save = (): Promise<string | null> => this.save(path, host)
+    const job = (host === REPOE ? this.inTurn(save) : save()).finally(() => this.fetching.delete(key))
+    this.fetching.set(key, job)
+    return job
+  }
+
+  private async inTurn<T>(job: () => Promise<T>): Promise<T> {
+    while (this.asking >= this.atOnce) await new Promise<void>((r) => this.inLine.push(r))
+    this.asking++
+    try {
+      return await job()
+    } finally {
+      this.asking--
+      this.inLine.shift()?.()
+    }
+  }
+
+  /** Saves the picture; null when the site does not have it. */
+  private async save(path: string, host: string): Promise<string | null> {
+    const file = `${createHash('sha1').update(path).digest('hex').slice(0, 16)}.webp`
+    if (await stat(join(this.dir, file)).then(() => true).catch(() => false)) return file
+    const res = await this.get(host, `${urlPath(path)}.webp`, 20_000)
+    if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/')) {
+      await res.body?.cancel().catch(() => undefined)
+      // Only "the site does not have it" is remembered; a site in trouble is asked again later.
+      if (res.status >= 500) throw new Error(`HTTP ${res.status} for a picture`)
+      return null
+    }
+    const bytes = Buffer.from(await res.arrayBuffer())
+    if (!bytes.length || bytes.length > MAX_BYTES) return null
+    await mkdir(this.dir, { recursive: true })
+    // To a second file first: closing the app half way never leaves half a picture.
+    const half = join(this.dir, `${file}.${host === REPOE ? 'r' : 'p'}.tmp`)
+    await writeFile(half, bytes)
+    await rename(half, join(this.dir, file))
+    return file
+  }
+
+  private async get(host: string, path: string, timeoutMs: number): Promise<Response> {
+    const busy = (this.busy[host] ??= { until: 0, strikes: 0 })
+    const wait = busy.until - Date.now()
+    if (wait > 0) throw new HostBusyError(Math.ceil(wait / 1000), host)
+    const res = await this.fetcher(`${host}/${path}`, {
       headers: { 'User-Agent': this.userAgent(), Accept: 'image/webp, application/json' },
       signal: AbortSignal.timeout(timeoutMs)
     })
     if (res.status === 429 || res.status === 503) {
-      const retry = Number(res.headers.get('retry-after'))
-      const seconds =
-        Number.isFinite(retry) && retry > 0 ? Math.min(retry, 3600) : Math.min(BUSY_FIRST_S * 2 ** this.strikes, BUSY_MAX_S)
-      this.strikes++
-      this.busyUntil = Date.now() + seconds * 1000
-      throw new HostBusyError(seconds)
+      // Others asked at the same moment get the same answer; that is one "slow down", not many.
+      if (busy.until <= Date.now()) {
+        const retry = Number(res.headers.get('retry-after'))
+        const seconds = Number.isFinite(retry) && retry > 0 ? Math.min(retry, 3600) : Math.min(BUSY_FIRST_S * 2 ** busy.strikes, BUSY_MAX_S)
+        busy.strikes++
+        busy.until = Date.now() + seconds * 1000
+        if (host === REPOE) this.atOnce = Math.max(LEAST_AT_ONCE, Math.floor(this.atOnce / 2))
+      }
+      throw new HostBusyError(Math.max(1, Math.ceil((busy.until - Date.now()) / 1000)), host)
     }
-    this.strikes = 0
+    // Answers to asks from before the wait do not mean it is over.
+    if (busy.until <= Date.now()) busy.strikes = 0
     return res
   }
 
   /**
    * The name → art path catalog: from disk, fetched again from RePoE once it is a week old (in
-   * the background when one is saved). With none at all and RePoE out of reach, names have no
-   * picture until a later try.
+   * the background when there is one already: a saved one, or the one that came with the app). With
+   * none at all and RePoE out of reach, names have no picture until a later try.
    */
   private loadCatalog(): Promise<ArtCatalog> {
     if (this.catalog && Date.now() - this.catalog.fetchedAt < CATALOG_MAX_AGE_MS) return Promise.resolve(this.catalog)
@@ -434,6 +597,7 @@ export class ItemArt extends EventEmitter {
       this.catalog ??= await readFile(join(this.dir, CATALOG), 'utf8')
         .then((t) => JSON.parse(t) as ArtCatalog)
         .catch(() => null)
+      this.catalog ??= await this.bundled().catch(() => null)
       const fresh = this.catalog && Date.now() - this.catalog.fetchedAt < CATALOG_MAX_AGE_MS
       if (!fresh && !this.catalogFetching && Date.now() - this.catalogFailedAt > CATALOG_RETRY_MS) {
         const refresh = this.fetchCatalog()
@@ -451,7 +615,7 @@ export class ItemArt extends EventEmitter {
     this.catalogFetching = true
     try {
       const json = async (file: string): Promise<unknown> => {
-        const res = await this.get(`${REPOE}/${file}`, 60_000)
+        const res = await this.get(REPOE, file, 60_000)
         if (!res.ok) throw new Error(`RePoE answered HTTP ${res.status} for ${file}`)
         return res.json()
       }
@@ -478,8 +642,15 @@ export class ItemArt extends EventEmitter {
     return this.loading
   }
 
-  private async saveIndex(): Promise<void> {
-    await mkdir(this.dir, { recursive: true })
-    await writeFile(join(this.dir, INDEX), JSON.stringify(this.index ?? {}), 'utf8')
+  /** One write after the other: a page and the background download may finish together. */
+  private saveIndex(): Promise<void> {
+    const job = this.saving.then(async () => {
+      await mkdir(this.dir, { recursive: true })
+      const file = join(this.dir, INDEX)
+      await writeFile(`${file}.tmp`, JSON.stringify(this.index ?? {}), 'utf8')
+      await rename(`${file}.tmp`, file)
+    })
+    this.saving = job.catch(() => undefined)
+    return job
   }
 }

@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { BuildTree, TreeNode } from '@shared/build'
 import { passiveArtKey } from '@shared/itemArtNames'
+import SlotGlyph from './SlotGlyph.vue'
 
 /**
  * The passive tree drawn from Path of Building's own tree data: every passive, the links
@@ -343,25 +344,25 @@ const tipStyle = computed(() => {
       <section v-if="keystones.length">
         <h3>Keystones</h3>
         <button v-for="n in keystones" :key="n.id" class="item K" @click="focus(n)">
-          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><span v-else class="item-pic none" />{{ n.n }}
+          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><SlotGlyph v-else kind="passive" class="item-pic none" />{{ n.n }}
         </button>
       </section>
       <section v-if="ascendancy.length">
         <h3>Ascendancy</h3>
         <button v-for="n in ascendancy" :key="n.id" class="item" @click="focus(n)">
-          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><span v-else class="item-pic none" />{{ n.n }}
+          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><SlotGlyph v-else kind="passive" class="item-pic none" />{{ n.n }}
         </button>
       </section>
       <section v-if="sockets.length">
         <h3>Jewel sockets</h3>
         <button v-for="n in sockets" :key="n.id" class="item" @click="focus(n)">
-          <img v-if="n.j && art?.[n.j]" :src="art[n.j]" alt="" class="item-pic jewel" /><span v-else class="item-pic none" />{{ n.j ?? 'Empty socket' }}
+          <img v-if="n.j && art?.[n.j]" :src="art[n.j]" alt="" class="item-pic jewel" /><SlotGlyph v-else kind="jewel" class="item-pic none" />{{ n.j ?? 'Empty socket' }}
         </button>
       </section>
       <section v-if="notables.length">
         <h3>Notables ({{ notables.length }})</h3>
         <button v-for="n in notables" :key="n.id" class="item" :class="{ found: found.includes(n) }" @click="focus(n)">
-          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><span v-else class="item-pic none" />{{ n.n }}
+          <img v-if="pictureOf(n)" :src="pictureOf(n)!" alt="" class="item-pic" /><SlotGlyph v-else kind="passive" class="item-pic none" />{{ n.n }}
         </button>
       </section>
     </aside>
@@ -595,6 +596,7 @@ const tipStyle = computed(() => {
   font-weight: 600;
 }
 .side section {
+  align-content: start;
   display: grid;
 }
 .item {
@@ -628,8 +630,8 @@ const tipStyle = computed(() => {
   object-fit: contain;
 }
 .item-pic.none {
-  border: 1px solid var(--stone-line);
-  background: var(--stone-2);
+  border-radius: 0;
+  color: var(--bone-dim);
 }
 .tip-pic {
   float: left;

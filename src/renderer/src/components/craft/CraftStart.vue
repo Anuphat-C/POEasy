@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { artKey } from '@shared/itemArtNames'
 import { type CraftBase, type CraftData, type CraftItem, newItem, pickableBases } from '@shared/craft'
 import { parseGameItem } from '@shared/craftPaste'
+import { glyphOf } from '../../glyphs'
+import SlotGlyph from '../SlotGlyph.vue'
 
 /**
  * First screen of the Craft page, split in two: on the left, start from a base (its picker, with
@@ -184,7 +186,7 @@ async function pasteFromGame(): Promise<void> {
             :title="b.name"
           >
             <img v-if="art[b.name]" :src="art[b.name]" alt="" class="pop" />
-            <span v-else class="ph" aria-hidden="true" />
+            <SlotGlyph v-else :kind="glyphOf(b.type)" class="ph" />
             <span v-if="runeforged(b.name)" class="tile-tag">Runeforged</span>
             <span class="tile-name">{{ runeforged(b.name) ? b.name.slice(RUNEFORGED.length) : b.name }}</span>
             <span class="tile-level num">Level {{ b.level }}</span>
@@ -193,6 +195,7 @@ async function pasteFromGame(): Promise<void> {
         </div>
         <div v-if="chosen" class="chosen">
           <img v-if="art[chosen.name]" :src="art[chosen.name]" alt="" />
+          <SlotGlyph v-else :kind="glyphOf(chosen.type)" class="ph" />
           <div class="chosen-text">
             <strong>{{ chosen.name }}</strong>
             <span class="muted small">{{ chosen.type }}<template v-if="chosen.subType"> ({{ chosen.subType }})</template>, needs level {{ chosen.level }}</span>
@@ -396,9 +399,10 @@ h2 {
   height: 76px;
   object-fit: contain;
 }
-.tile .ph {
-  border-radius: 4px;
-  background: #1b1d21;
+/* Drawn, until the picture is there. */
+.ph {
+  padding: 12px;
+  color: color-mix(in srgb, var(--bone-dim) 60%, transparent);
 }
 .tile-name {
   display: -webkit-box;
@@ -444,7 +448,8 @@ h2 {
   padding-top: var(--space-3);
   border-top: 1px solid var(--stone-line);
 }
-.chosen img {
+.chosen img,
+.chosen .ph {
   width: 56px;
   height: 68px;
   object-fit: contain;

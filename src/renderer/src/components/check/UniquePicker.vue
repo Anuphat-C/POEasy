@@ -3,7 +3,9 @@ import { onBeforeUnmount, ref, watch } from 'vue'
 import type { UniqueChoice } from '@shared/pricecheck'
 import type { PriceSummary } from '@shared/types'
 import { artKey } from '@shared/itemArtNames'
+import { glyphOf } from '../../glyphs'
 import PriceTag from '../PriceTag.vue'
+import SlotGlyph from '../SlotGlyph.vue'
 
 /**
  * Pictures of every unique an unidentified item can be. The player sees the picture in the game, so
@@ -11,6 +13,7 @@ import PriceTag from '../PriceTag.vue'
  */
 const props = defineProps<{
   baseType: string
+  itemClass: string
   choices: UniqueChoice[]
   icons: PriceSummary['currencyIcons']
   smallCurrency: 'exalted' | 'chaos'
@@ -45,7 +48,7 @@ const picture = (c: UniqueChoice): string | null => c.image ?? saved.value[c.nam
     <ul>
       <li v-for="c in choices" :key="c.name">
         <button type="button" @click="emit('choose', c.name)">
-          <span class="art"><img v-if="picture(c)" :src="picture(c)!" alt="" /></span>
+          <span class="art"><img v-if="picture(c)" :src="picture(c)!" alt="" /><SlotGlyph v-else :kind="glyphOf(itemClass)" class="ph" /></span>
           <span class="name">{{ c.name }}</span>
           <PriceTag v-if="c.price" :entry="c.price" :icons="icons" :small-currency="smallCurrency" class="price" />
           <span v-else class="none">No price yet</span>
@@ -104,6 +107,11 @@ button:hover {
 .art img {
   max-width: 64px;
   max-height: 70px;
+}
+.ph {
+  width: 40px;
+  height: 40px;
+  color: color-mix(in srgb, var(--bone-dim) 60%, transparent);
 }
 .name {
   align-self: end;

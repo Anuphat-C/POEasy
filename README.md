@@ -12,7 +12,7 @@ Phase 0 (foundation) is done:
 - Hotkeys that are active only while the game is the active window; each can be changed in Settings, whatever language the keyboard types
 - `F5` in game goes to your hideout: one press types `/hideout` in chat once, without using the clipboard;
   press again up to five times a second if it did not take, while holding the key sends it only once
-- Lives in the system tray, with no taskbar button. `Alt+Shift+P` in game shows the window over the game,
+- Lives in the system tray, with no taskbar button. `Shift+Space` in game shows the window over the game,
   and pressed again (or a click on the game) goes back; closing or minimizing it leaves POEasy in the tray
 - Settings (league, small-price currency, hotkeys, start in tray, updates)
 - `%APPDATA%\POEasy\poeasy.log` notes each start, why POEasy stopped and how long each price check took to open (never sent anywhere)
@@ -117,6 +117,8 @@ Prices on Ritual and Expedition:
   under it, and lined up with its own grid lines; every spot is compared with the saved pictures of every priced item
   (poe.ninja's stackables and uniques). Only clear matches get a tag. Greyed-out items are matched by brightness alone.
   Stack counts the OCR reads in a cell's corner multiply the price
+- On a new install the pictures of priced items load before all others (about 15 seconds); a press before that says so
+  instead of showing half the prices
 - Unique prices come from poe.ninja's listings and always show as approximate (~): the rolls are not visible in the
   grid. Where a picture has several bases, the cheapest is shown. Rare and magic gear shows no price
 - The overlay is left out of screen copies (Windows 10 2004+), so the tags never cover what POEasy reads; screenshots
@@ -162,7 +164,7 @@ Phase 2 (build compare) is in progress:
   ascendancy passives, jewel sockets and notables
 - Pictures of gear and jewels, skill and support gems, and the build's notables, keystones and
   ascendancy passives (on the tree and in its lists). Anything not saved yet is asked for as soon as
-  the build loads and pops in one by one. Items with no picture show a drawn icon
+  the build loads and pops in. A drawn icon of the item's kind stands there until its picture arrives
 - No login: builds never come from the account; only pobb.in / pastebin are fetched, and only when
   the player pastes a link
 
@@ -188,9 +190,11 @@ Phase 3 (crafting) is in progress:
 - Pictures follow the current patch. Which picture belongs to which base, gem or unique comes from
   the game files as exported by [RePoE](https://github.com/repoe-fork/repoe-fork) (MIT), and the
   passives' from Path of Building's current tree; the pictures are RePoE's copies, or poe2db's
-  (cdn.poe2db.tw) for the few RePoE leaves out. Shortly after the first start POEasy saves every one
-  (bases, gems, uniques, passives; about 20 MB) in the background, paced gently, and shows them from
-  disk from then on, offline too. Each week it checks for a new patch and fetches only what is new.
+  (cdn.poe2db.tw) for the few RePoE leaves out. At the first start POEasy saves every one (bases, gems,
+  uniques, passives; about 25 MB) in the background and shows them from disk from then on, offline
+  too. RePoE is asked for 32 at a time, which takes under a minute, and fewer once it asks to slow
+  down; poe2db for one at a time, with pauses. The title bar shows how far it is. Which name goes
+  with which picture comes with the app (`npm run art-names` renews that list). Each week it checks for a new patch and fetches only what is new.
   Settings shows progress. The art is GGG's, so POEasy does not ship it in the installer: each copy
   of the app fetches it for itself
 - Works like the game: click a currency in the stash to pick it up, then click the item. Shift keeps

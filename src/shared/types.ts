@@ -93,7 +93,7 @@ export interface PanelScanState {
   found: number
 }
 
-/** The background download of base pictures from poe2wiki. */
+/** The background download of pictures from the current game files. */
 export interface ArtDownloadState {
   status: 'idle' | 'running' | 'waiting' | 'done' | 'failed'
   /** Names looked up so far (with or without a picture), of `total`. */
@@ -103,9 +103,11 @@ export interface ArtDownloadState {
   found: number
   /** Size of the saved pictures. */
   bytes: number
-  /** When the download carries on (ms since 1970), while the wiki asks it to wait. */
+  /** When the download carries on (ms since 1970), while a picture site asks it to wait. */
   resumeAt: number | null
   message: string | null
+  /** The items are done; now the passives, which come slowly. */
+  passives: boolean
 }
 
 export interface AppState {

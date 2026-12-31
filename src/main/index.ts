@@ -12,7 +12,7 @@ import { InventoryStore } from './inventoryStore'
 import type { CheckFilters, TryChange } from '@shared/pricecheck'
 import type { AppState, OverlayLabel, OverlayScene, PriceEntry } from '@shared/types'
 import { BuildService } from './build/buildService'
-import { ART_SCHEME, ItemArt } from './build/itemArt'
+import { ART_SCHEME, type ArtCatalog, ItemArt } from './build/itemArt'
 import { ItemFrames } from './pricecheck/itemFrames'
 import { PobClient } from './build/pobClient'
 import { ConfigStore } from './configStore'
@@ -28,7 +28,7 @@ import { PriceCheckService } from './pricecheck/service'
 import { TradeData } from './pricecheck/tradeData'
 import type { Augment } from './pricecheck/tryOn'
 import { PriceService } from './prices/priceService'
-import { gridPictures } from './scan/gridItems'
+import { GridArt } from './scan/gridArt'
 import { type Catalog, buildCatalog } from './scan/matcher'
 import { OcrClient } from './scan/ocrClient'
 import { RunLog } from './runLog'
@@ -51,7 +51,10 @@ const OVERLAY_CHECK_MS = 6000
 // Saved item pictures are shown straight from disk (poeasy-art://img/<file>), not sent as text.
 protocol.registerSchemesAsPrivileged([{ scheme: ART_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }])
 
-/** Saving every picture starts this long after launch, once the app has settled. */
+/**
+ * Saving every picture starts this long after launch, once the app has settled. On a new install
+ * nothing is there to show yet, so there it starts at once.
+ */
 const ART_START_MS = 20_000
 /** Classes players craft most come first in the background picture download. */
 const ART_FIRST = ['Ring', 'Amulet', 'Belt', 'Quiver', 'Focus', 'Gloves', 'Boots', 'Helmet']
@@ -85,7 +88,7 @@ function start(): void {
   const prices = new PriceService(join(dataDir, 'price-cache'), () => tradeData.bulkGroups())
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
-  const itemArt = new ItemArt(join(dataDir, 'game-art'), userAgent)
+  const itemArt = new ItemArt(join(dataDir, 'game-art'), userAgent, fetch, () => import('./build/artNames.json').then((m) => m.default as ArtCatalog))
   // Pictures saved by earlier versions came from the wiki; the current game files replace them.
   void rm(join(dataDir, 'item-art'), { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
     console.warn('[item-art] could not remove the old pictures:', err instanceof Error ? err.message : err)
@@ -124,25 +127,7 @@ function start(): void {
   const ocr = new OcrClient()
   let catalog: Catalog | null = null
   let catalogFor: number | null = null
-  /** Priced items by picture, for the Ritual grid; rebuilt when prices or saved pictures change. */
-  let gridItems: Map<string, PriceEntry[]> | null = null
-  let gridItemsJob: Promise<void> | null = null
-  let gridItemsFor = ''
-  function refreshGridItems(): void {
-    const key = `${prices.state.fetchedAt}:${itemArt.state.found}`
-    if (gridItemsJob || key === gridItemsFor || !prices.all().length) return
-    gridItemsJob = (async () => {
-      const { items, icons } = await gridPictures(prices.all(), prices.uniques(), itemArt)
-      ocr.setIcons(icons)
-      gridItems = items
-      gridItemsFor = key
-      await ocr.warmIcons()
-    })()
-      .catch((err) => console.warn('[scan] grid pictures:', err instanceof Error ? err.message : err))
-      .finally(() => {
-        gridItemsJob = null
-      })
-  }
+  const gridArt = new GridArt(prices, itemArt, ocr)
   const panels = new PanelReader(ocr, {
     area: () => game.physicalBounds,
     catalog: () => {
@@ -154,10 +139,7 @@ function start(): void {
       }
       return catalog
     },
-    gridItems: () => {
-      refreshGridItems()
-      return gridItems
-    }
+    gridItems: () => gridArt.current()
   })
 
   let mainWindow: BrowserWindow | null = null
@@ -196,7 +178,8 @@ function start(): void {
         if (game.state.foreground) chat.run(HIDEOUT, keyOf(config.config.hotkeys.hideout))
       },
       panelPrices: oncePerPress(() => keyOf(config.config.hotkeys.panelPrices), () => void pricePanel()),
-      openApp: () => toggleMainWindow(),
+      // Held, it would show and hide the window over and over.
+      openApp: oncePerPress(() => keyOf(config.config.hotkeys.openApp), () => toggleMainWindow()),
       overlayCheck: () => runOverlayCheck(),
       timer: oncePerPress(() => keyOf(config.config.hotkeys.timer), () => runTimer('toggle')),
       timerReset: () => runTimer('reset'),
@@ -469,6 +452,7 @@ function start(): void {
     'no-panel': 'Open the Ritual favours window or the Expedition rune page first.',
     'no-prices': 'Nothing here has a price.',
     'not-ready': 'Prices are still loading. Try again in a moment.',
+    'no-pictures': 'Item pictures are still loading. Ritual prices need them, so try again in a moment.',
     failed: 'Could not read the screen. POEasy tells why on its Overview page.'
   }
   async function pricePanel(): Promise<void> {
@@ -498,12 +482,9 @@ function start(): void {
     })
   })
   panels.on('state', () => broadcast())
-  // Have the Ritual pictures ready before the window opens: when prices load and pictures land.
-  prices.on('change', () => refreshGridItems())
-  itemArt.on('state', (s: { status: string }) => {
-    if (s.status === 'done') refreshGridItems()
-  })
-  setTimeout(() => refreshGridItems(), 5000)
+  // Have the Ritual pictures ready before the window opens: which ones is known once prices are.
+  prices.on('change', () => void gridArt.load())
+  void gridArt.load()
 
   // ----- price check -----
 
@@ -868,7 +849,7 @@ function start(): void {
   /**
    * Every picture the app shows, saved once on this computer in the background: craftable bases
    * (most crafted classes first), skill gems, uniques, then the passive tree's notables, keystones
-   * and ascendancy passives. Started shortly after launch; later launches only fetch what a new
+   * and ascendancy passives. Started at the first launch; later launches only fetch what a new
    * patch added. Settings and the Craft page can start it too.
    */
   async function saveAllArt(): Promise<void> {
@@ -883,11 +864,15 @@ function start(): void {
     const { gems, uniques } = await itemArt.groups()
     const tree = await pob.request<{ icons?: string[] }>('treeicons', {}, 60_000).catch(() => null)
     const passives = (Array.isArray(tree?.icons) ? tree.icons : []).map(passiveArtKey)
-    // Priced items first: the Ritual window is recognised by their pictures.
+    // Mostly there already (see GridArt), before all others.
     const priced = [...prices.all(), ...prices.uniques()].map((e) => e.name)
-    await itemArt.download([...priced, ...bases, ...gems, ...uniques, ...passives])
+    await itemArt.download([...priced, ...bases, ...gems, ...uniques], passives)
   }
-  setTimeout(() => void saveAllArt().catch(() => undefined), ART_START_MS)
+  void itemArt.bytesOnDisk().then((bytes) => {
+    setTimeout(() => void saveAllArt().catch(() => undefined), bytes ? ART_START_MS : 0)
+    // Which bases there are is known once the engine runs, seconds from now. Uniques need no engine.
+    if (!bytes) void itemArt.groups().then(({ uniques }) => itemArt.want(uniques)).catch(() => undefined)
+  })
   ipcMain.handle('poeasy:art-download', () => {
     void saveAllArt().catch(() => undefined)
   })

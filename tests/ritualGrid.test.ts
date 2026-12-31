@@ -141,14 +141,14 @@ describe('PanelReader', () => {
     { col: 0, row: 9, key: 'Art/G', score: 0.93, second: 0.8 },
     { col: 1, row: 0, key: 'Art/L', score: 0.93, second: 0.8 }
   ]
-  const setup = (first: OcrLine[], second: OcrLine[] = first) => {
+  const setup = (first: OcrLine[], second: OcrLine[] = first, pictures: typeof items | null = items) => {
     const read = vi.fn(async () => ({ lines: first, ms: 5 }))
     const again = vi.fn(async () => ({ lines: second, ms: 5 }))
     const grid = vi.fn(async () => ({ x: 307, y: 266, cell: 52.6, cells }))
     const reader = new PanelReader({ unavailable: null, read, again, grid } as unknown as OcrClient, {
       area: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
       catalog: () => buildCatalog([entry('Divine Orb', 1), entry('Exalted Orb', 0.01)]),
-      gridItems: () => items
+      gridItems: () => pictures
     })
     const shown: string[][] = []
     reader.on('labels', (l: PanelLabels) => shown.push(l.matches.map((m) => `${m.quantity}x ${m.entry.name}`)))
@@ -166,6 +166,12 @@ describe('PanelReader', () => {
     expect(s.shown).toEqual([['1x Omen of Greater Exaltation', '1x Omen of Light']])
     await new Promise((r) => setTimeout(r, 30))
     expect(s.read).toHaveBeenCalledTimes(1)
+  })
+  it('says the pictures are on their way, and compares nothing until they are there', async () => {
+    const s = setup(title, title, null)
+    expect(await s.reader.press()).toBe('no-pictures')
+    expect(s.grid).not.toHaveBeenCalled()
+    expect(s.shown).toEqual([])
   })
   it('reads the same picture once more when the title was missed', async () => {
     const s = setup([], title)

@@ -35,6 +35,8 @@ describe('a hotkey from a key press', () => {
 describe('the same key twice', () => {
   it('names what else has it', () => {
     expect(sharedWith(DEFAULT_CONFIG, 'panelPrices')).toBeNull()
+    expect(DEFAULT_CONFIG.hotkeys.openApp).toBe('Shift+Space')
+    expect(sharedWith(DEFAULT_CONFIG, 'openApp')).toBeNull()
     expect(sharedWith({ ...DEFAULT_CONFIG, hotkeys: { ...DEFAULT_CONFIG.hotkeys, panelPrices: 'f5' } }, 'panelPrices')).toBe('Go to your hideout')
     expect(sharedWith({ ...DEFAULT_CONFIG, hotkeys: { ...DEFAULT_CONFIG.hotkeys, priceCheck: 'F7' } }, 'priceCheck')).toBe('Find the waystones you can run')
   })

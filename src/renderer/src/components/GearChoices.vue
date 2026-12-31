@@ -2,7 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import type { TriedItem } from '@shared/build'
 import { type InventoryItem, fitsSlot } from '@shared/inventory'
+import { glyphOf } from '../glyphs'
 import { itemArt, items, wantItemArt } from '../inventory'
+import SlotGlyph from './SlotGlyph.vue'
 import ItemTextCard from './ItemTextCard.vue'
 
 /** What the inventory has for the picked gear slot: press one to wear it, or go back to your own. */
@@ -42,6 +44,7 @@ function show(e: Event, item: InventoryItem): void {
         @blur="hover = null"
       >
         <img v-if="itemArt[i.base]" :src="itemArt[i.base]" alt="" />
+        <SlotGlyph v-else :kind="glyphOf(i.type)" class="ph" />
         <span class="name">{{ i.name }}</span>
       </button>
     </div>
@@ -102,10 +105,15 @@ button.on {
   padding-left: var(--space-3);
   color: var(--bone);
 }
-img {
+img,
+.ph {
   width: 36px;
   height: 36px;
   object-fit: contain;
+}
+.ph {
+  padding: 4px;
+  color: var(--bone-dim);
 }
 .name {
   overflow: hidden;
