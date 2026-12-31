@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -285,6 +285,26 @@ describe('ItemArt fetching many at once', () => {
     // RePoE is not asked twice for what it does not have.
     expect(urls.filter((u) => u.includes('repoe') && u.includes('SkillIcons'))).toHaveLength(6)
   }, 20_000)
+
+  it('gives a picture by name: fetched when missing, and again when its file was deleted', async () => {
+    const { art, urls } = busySites()
+    expect((await art.byName('Base 3'))?.length).toBeGreaterThan(0)
+    expect((await art.byName('Base 3'))?.length).toBeGreaterThan(0)
+    expect(urls).toHaveLength(1)
+    const shown = (await art.pictures(['Base 3'], { cachedOnly: true }))['Base 3']
+    rmSync(join((art as unknown as { dir: string }).dir, shown.split('/').pop()!))
+    expect((await art.byName('Base 3'))?.length).toBeGreaterThan(0)
+    expect(urls).toHaveLength(2)
+    expect(await art.byName('Not An Item')).toBeNull()
+  })
+
+  it('does not remember a refusal as "there is no picture"', async () => {
+    let refuse = true
+    const { art } = busySites(() => (refuse ? new Response('no', { status: 403, headers: { 'content-type': 'text/html' } }) : null))
+    expect(await art.byName('Base 1')).toBeNull()
+    refuse = false
+    expect(await art.byName('Base 1')).not.toBeNull()
+  })
 
   it('carries on past a few pictures that fail', async () => {
     const failed = new Set<string>()

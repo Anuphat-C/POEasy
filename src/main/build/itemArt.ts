@@ -178,6 +178,7 @@ export class ItemArt extends EventEmitter {
   /** Art paths RePoE answered it does not have, so only poe2db is left to ask. */
   private readonly notOnRepoe = new Set<string>()
   private saving: Promise<void> = Promise.resolve()
+  private nextSave: Promise<void> | null = null
   private downloading = false
   private current: ArtDownloadState = { status: 'idle', done: 0, total: 0, found: 0, bytes: 0, resumeAt: null, message: null, passives: false }
 
@@ -370,7 +371,26 @@ export class ItemArt extends EventEmitter {
   /** The bytes of a saved picture, for the poeasy-art:// scheme. */
   async file(name: string): Promise<Buffer | null> {
     if (!ART_FILE.test(name)) return null
-    return readFile(join(this.dir, name)).catch(() => null)
+    return readFile(join(this.dir, name)).catch(async () => {
+      // Deleted by something else: forget it, so it is fetched again.
+      const index = await this.loadIndex()
+      for (const [path, e] of Object.entries(index)) if (e.file === name) delete index[path]
+      return null
+    })
+  }
+
+  /** An item's picture, fetched first when it is not saved yet; null when there is none. */
+  async byName(name: string): Promise<Buffer | null> {
+    const path = this.pathOf(name, await this.loadCatalog())
+    if (!path) return null
+    const index = await this.loadIndex()
+    for (let tries = 0; tries < 2; tries++) {
+      if (this.needsLookUp(index[path])) await this.first([name])
+      const file = index[path]?.file
+      const bytes = file ? await this.file(file) : null
+      if (bytes || !file) return bytes
+    }
+    return null
   }
 
   /** The art path for a name: passives carry theirs; items and gems are looked up in the catalog. */
@@ -547,8 +567,9 @@ export class ItemArt extends EventEmitter {
     const res = await this.get(host, `${urlPath(path)}.webp`, 20_000)
     if (!res.ok || !(res.headers.get('content-type') ?? '').startsWith('image/')) {
       await res.body?.cancel().catch(() => undefined)
-      // Only "the site does not have it" is remembered; a site in trouble is asked again later.
-      if (res.status >= 500) throw new Error(`HTTP ${res.status} for a picture`)
+      // Only "the site does not have it" is remembered. A site in trouble, or a network that answers
+      // with a page of its own, is asked again later.
+      if (res.status !== 404 && res.status !== 410) throw new Error(`HTTP ${res.status} for a picture`)
       return null
     }
     const bytes = Buffer.from(await res.arrayBuffer())
@@ -644,12 +665,16 @@ export class ItemArt extends EventEmitter {
 
   /** One write after the other: a page and the background download may finish together. */
   private saveIndex(): Promise<void> {
+    // One already in line writes this too.
+    if (this.nextSave) return this.nextSave
     const job = this.saving.then(async () => {
+      this.nextSave = null
       await mkdir(this.dir, { recursive: true })
       const file = join(this.dir, INDEX)
       await writeFile(`${file}.tmp`, JSON.stringify(this.index ?? {}), 'utf8')
       await rename(`${file}.tmp`, file)
     })
+    this.nextSave = job
     this.saving = job.catch(() => undefined)
     return job
   }

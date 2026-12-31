@@ -17,6 +17,12 @@ export function plainBaseName(name: string): string {
 /** The name a 'picture' announcement carries for a name asked for. */
 export const artKey = (name: string): string | null => cleanArtName(name)
 
+/**
+ * The saved picture of an item as an address for <img>. It can be used before the picture is there:
+ * POEasy answers as soon as it is saved, fetching it first when needed.
+ */
+export const itemPictureUrl = (name: string): string => `poeasy-art://item/${encodeURIComponent(name)}`
+
 /** Passive pictures share the picture cache under this prefix. */
 export const PASSIVE_PREFIX = 'passive:'
 

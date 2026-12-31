@@ -25,6 +25,11 @@ describe('PriceHistory', () => {
     expect(h.list).toHaveLength(1)
     expect(h.list[0]).toMatchObject({ worth: { divine: 2, exalted: 600, chaos: 40 }, from: 'trade', listed: 40, before: null })
   })
+  it("shows POEasy's own picture where an older version kept poe.ninja's", () => {
+    const h = new PriceHistory(folder())
+    h.note(view({ title: 'Divine Orb', image: 'https://assets.poe.ninja/poe2/items/x.webp' }), 'orb', RATES, 1000)
+    expect(h.list[0].image).toBe('poeasy-art://item/Divine%20Orb')
+  })
   it('says what kind of item it is', () => {
     const h = new PriceHistory(folder())
     h.note(view(), 'Item Class: Rings\r\nRarity: Rare\r\nGale Coil', RATES, 1000)

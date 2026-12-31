@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { itemPictureUrl } from '@shared/itemArtNames'
 import type { PriceEntry, PriceSummary } from '@shared/types'
 import { getJson } from '../http'
 import {
@@ -204,6 +205,8 @@ export class PriceService extends EventEmitter {
   }
 
   private apply(entries: PriceEntry[], uniques: UniqueEntry[], fetchedAt: number | null, rate: number | null): void {
+    // poe.ninja names a picture for each, but refuses to serve it to apps: POEasy's own are shown.
+    entries = entries.map((e) => ({ ...e, image: itemPictureUrl(e.name) }))
     this.entries = entries
     this.uniqueEntries = uniques
     this.byName = new Map(entries.map((e) => [e.name.toLowerCase(), e]))

@@ -107,7 +107,8 @@ function start(): void {
       const headers = { 'content-type': name.endsWith('.woff') ? 'font/woff' : 'image/webp', 'access-control-allow-origin': '*' }
       return bytes ? new Response(new Uint8Array(bytes), { headers }) : new Response(null, { status: 404 })
     }
-    const bytes = await itemArt.file(new URL(req.url).pathname.slice(1))
+    const path = new URL(req.url).pathname.slice(1)
+    const bytes = new URL(req.url).hostname === 'item' ? await itemArt.byName(decodeURIComponent(path)) : await itemArt.file(path)
     return bytes
       ? new Response(new Uint8Array(bytes), { headers: { 'content-type': 'image/webp', 'cache-control': 'max-age=604800' } })
       : new Response(null, { status: 404 })
@@ -882,7 +883,8 @@ function start(): void {
     void itemArt.want(Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string').slice(0, 2000) : [])
   })
   itemArt.on('picture', (key: string, url: string) => {
-    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:art-picture', [key, url])
+    // The price check panel shows pictures too, of the uniques an unidentified item can be.
+    for (const w of [mainWindow, checkWindow]) if (w && !w.isDestroyed()) w.webContents.send('poeasy:art-picture', [key, url])
   })
   itemArt.on('state', (s) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('poeasy:art-state', s)

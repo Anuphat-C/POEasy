@@ -69,6 +69,8 @@ const prices = ref<Record<string, PriceEntry>>({})
 /** Wiki art for crafting items poe.ninja has no picture of (the Conquerors materials). */
 const wikiIcons = ref<Record<string, string>>({})
 
+let offState = (): void => undefined
+onBeforeUnmount(() => offState())
 onMounted(async () => {
   const answer = await window.poeasy.craftData()
   if (!answer.ok) {
@@ -87,6 +89,13 @@ onMounted(async () => {
     'Exalted Orb'
   ]
   prices.value = await window.poeasy.pricesByName(names)
+  // On a new install the page can be open before the prices are there.
+  let pricedAt: number | null = null
+  offState = window.poeasy.onState(async ({ prices: p }) => {
+    if (!p.fetchedAt || p.fetchedAt === pricedAt) return
+    pricedAt = p.fetchedAt
+    prices.value = await window.poeasy.pricesByName(names)
+  })
   const missing = names.filter((n) => !prices.value[n]?.image)
   if (missing.length) wikiIcons.value = await window.poeasy.build.art(missing)
 })

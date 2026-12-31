@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { itemPictureUrl } from '@shared/itemArtNames'
 import { type CheckedItem, HISTORY_SIZE, type HistoryEntry, type Worth } from '@shared/history'
 import type { PriceCheckView } from '@shared/pricecheck'
 
@@ -49,7 +50,12 @@ export class PriceHistory extends EventEmitter {
   }
 
   get list(): CheckedItem[] {
-    return this.entries.map(({ text, filters: _filters, chosen: _chosen, ...shown }) => ({ ...shown, itemClass: text.match(/^Item Class: (.+)$/m)?.[1].trim() ?? '' }))
+    return this.entries.map(({ text, filters: _filters, chosen: _chosen, ...shown }) => ({
+      ...shown,
+      // Saved by a version that still showed poe.ninja's own pictures.
+      image: shown.image?.startsWith('https://assets.poe.ninja/') ? itemPictureUrl(shown.title) : shown.image,
+      itemClass: text.match(/^Item Class: (.+)$/m)?.[1].trim() ?? ''
+    }))
   }
 
   get(id: string): HistoryEntry | undefined {
