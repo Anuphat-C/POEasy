@@ -24,6 +24,8 @@ export interface HotkeyConfig {
 }
 
 export interface AppConfig {
+  /** Which defaults the file was saved with, to bring older ones along once. */
+  defaults: number
   league: string
   hotkeys: HotkeyConfig
   /** Prices are shown in this currency when an item is worth less than one divine. */
@@ -61,7 +63,11 @@ export interface AppConfig {
 
 export const STAT_FILL_CHOICES = [0, 5, 10, 15, 20, 25, 30] as const
 
+/** 1: minimums start at the item's own values; before, they started 10% under them. */
+const DEFAULTS = 1
+
 export const DEFAULT_CONFIG: AppConfig = {
+  defaults: DEFAULTS,
   league: 'Standard',
   hotkeys: {
     priceCheck: 'Ctrl+D',
@@ -78,7 +84,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   startMinimized: false,
   autoUpdate: true,
   buildSource: null,
-  statFillPercent: 10,
+  statFillPercent: 0,
   onePerSeller: false,
   mapMods: [],
   waystoneSearch: { hotkey: 'F7', careful: false, good: false },
@@ -106,7 +112,10 @@ export function mergeConfig(stored: unknown): AppConfig {
   const hk = (s.hotkeys && typeof s.hotkeys === 'object' ? s.hotkeys : {}) as Partial<HotkeyConfig>
   const str = (v: unknown, fallback: string): string =>
     typeof v === 'string' && v.trim() !== '' ? v : fallback
+  // Every setting is saved with the first change to any, so an old 10 is most likely the old default.
+  const oldFill = s.defaults === undefined && s.statFillPercent === 10
   return {
+    defaults: DEFAULTS,
     league: str(s.league, DEFAULT_CONFIG.league),
     hotkeys: {
       priceCheck: str(hk.priceCheck, DEFAULT_CONFIG.hotkeys.priceCheck),
@@ -124,7 +133,7 @@ export function mergeConfig(stored: unknown): AppConfig {
     autoUpdate: s.autoUpdate !== false,
     buildSource: mergeBuildSource(s.buildSource),
     statFillPercent:
-      typeof s.statFillPercent === 'number' && Number.isFinite(s.statFillPercent)
+      !oldFill && typeof s.statFillPercent === 'number' && Number.isFinite(s.statFillPercent)
         ? Math.min(50, Math.max(0, Math.round(s.statFillPercent)))
         : DEFAULT_CONFIG.statFillPercent,
     onePerSeller: s.onePerSeller === true,

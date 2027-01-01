@@ -112,6 +112,11 @@ describe('listings on the build', () => {
     expect(compare).toHaveBeenCalledTimes(2)
     expect(asked).toHaveLength(2)
 
+    // A rune put on or taken off keeps the ticks and spends no search until the player asks.
+    await s.tryOn(null, filters)
+    expect(s.view).toMatchObject({ phase: 'ready', result: null, filters: { stats: [{ enabled: true }] } })
+    expect(asked).toHaveLength(2)
+
     // Opened again from the history: ticked as it was left, with the same minimums.
     const left = structuredClone(s.view.filters!)
     left.stats[0].min = 33

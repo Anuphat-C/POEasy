@@ -73,6 +73,7 @@ export const defaultMax = (value: number, percent = 10): number => -(defaultMin(
  * sits between the lowest and the highest: `percent` of that span under it.
  */
 export function rollMin(value: number, bounds: { min: number; max: number }, percent = 10): number {
+  if (percent <= 0) return value
   const whole = [value, bounds.min, bounds.max].every(Number.isInteger)
   const v = value - ((bounds.max - bounds.min) * percent) / 100
   return Math.max(bounds.min, whole ? Math.round(v) : Math.round(v * 10) / 10)
@@ -413,7 +414,9 @@ export class PriceCheckService extends EventEmitter {
 
     if (bulk?.status === 'loading') void this.searchBulk()
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
-    if (!loadError && !undecided && !toPick && !(stackable && ninjaEntry)) void this.search(filters)
+    // Trying runes may take a few turns, so it waits for Search too.
+    const trying = !!keep && !exact
+    if (!trying && !loadError && !undecided && !toPick && !(stackable && ninjaEntry)) void this.search(filters)
     return true
   }
 

@@ -38,16 +38,19 @@ const offView = window.poeasy.priceCheck.onView((v) => {
   if (newItem || !filters.value) {
     filters.value = v.filters ? structuredClone(v.filters) : null
     opened.value = v.filters ? structuredClone(v.filters) : null
-    // The filters as opened count as searched: only a change made here searches again.
-    searchedWith.value = v.filters ? JSON.stringify(v.filters) : ''
   }
-  if (v.phase === 'searching' && v.filters) searchedWith.value = JSON.stringify(v.filters)
+  noteSearched(v, newItem)
 })
+/** Keeps the filters the price on screen is for; none before the first search and after a failed one. */
+function noteSearched(v: PriceCheckView, newItem: boolean): void {
+  if ((v.phase === 'searching' || v.phase === 'done') && v.filters) searchedWith.value = JSON.stringify(v.filters)
+  else if (newItem || v.phase === 'error') searchedWith.value = ''
+}
 function start(v: PriceCheckView): void {
   view.value = v
   filters.value = v.filters ? structuredClone(v.filters) : null
   opened.value = v.filters ? structuredClone(v.filters) : null
-  searchedWith.value = v.filters ? JSON.stringify(v.filters) : ''
+  noteSearched(v, true)
 }
 const WARM_UP_MS = 1000
 void window.poeasy.priceCheck.get().then((v) => {
@@ -217,8 +220,8 @@ function openOnTrade(): void {
 }
 
 function search(): void {
-  clearTimeout(autoTimer)
-  if (!filters.value || searching.value) return
+  disarm()
+  if (!filters.value || searching.value || retry.value) return
   searchedWith.value = JSON.stringify(filters.value)
   void window.poeasy.priceCheck.search(JSON.parse(JSON.stringify(filters.value)))
 }
@@ -266,21 +269,23 @@ watch(
 )
 
 /**
- * Ticking a mod or changing a number searches again by itself a moment later, so the listings
- * follow the filters without pressing Search. Quick changes in a row make one search, a search
- * already running is let finish first, and the trade site's own wait is respected.
+ * The trade site allows only so many searches, so ticking never spends one: pressing Search does, or
+ * resting the mouse on it. Passing over it on the way elsewhere does not, nor does pointing at it
+ * again while nothing changed, or the panel opening under a mouse that lies still.
  */
-const AUTO_SEARCH_MS = 700
-let autoTimer: ReturnType<typeof setTimeout> | undefined
-const filtersJson = computed(() => (filters.value ? JSON.stringify(filters.value) : ''))
-watch([filtersJson, searching, () => retry.value], () => {
-  clearTimeout(autoTimer)
-  if (!filters.value || !changed.value || searching.value || retry.value) return
-  autoTimer = setTimeout(search, AUTO_SEARCH_MS)
-})
-onBeforeUnmount(() => clearTimeout(autoTimer))
+const HOVER_MS = 180
+let hoverTimer: ReturnType<typeof setTimeout> | undefined
+function disarm(): void {
+  clearTimeout(hoverTimer)
+  hoverTimer = undefined
+}
+function pointAtSearch(e: PointerEvent): void {
+  if (hoverTimer || e.buttons || !(e.movementX || e.movementY) || !changed.value || searching.value || retry.value) return
+  hoverTimer = setTimeout(search, HOVER_MS)
+}
+onBeforeUnmount(disarm)
 function tryOn(change: TryChange | null): void {
-  clearTimeout(autoTimer)
+  disarm()
   if (filters.value) void window.poeasy.priceCheck.tryOn(change && JSON.parse(JSON.stringify(change)), JSON.parse(JSON.stringify(filters.value)))
 }
 /** Remembered for the next items too, unlike the other filters. */
@@ -296,7 +301,7 @@ function markMods(mapMods: MarkedMod[]): void {
 }
 /** Conditions that most searches leave alone. */
 const moreSet = computed(() => [filters.value?.listedWithin, filters.value?.pricedIn, filters.value?.onePerSeller].filter(Boolean).length)
-const autoNote = 'Listings update by themselves a moment after you change a filter.'
+const searchNote = 'Press, or just point here, to look up the price for what is ticked.'
 
 // ----- build impact -----
 const compare = computed(() => view.value?.compare ?? null)
@@ -387,7 +392,7 @@ const kindLabel: Record<string, string> = {
           <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="view.bulk?.size ?? 1" named class="big" />
           <p class="note">
             <template v-if="view.bulk && view.bulk.size > 1">Your stack of {{ view.bulk.size.toLocaleString('en-US') }}. </template>
-            {{ view.bulk ? 'Average exchange price from poe.ninja, updated hourly.' : 'Exchange price from poe.ninja, updated hourly. Change a filter for live listings.' }}
+            {{ view.bulk ? 'Average exchange price from poe.ninja, updated hourly.' : 'Exchange price from poe.ninja, updated hourly. Press Search for live listings.' }}
             <span v-if="trend" :class="trend.up ? 'rise' : 'fall'">{{ trend.text }}</span>
           </p>
         </template>
@@ -405,7 +410,7 @@ const kindLabel: Record<string, string> = {
             named
             class="big"
           />
-          <p v-if="stale" class="note">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : 'Looking up the new price…' }}</p>
+          <p v-if="stale" class="note">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : searching ? 'Looking up the new price…' : 'For the search before. Point at Search for the new price.' }}</p>
           <p v-else class="note">
             <template v-if="view.result.listings.length">
               <template v-if="typical">Typical price, </template>
@@ -420,7 +425,9 @@ const kindLabel: Record<string, string> = {
             <template v-else>{{ emptyAdvice }}</template>
           </p>
         </template>
-        <p v-else-if="view.phase === 'ready' && !view.error" class="note lead">Tick the mods that make it worth something. The price follows by itself.</p>
+        <p v-else-if="view.phase === 'ready' && !view.error" class="note lead">
+          {{ ticked ? 'Point at Search for the price.' : 'Tick the mods that make it worth something, then point at Search.' }}
+        </p>
         <p v-if="view.ninja && (view.result || view.phase !== 'ready')" class="ninja">
           <span>poe.ninja</span>
           <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" class="small" />
@@ -434,7 +441,7 @@ const kindLabel: Record<string, string> = {
           Too many ticks for one search. Left out: {{ view.result.leftOut.join('; ') }}.
         </p>
         <p v-if="view.error" class="error-text">
-          {{ retry ? `The trade site limits searches. Carrying on in ${retry} s.` : view.error }}
+          {{ retry ? `The trade site limits searches. You can search again in ${retry} s.` : view.error }}
         </p>
       </section>
 
@@ -640,7 +647,15 @@ const kindLabel: Record<string, string> = {
         <TryOn v-if="view.tryOn" :view="view.tryOn" :item-id="view.id" :icons="icons" :small-currency="small" @change="tryOn" />
 
         <div class="actions">
-          <button class="btn btn-primary" :title="autoNote" :disabled="searching || !!retry" @click="search">
+          <button
+            class="btn go"
+            :class="{ 'btn-primary': changed || searching }"
+            :title="searchNote"
+            :disabled="searching || !!retry"
+            @click="search"
+            @pointermove="pointAtSearch"
+            @pointerleave="disarm"
+          >
             {{ searching ? 'Searching…' : 'Search' }}
           </button>
           <div class="seg" role="radiogroup" aria-label="Which listings">
@@ -1065,11 +1080,12 @@ body {
 .more[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
-/* Stays in reach while a long list of mods or listings scrolls by. */
+/* Always in reach: at the foot while the mods above are longer than the panel, at the top over the listings. */
 .actions {
   position: sticky;
   z-index: 1;
   top: 0;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -1081,7 +1097,7 @@ body {
   justify-content: center;
   height: 30px;
 }
-.actions .btn-primary {
+.actions .go {
   min-width: 96px;
 }
 .trade {

@@ -39,11 +39,11 @@ Phase 1A (price check) is in progress:
   or more lines add to it, implicits and runes included; a ticked total replaces the lines it adds up
 - Item level, sockets, exact base, corrupted and unidentified are buttons in one row: press the name to
   switch it, type in its number to change it (item level and base are on for normal and magic bases).
-  The last button unticks every mod at once, and ticks them again; minimums start 10% under the item's values, which Settings → Price check can change
-  (0–30%; attack speed and crit move half as much)
+  The last button unticks every mod at once, and ticks them again; minimums start at the item's own values, and Settings → Price check can start them lower
+  (up to 30%; attack speed and crit move half as much)
 - The name and the price stay in place while filters and listings scroll under them; press anywhere on a
-  line to tick it, right-click a number to clear it. Ticking a mod or changing a number searches again by itself a moment later (one search for quick
-  changes in a row, and never while the trade site asks to wait)
+  line to tick it, right-click a number to clear it. Ticking a mod, changing a number or trying a rune spends no search: press Search, or rest the
+  mouse on it, once everything is as you want it
 - poe.ninja categories that fail to load keep their last prices and are tried again within minutes
 - Fits searches into the short ones the trade site takes without a login: rarity, corruption, item level and the
   like are checked on the listings instead, and if ticked mods still do not fit, the panel says which were left out
@@ -61,8 +61,8 @@ Phase 1A (price check) is in progress:
   modifiers with the most sought after and the best tiers on top.
 - Rare and magic items open with no mod ticked and search once you tick one (weapons search by Total DPS
   right away): all mods at once would find nothing. Each has a bar to drag its minimum down
-- Uniques: each roll is drawn between the lowest and the highest it can be, and its minimum starts 10% of
-  that range lower; mods without a roll and runes are folded away. poe.ninja's price and its change over
+- Uniques: each roll is drawn between the lowest and the highest it can be, and its minimum starts at
+  its own roll; mods without a roll and runes are folded away. poe.ninja's price and its change over
   seven days show next to the live listings
 - Mageblood: each Legacy is listed once and ticked, with the number of duplicates as a line of its own
 - Unidentified uniques: the panel shows a picture and price of every unique made on that base; pick the

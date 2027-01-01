@@ -24,7 +24,9 @@ const round = (v: number, places = 1): number => Math.round(v * 10 ** places) / 
  */
 function lower(id: EquipmentStatId, value: number, percent: number): number {
   if (id === 'aps' || id === 'crit') return round(value * (1 - percent / 200), 2)
-  if (id === 'rune_sockets' || id === 'map_tier' || percent <= 0) return value
+  if (id === 'rune_sockets' || id === 'map_tier') return value
+  // Worked out from rounded numbers: a fraction too much would leave out its equals.
+  if (percent <= 0) return id === 'dps' || id === 'pdps' || id === 'edps' ? Math.floor(value) : value
   return Math.floor(value * (1 - percent / 100))
 }
 

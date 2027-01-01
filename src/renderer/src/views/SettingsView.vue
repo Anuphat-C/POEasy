@@ -88,8 +88,8 @@ function waitText(at: number | null): string {
 }
 const fillExample = computed(() => {
   const p = props.state.config.statFillPercent
-  const accuracy = p ? Math.floor(160 * (1 - p / 100)) : 160
-  return `A mod with +160 to Accuracy Rating is searched from ${accuracy}.`
+  const example = `A mod with +160 to Accuracy Rating is searched from ${Math.floor(160 * (1 - p / 100))}.`
+  return p ? `${example} Attack speed and crit chance go down by half as much, and a unique's roll by that part of its range.` : example
 })
 const megabytes = (bytes: number): string => (bytes / 1_000_000).toFixed(1)
 const artLine = computed(() => {
@@ -183,7 +183,7 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
         </select>
       </label>
       <p class="muted small">
-        {{ fillExample }} Attack speed and crit chance go down by half as much, and a unique's roll by that part of its range. Applies to the next price check.
+        {{ fillExample }} Applies to the next price check.
       </p>
     </section>
 

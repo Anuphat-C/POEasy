@@ -6,7 +6,7 @@ import { StatIndex, localMods, template } from '../src/main/pricecheck/stats'
 import { tradeCategory } from '../src/main/pricecheck/categories'
 import { equipmentStats, isLocalDamageMod } from '../src/main/pricecheck/itemStats'
 import { priceCheckBounds } from '../src/main/panelPlace'
-import { defaultMin } from '../src/main/pricecheck/service'
+import { defaultMin, rollMin } from '../src/main/pricecheck/service'
 import { mergeConfig } from '../src/shared/config'
 
 const stats = new StatIndex(JSON.parse(readFileSync(join(__dirname, 'fixtures/stats-sample.json'), 'utf8')))
@@ -661,11 +661,21 @@ describe('search minimums', () => {
     expect(defaultMin(9.1, 10)).toBe(8.1)
     expect(defaultMin(-5, 10)).toBe(-5)
   })
-  it('keep the setting between 0 and 50, 10 when missing', () => {
-    expect(mergeConfig({}).statFillPercent).toBe(10)
+  it('keep the setting between 0 and 50, 0 when missing', () => {
+    expect(mergeConfig({}).statFillPercent).toBe(0)
     expect(mergeConfig({ statFillPercent: 0 }).statFillPercent).toBe(0)
     expect(mergeConfig({ statFillPercent: 80 }).statFillPercent).toBe(50)
-    expect(mergeConfig({ statFillPercent: 'x' }).statFillPercent).toBe(10)
+    expect(mergeConfig({ statFillPercent: 'x' }).statFillPercent).toBe(0)
+  })
+  it('move from the old default of 10 to 0 once, and leave every other choice', () => {
+    const moved = mergeConfig({ statFillPercent: 10 })
+    expect(moved.statFillPercent).toBe(0)
+    expect(mergeConfig({ statFillPercent: 15 }).statFillPercent).toBe(15)
+    expect(mergeConfig({ ...moved, statFillPercent: 10 }).statFillPercent).toBe(10)
+  })
+  it("at 0 are the item's own numbers, never above them", () => {
+    expect(rollMin(8.25, { min: 5, max: 10 }, 0)).toBe(8.25)
+    expect(defaultMin(8.25, 0)).toBe(8.25)
   })
 })
 
