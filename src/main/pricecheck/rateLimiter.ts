@@ -49,13 +49,15 @@ export class RateLimiter {
   constructor(
     private rules: Rule[],
     private readonly now: () => number = Date.now,
-    private readonly reserve = RESERVE
+    private readonly reserve = RESERVE,
+    /** Milliseconds the whole site asked to be left alone for. */
+    private readonly siteWaitMs: () => number = () => 0
   ) {}
 
   /** Milliseconds to wait before the next request is allowed. */
   waitMs(): number {
     const t = this.now()
-    let wait = Math.max(0, this.blockedUntil - t)
+    let wait = Math.max(0, this.blockedUntil - t, this.siteWaitMs())
     const others = this.others.filter((o) => t - o < OTHERS_MS).length
     const kept = others ? Math.min(this.reserve, others + 1) : 0
     for (const rule of this.rules) {

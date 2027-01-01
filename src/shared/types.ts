@@ -127,6 +127,15 @@ export interface League {
   text: string
 }
 
+export interface LeagueList {
+  /** The last list known; empty when there never was one. */
+  leagues: League[]
+  /** Why it could not be renewed: the site asked to wait, or did not answer. */
+  problem: 'busy' | 'unreachable' | null
+  /** When asking again makes sense (ms since 1970). */
+  retryAt: number | null
+}
+
 /** A price pinned next to an item name on a game panel, in overlay window coordinates (DIP). */
 export interface OverlayLabel {
   key: string
@@ -159,7 +168,7 @@ export type EngineAnswer<T> = { ok: true; result: T | null } | { ok: false; erro
 export interface PoeasyApi {
   getState(): Promise<AppState>
   setConfig(patch: Partial<AppConfig>): Promise<AppState>
-  listLeagues(): Promise<League[]>
+  listLeagues(): Promise<LeagueList>
   refreshPrices(): Promise<void>
   searchPrices(query: string, limit?: number): Promise<PriceEntry[]>
   /** poe.ninja entries by exact name (currency icons and prices for the crafting bench). */

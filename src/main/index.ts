@@ -2,6 +2,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BrowserWindow, Menu, Tray, app, dialog, ipcMain, nativeImage, protocol, screen, shell, session } from 'electron'
+import { DEFAULT_CONFIG } from '@shared/config'
 import { dpsStatFor } from '@shared/build'
 import type { CalcsQuery } from '@shared/calcs'
 import type { AppConfig } from '@shared/config'
@@ -21,7 +22,8 @@ import { userAgent } from './http'
 import { ChatCommands, HIDEOUT } from './chatCommand'
 import { Hotkeys } from './hotkeys'
 import { keyOf, letGo, oncePerPress } from './input'
-import { listLeagues } from './leagues'
+import { Leagues } from './leagues'
+import { keepWaitsIn } from './siteWaits'
 import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
 import { PriceHistory } from './pricecheck/history'
 import { PriceCheckService } from './pricecheck/service'
@@ -80,11 +82,13 @@ function start(): void {
   const dataDir = app.getPath('userData')
   const runLog = new RunLog(join(dataDir, 'poeasy.log'))
   runLog.write(`start ${app.getVersion()}`)
+  keepWaitsIn(join(dataDir, 'site-waits.json'), (line) => runLog.write(line))
   process.on('uncaughtExceptionMonitor', (err) => runLog.write(`error: ${err.stack ?? err}`))
   app.on('child-process-gone', (_e, d) => runLog.write(`${d.type} process gone: ${d.reason} (${d.exitCode})`))
   app.on('render-process-gone', (_e, _wc, d) => runLog.write(`window process gone: ${d.reason} (${d.exitCode})`))
 
   const config = new ConfigStore(dataDir)
+  const leagues = new Leagues(join(dataDir, 'leagues.json'))
   const prices = new PriceService(join(dataDir, 'price-cache'), () => tradeData.bulkGroups())
   const game = new GameWatcher()
   const tradeData = new TradeData(join(dataDir, 'trade-cache'))
@@ -538,6 +542,8 @@ function start(): void {
       showPriceCheck()
       runLog.write(`price check: panel after ${Date.now() - pressed} ms (copy ${copied - pressed}, read ${ready - copied}, show ${Date.now() - ready})`)
       listingsSince = priceCheck.view.phase === 'searching' ? pressed : null
+      // Refused before the panel was up, as during a wait.
+      if (priceCheck.view.phase === 'error') runLog.write(`price check: no answer, ${priceCheck.view.error}`)
     } finally {
       checking = false
     }
@@ -667,7 +673,7 @@ function start(): void {
     config.update(patch)
     return state()
   })
-  ipcMain.handle('poeasy:list-leagues', () => listLeagues())
+  ipcMain.handle('poeasy:list-leagues', () => leagues.list())
   ipcMain.handle('poeasy:refresh-prices', () => prices.refresh())
   ipcMain.handle('poeasy:search-prices', (_e, query: string, limit?: number) =>
     prices.search(String(query ?? ''), Math.min(Number(limit) || 50, 200))
@@ -952,15 +958,15 @@ function start(): void {
   void build.restore(config.config.buildSource)
   updater.setEnabled(config.config.autoUpdate)
   void prices.setLeague(config.config.league)
-  void listLeagues()
-    .then((leagues) => {
-      // First run: start on the current softcore challenge league rather than Standard.
-      if (config.isFirstRun) {
-        const challenge = leagues.find((l) => !/standard|hardcore|^hc /i.test(l.id))
-        if (challenge) config.update({ league: challenge.id })
-      }
-    })
-    .catch((err) => console.error('[leagues]', err))
+  /** First run: start on the current softcore challenge league rather than Standard. */
+  async function pickLeague(): Promise<void> {
+    const { leagues: known, retryAt } = await leagues.list()
+    if (!config.isFirstRun || config.config.league !== DEFAULT_CONFIG.league) return
+    const challenge = known.find((l) => !/standard|hardcore|^hc /i.test(l.id))
+    if (challenge) config.update({ league: challenge.id })
+    else if (retryAt) setTimeout(() => void pickLeague(), Math.max(1000, retryAt - Date.now() + 1000))
+  }
+  void pickLeague()
 
   if (!config.config.startMinimized) showMainWindow()
 }

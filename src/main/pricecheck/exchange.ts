@@ -1,9 +1,8 @@
 import type { ExchangeOffer } from '@shared/pricecheck'
-import { RateLimiter } from './rateLimiter'
-import { SITE, request } from './tradeApi'
+import { SITE, request, siteLimiter } from './tradeApi'
 
 // The bulk exchange counts apart from item searches (December 2026); the live headers replace this.
-const limiter = new RateLimiter([
+const limiter = siteLimiter([
   { max: 5, periodMs: 15_000 },
   { max: 10, periodMs: 90_000 },
   { max: 30, periodMs: 300_000 }

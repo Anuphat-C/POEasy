@@ -1,8 +1,8 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { getJson } from '../http'
 import { className } from './categories'
 import { StatIndex } from './stats'
+import { siteJson } from './tradeApi'
 
 /** A new league or patch adds bases, uniques and mods to the trade site within hours. */
 const MAX_AGE_MS = 6 * 60 * 60 * 1000
@@ -155,7 +155,7 @@ export class TradeData {
   }
 
   private async fetch(name: List): Promise<unknown> {
-    const data = await getJson(`${BASE}/${name}`)
+    const data = await siteJson(`${BASE}/${name}`)
     // An empty answer must not replace a good copy.
     if (!groupsOf(data).some((g) => [g.entries, g.filters].some((l) => Array.isArray(l) && l.length))) throw new Error(`The trade site sent no ${name}`)
     await mkdir(this.dir, { recursive: true })

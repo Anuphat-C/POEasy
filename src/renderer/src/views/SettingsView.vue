@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { timeAgo } from '@shared/format'
 import { type AppConfig, type HotkeyConfig, STAT_FILL_CHOICES } from '@shared/config'
 import { HOTKEY_LABELS, sharedWith } from '@shared/hotkeys'
-import type { AppState, ArtDownloadState, League } from '@shared/types'
+import type { AppState, ArtDownloadState, LeagueList } from '@shared/types'
 import HotkeyInput from '../components/HotkeyInput.vue'
 
 const props = defineProps<{
@@ -11,14 +11,29 @@ const props = defineProps<{
   update: (patch: Partial<AppConfig>) => Promise<void>
 }>()
 
-const leagues = ref<League[]>([])
-const leagueError = ref('')
-onMounted(async () => {
-  try {
-    leagues.value = await window.poeasy.listLeagues()
-  } catch {
-    leagueError.value = 'Could not load the league list from pathofexile.com. Showing the current league only.'
-  }
+const leagueList = ref<LeagueList | null>(null)
+const leagues = computed(() => leagueList.value?.leagues ?? [])
+let askAgain: number | undefined
+/** Asks once more by itself when the site is ready again, as long as this page is open. */
+async function loadLeagues(): Promise<void> {
+  const list = await window.poeasy.listLeagues()
+  if (gone) return
+  leagueList.value = list
+  if (list.retryAt) askAgain = window.setTimeout(() => void loadLeagues(), Math.max(1000, list.retryAt - Date.now() + 1000))
+}
+let gone = false
+onMounted(loadLeagues)
+onBeforeUnmount(() => {
+  gone = true
+  clearTimeout(askAgain)
+})
+const leagueProblem = computed(() => {
+  const l = leagueList.value
+  if (!l?.problem) return ''
+  const shown = l.leagues.length ? 'This is the list from last time.' : 'Only your league shows until then; prices keep working.'
+  return l.problem === 'busy'
+    ? `pathofexile.com got too many requests from your connection and asked to wait. Trying again in ${waitText(l.retryAt)}. ${shown}`
+    : `pathofexile.com does not answer. Trying again in ${waitText(l.retryAt)}. ${shown}`
 })
 
 const hotkeyRows: (keyof HotkeyConfig)[] = ['priceCheck', 'panelPrices', 'hideout', 'openApp', 'overlayCheck']
@@ -121,7 +136,7 @@ function setHotkey(key: keyof HotkeyConfig, combo: string): void {
           <option v-for="l in leagues" :key="l.id" :value="l.id">{{ l.text }}</option>
         </select>
       </label>
-      <p v-if="leagueError" class="error-text">{{ leagueError }}</p>
+      <p v-if="leagueProblem" class="muted small">{{ leagueProblem }}</p>
     </section>
 
     <section>

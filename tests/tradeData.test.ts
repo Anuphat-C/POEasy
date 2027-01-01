@@ -3,6 +3,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 vi.mock('electron', () => ({ app: { getVersion: () => '0.0.0' } }))
+// Each test stands for a start of its own; the limits between searches have their own tests.
+vi.mock('../src/main/pricecheck/rateLimiter', async (original) => {
+  const real = await original<typeof import('../src/main/pricecheck/rateLimiter')>()
+  class NoLimit extends real.RateLimiter {
+    override async acquire(): Promise<void> {}
+  }
+  return { ...real, RateLimiter: NoLimit }
+})
 import { PriceCheckService } from '../src/main/pricecheck/service'
 import { TradeData } from '../src/main/pricecheck/tradeData'
 

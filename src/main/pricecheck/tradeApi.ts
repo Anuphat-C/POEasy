@@ -1,12 +1,16 @@
 import type { ParsedItem } from '@shared/item'
 import { type CheckFilters, LISTED_WITHIN, type Listing, PRICED_IN, type SearchResult, type StatFilter, type WeaponElement } from '@shared/pricecheck'
-import { userAgent } from '../http'
+import { getJson, userAgent } from '../http'
+import { SiteWaitError, noteWait, siteWaitMs } from '../siteWaits'
 import { duplicatesQuery } from './legacies'
 import { type OwnCheck, QueryLimit, fitSearch, passes } from './queryLimit'
-import { RateLimiter, RateLimitedError } from './rateLimiter'
+import { RateLimiter, RateLimitedError, type Rule } from './rateLimiter'
 import { type RawItem, readSellerItem } from './sellerItem'
 
 export const SITE = 'https://www.pathofexile.com'
+const HOST = new URL(SITE).host
+/** A limiter for one kind of request that also holds while the whole site asked to wait. */
+export const siteLimiter = (rules: Rule[]): RateLimiter => new RateLimiter(rules, undefined, undefined, () => siteWaitMs(HOST))
 // One fetch request (ten listings) is enough for the typical price and halves the fetch traffic.
 const FETCH_COUNT = 10
 /** More is fetched only when POEasy has to check the listings itself and too few pass. */
@@ -16,13 +20,13 @@ const queryLimit = new QueryLimit()
 
 // The trade site's limits per IP (December 2026); replaced by the live headers after each request.
 // Breaking one locks the IP out: 60 s for the 10 s rule, 300 s for a minute, 1800 s for 5 minutes.
-const searchLimiter = new RateLimiter([
+const searchLimiter = siteLimiter([
   { max: 5, periodMs: 10_000 },
   { max: 15, periodMs: 60_000 },
   { max: 30, periodMs: 300_000 },
   { max: 300, periodMs: 21_600_000 }
 ])
-const fetchLimiter = new RateLimiter([
+const fetchLimiter = siteLimiter([
   { max: 12, periodMs: 4_000 },
   { max: 16, periodMs: 12_000 },
   { max: 50, periodMs: 300_000 },
@@ -156,6 +160,7 @@ export async function request(url: string, limiter: RateLimiter, init?: RequestI
     signal: AbortSignal.timeout(15_000)
   })
   limiter.update(res.headers, res.status)
+  if (res.status === 429) noteWait(HOST, res.headers)
   if (res.status === 429) throw new RateLimitedError(Math.ceil(limiter.waitMs() / 1000) || 60)
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
   if (!res.ok) {
@@ -164,6 +169,17 @@ export async function request(url: string, limiter: RateLimiter, init?: RequestI
     throw new Error(body?.error?.message ? `Trade site: ${body.error.message}` : `Trade site answered HTTP ${res.status}`)
   }
   return body
+}
+
+/**
+ * A list from the trade site (leagues, mods, items). They count as searches here: all come from the
+ * same address, and a start that asks for them leaves less room for the first price checks.
+ */
+export async function siteJson(url: string): Promise<unknown> {
+  const wait = siteWaitMs(HOST)
+  if (wait > 0) throw new SiteWaitError(HOST, Math.ceil(wait / 1000))
+  await searchLimiter.acquire(SEARCH_QUEUE_MS)
+  return getJson(url)
 }
 
 /** The trade site takes no search this long from someone who is not logged in. */
