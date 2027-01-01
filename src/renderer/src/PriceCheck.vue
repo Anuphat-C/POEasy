@@ -203,6 +203,13 @@ const emptyAdvice = computed(() => {
   if (filters.value?.corrupted) return 'No corrupted ones listed. Press Corrupted to see the others.'
   return filters.value?.status === 'securable' ? 'No instant buyouts listed. Try In person.' : 'No listings.'
 })
+/** Why there is no price: what was ticked did not all fit in the search, and no listing looked at has the rest. */
+const notFound = computed(() => {
+  const among = view.value?.result?.among
+  return among
+    ? `none of the ${among.looked} cheapest of ${among.total.toLocaleString('en-US')} listed has everything you ticked.`
+    : 'not everything you ticked could be checked.'
+})
 /** Options few searches need; they stay open for the next items once opened. */
 const moreOpen = ref(false)
 const choose = (name: string | null): Promise<void> => window.poeasy.priceCheck.choose(name)
@@ -215,7 +222,7 @@ const closePanel = (): Promise<void> => window.poeasy.priceCheck.close()
 function openOnTrade(): void {
   const result = view.value?.result
   // In the browser the player may be logged in, and then the whole search fits.
-  if (result && !changed.value && !result.leftOut.length) void window.poeasy.priceCheck.openTrade(result.url)
+  if (result && !changed.value && !result.shortened) void window.poeasy.priceCheck.openTrade(result.url)
   else if (filters.value) void window.poeasy.priceCheck.openTradeSearch(JSON.parse(JSON.stringify(filters.value)))
 }
 
@@ -406,20 +413,28 @@ const kindLabel: Record<string, string> = {
             :entry="typical"
             :icons="icons"
             :small-currency="small"
-            :confidence="view.result.total < 4 ? 'unsure' : 'sure'"
+            :confidence="view.result.total < 4 || view.result.leftOut.length ? 'unsure' : 'sure'"
             named
             class="big"
           />
           <p v-if="stale" class="note">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : searching ? 'Looking up the new price…' : 'For the search before. Point at Search for the new price.' }}</p>
           <p v-else class="note">
-            <template v-if="view.result.listings.length">
-              <template v-if="typical">Typical price, </template>
-              <span class="num">{{ view.result.total.toLocaleString('en-US') }}</span> listed.
+            <template v-if="view.result.leftOut.length && view.result.typicalDivine === null">
+              No price: {{ notFound }} Yours is likely worth more than these. Untick what matters least, or press Trade site.
+            </template>
+            <template v-else-if="view.result.listings.length">
+              <template v-if="view.result.leftOut.length">Nobody sells one with everything you ticked. The closest, </template>
+              <template v-else-if="typical">Typical price, </template>
+              <span class="num">{{ view.result.total.toLocaleString('en-US') }}</span>
+              <template v-if="view.result.among">
+                with everything among the {{ view.result.among.looked }} cheapest of {{ view.result.among.total.toLocaleString('en-US') }}.</template
+              >
+              <template v-else> listed.</template>
               <template v-if="!typical"> No typical price until poe.ninja's exchange rates load.</template>
               <template v-if="view.result.ignoredCheap">
                 Skipped {{ view.result.ignoredCheap }} suspiciously cheap.
               </template>
-              <template v-if="view.result.total < 4"> Few listings: a rough guide.</template>
+              <template v-if="view.result.total < 4 && !view.result.leftOut.length"> Few listings: a rough guide.</template>
               <template v-if="reusedAgo"> From your search {{ reusedAgo }}.</template>
             </template>
             <template v-else>{{ emptyAdvice }}</template>
@@ -438,7 +453,7 @@ const kindLabel: Record<string, string> = {
           class="left-out"
           :title="`Without logging in, the trade site takes short searches only.${filters && !filters.useBaseType && view.category ? ' Searching one base only leaves room for two more mods.' : ''} The Trade site button opens the whole search, for when you are logged in there.`"
         >
-          Too many ticks for one search. Left out: {{ view.result.leftOut.join('; ') }}.
+          These do not have: {{ view.result.leftOut.join('; ') }}.
         </p>
         <p v-if="view.error" class="error-text">
           {{ retry ? `The trade site asked for a break. You can search again in ${retry < 90 ? `${retry} s` : `about ${Math.ceil(retry / 60)} min`}.` : view.error }}

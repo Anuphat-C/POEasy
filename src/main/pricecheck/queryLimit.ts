@@ -1,5 +1,6 @@
 import { type CheckFilters, LISTED_WITHIN, PRICED_IN, type StatFilter } from '@shared/pricecheck'
 import { modRank } from './importance'
+import { type Cut, elementCut, numberCut, qualityCut, statCut } from './listingCheck'
 import type { RawItem } from './sellerItem'
 
 /**
@@ -55,19 +56,21 @@ export interface Fitted {
   filters: CheckFilters
   /** Left out of the search; the listings are checked for it instead. */
   own: Set<OwnCheck>
-  /** The mods and numbers nobody checks, in words. */
-  leftOut: string[]
+  /** Ticked mods and numbers that had no room, the least wanted first; looked for on the listings too. */
+  cut: Cut[]
   cost: number
 }
 
 /**
- * Takes parts out of a search until it is no more than `max`: first what the listings can be checked
- * for, then ticked mods, the ones buyers want least first.
+ * Takes parts out of a search until it is no more than `max`: first what every listing can be checked
+ * for, then numbers such as sockets and DPS, and ticked mods last, the ones buyers want least first.
+ * The mods make the price: thousands of weapons have the same DPS. Waystones sell on their numbers,
+ * so there the mods go first.
  */
 export function fitSearch(filters: CheckFilters, build: (filters: CheckFilters, own: ReadonlySet<OwnCheck>) => unknown, max: number): Fitted {
   let now = filters
   const own = new Set<OwnCheck>()
-  const leftOut: string[] = []
+  const cut: Cut[] = []
   const cost = (): number => complexity(build(now, own) as { query: Query })
   const tooMuch = (): boolean => cost() > max
   const check = (...parts: OwnCheck[]): void => {
@@ -88,7 +91,7 @@ export function fitSearch(filters: CheckFilters, build: (filters: CheckFilters, 
       if (ticked.length <= keep) return
       const last = ticked.at(-1)!
       now = { ...now, stats: now.stats.map((s) => (s.key === last.key ? { ...s, enabled: false } : s)) }
-      leftOut.push(last.text)
+      cut.push(statCut(last))
     }
   }
 
@@ -98,22 +101,31 @@ export function fitSearch(filters: CheckFilters, build: (filters: CheckFilters, 
   check('onePerSeller', 'pricedIn', 'listedWithin')
   if (filters.stats.some((s) => s.enabled && s.statId)) check('itemLevel')
   if (tooMuch() && now.element?.on) {
-    leftOut.push(`only ${now.element.type} damage`)
+    cut.push(elementCut(now.element.type))
     now = { ...now, element: { ...now.element, on: false } }
   }
-  if (tooMuch() && now.quality?.on) {
-    leftOut.push('Quality')
+  if (tooMuch() && now.quality?.on && now.quality.min !== null) {
+    cut.push(qualityCut(now.quality.min))
     now = { ...now, quality: { ...now.quality, on: false } }
   }
   const numbers = now.equipment.filter((e) => e.enabled)
-  untick(numbers.length ? 0 : 1)
-  for (const e of numbers.slice(1).reverse()) {
-    if (!tooMuch()) break
-    leftOut.push(e.label)
-    now = { ...now, equipment: now.equipment.map((x) => (x.id === e.id ? { ...x, enabled: false } : x)) }
+  const dropNumbers = (keep: number): void => {
+    // The first in the list says the most (Total DPS), sockets the least.
+    for (const e of numbers.slice(keep).reverse()) {
+      if (!tooMuch()) return
+      cut.push(numberCut(e))
+      now = { ...now, equipment: now.equipment.map((x) => (x.id === e.id ? { ...x, enabled: false } : x)) }
+    }
+  }
+  if (numbers.some((e) => e.id.startsWith('map_'))) {
+    untick(0)
+    dropNumbers(1)
+  } else {
+    dropNumbers(now.stats.some((s) => s.enabled && s.statId) ? 0 : 1)
+    untick(1)
   }
   check('itemLevel', 'corrupted')
-  return { filters: now, own, leftOut, cost: cost() }
+  return { filters: now, own, cut, cost: cost() }
 }
 
 const HOUR = 3_600_000

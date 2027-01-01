@@ -161,13 +161,21 @@ export interface UniqueChoice {
 }
 
 export interface SearchResult {
+  /** How many listings have what was ticked, or with `leftOut` come closest to it. */
   total: number
   listings: Listing[]
   /** Link to the same search on pathofexile.com. */
   url: string
-  /** Ticked mods and numbers the trade site had no room for, in words. */
+  /** The trade site had no room for everything ticked; the rest was looked for on the listings. */
+  shortened: boolean
+  /** Then, when there were too many to look at them all: how many of the cheapest were, and of how many. */
+  among: { looked: number; total: number } | null
+  /** Ticked mods and numbers that none of the listings shown has, in words. */
   leftOut: string[]
-  /** A typical price in divines, ignoring suspiciously cheap listings at the top. */
+  /**
+   * A typical price in divines, ignoring suspiciously cheap listings at the top. Null also when the
+   * listings miss something ticked and better ones may be further down: their price would mislead.
+   */
   typicalDivine: number | null
   /** Listings left out of the typical price because they look like bait. */
   ignoredCheap: number

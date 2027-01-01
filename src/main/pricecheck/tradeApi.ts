@@ -1,8 +1,10 @@
 import type { ParsedItem } from '@shared/item'
+import type { SellerItem } from '@shared/sellerItem'
 import { type CheckFilters, LISTED_WITHIN, type Listing, PRICED_IN, type SearchResult, type StatFilter, type WeaponElement } from '@shared/pricecheck'
 import { getJson, userAgent } from '../http'
 import { SiteWaitError, noteAsked, noteWait, siteWaitMs } from '../siteWaits'
 import { duplicatesQuery } from './legacies'
+import { ADDS, closest } from './listingCheck'
 import { type OwnCheck, QueryLimit, fitSearch, passes } from './queryLimit'
 import { RateLimiter, RateLimitedError, type Rule } from './rateLimiter'
 import { type RawItem, readSellerItem } from './sellerItem'
@@ -58,8 +60,6 @@ function sameStatOnce(lines: StatFilter[]): StatFilter[] {
   return [...byId.values()]
 }
 
-/** "Adds # to # Fire Damage" and its like, however a weapon has it. */
-const ADDS: Record<WeaponElement, string> = { fire: 'stat_709508406', cold: 'stat_1037193709', lightning: 'stat_3336890334' }
 const ADDED_AS = ['explicit', 'rune']
 
 /** `own`: parts left out because POEasy checks the listings for them itself. */
@@ -227,9 +227,10 @@ export async function searchTrade(
     }
   }
 
-  const { own, leftOut } = fitted
+  const { own, cut } = fitted
   const url = `${SITE}/trade2/search/poe2/${leaguePath}/${search.id}`
-  const raw: RawListing[] = []
+  const found: { r: RawListing; item: SellerItem | null }[] = []
+  let looked = 0
   const sellers = new Set<string>()
   const wanted = (r: RawListing): boolean => {
     if (!passes(own, input.filters, input.item.rarity === 'Unique', { item: r.item, indexed: r.listing.indexed, currency: r.listing.price?.currency })) return false
@@ -237,21 +238,30 @@ export async function searchTrade(
     if (!own.has('onePerSeller') || !seller) return true
     return !sellers.has(seller) && !!sellers.add(seller)
   }
-  const pages = own.size ? MOST_FETCHES : 1
-  for (let i = 0; i < pages && raw.length < ENOUGH; i++) {
+  const checking = own.size > 0 || cut.length > 0
+  const pages = checking ? MOST_FETCHES : 1
+  const enough = (): boolean => {
+    const { shown, short } = closest(found, cut)
+    return shown.length >= ENOUGH && !short.length
+  }
+  for (let i = 0; i < pages && !enough(); i++) {
     const chunk = search.result.slice(i * FETCH_COUNT, (i + 1) * FETCH_COUNT)
     if (!chunk.length) break
     const data = (await request(`${SITE}/api/trade2/fetch/${chunk.join(',')}?query=${search.id}`, fetchLimiter, undefined, 15_000)) as {
       result: (RawListing | null)[]
     }
-    raw.push(...data.result.filter((r): r is RawListing => !!r && wanted(r)))
+    looked += chunk.length
+    found.push(...data.result.filter((r): r is RawListing => !!r && wanted(r)).map((r) => ({ r, item: readSellerItem(r.item) })))
   }
   // With every result looked at, the number of listings is known; otherwise it is the site's.
-  const all = own.size > 0 && search.result.length <= pages * FETCH_COUNT && raw.length < ENOUGH
+  const all = checking && looked >= search.result.length && search.total <= search.result.length
+  // What had no room in the search is looked for on the items themselves.
+  const { shown, short } = closest(found, cut)
+  const leftOut = short.map((i) => (cut[i].has ? cut[i].text : `${cut[i].text} (not checked)`))
 
-  const listings: Listing[] = raw
-    .filter((r) => r.listing.price)
-    .map((r) => {
+  const listings: Listing[] = shown
+    .filter(({ r }) => r.listing.price)
+    .map(({ r, item }) => {
       const p = r.listing.price!
       return {
         id: r.id,
@@ -262,11 +272,23 @@ export async function searchTrade(
         seller: r.listing.account?.name ?? '',
         stack: r.item?.stackSize ?? null,
         itemLevel: r.item?.ilvl || null,
-        item: readSellerItem(r.item)
+        item
       }
     })
 
-  return { total: all ? raw.length : search.total, listings, url, leftOut, searchedAt: Date.now(), ...typicalPrice(listings) }
+  const price = typicalPrice(listings)
+  return {
+    total: all || cut.length ? shown.length : search.total,
+    listings,
+    url,
+    shortened: cut.length > 0,
+    among: cut.length && !all ? { looked, total: search.total } : null,
+    leftOut,
+    searchedAt: Date.now(),
+    ...price,
+    // The cheapest of thousands without the mods that matter say nothing about this item.
+    ...(leftOut.length && (!all || short.some((i) => !cut[i].has)) ? { typicalDivine: null, ignoredCheap: 0 } : {})
+  }
 }
 
 /**

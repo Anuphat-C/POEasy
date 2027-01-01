@@ -7,7 +7,7 @@ import { QueryLimit, complexity, fitSearch, passes } from '../src/main/pricechec
 
 const RING = parseItemText('Item Class: Rings\nRarity: Rare\nGale Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n+69 to maximum Life\n')!
 const CHARM = parseItemText('Item Class: Charms\nRarity: Unique\nRite of Passage\nGolden Charm\n--------\nItem Level: 80\n--------\nPossessed by Spirit Of The Ox for 19 seconds on use\n')!
-const stat = (n: number, more: Partial<StatFilter> = {}): StatFilter => ({ key: `s${n}`, statId: `explicit.stat_${n}`, text: `mod ${n}`, kind: 'explicit', value: 9, enabled: true, min: 9, max: null, ...more })
+const stat = (n: number, more: Partial<StatFilter> = {}): StatFilter => ({ key: `s${n}`, statId: `explicit.stat_${n}`, text: `mod ${n}`, kind: 'explicit', value: n, enabled: true, min: n, max: null, ...more })
 const filters = (more: Partial<CheckFilters>): CheckFilters => ({ status: 'securable', useBaseType: true, useItemLevel: false, itemLevelMin: 80, corrupted: false, unidentified: null, equipment: [], stats: [], ...more })
 const stats = (n: number): StatFilter[] => Array.from({ length: n }, (_, i) => stat(i + 1))
 
@@ -134,7 +134,7 @@ describe('a search the site finds too long', () => {
     expect(r.leftOut).toEqual(['mod 5', 'mod 4'])
   })
   it('keeps what buyers pay for, wherever it stands in the list', async () => {
-    const list = ['+12 to Dexterity', '+40 to Stun Threshold', '+60 to maximum Life', '+30% to Fire Resistance', '30% increased Movement Speed'].map((text, i) => stat(i + 1, { text }))
+    const list = ['+12 to Dexterity', '+40 to Stun Threshold', '+60 to maximum Life', '+30% to Fire Resistance', '30% increased Movement Speed'].map((text, i) => stat(i + 1, { text, value: parseInt(text), min: parseInt(text) }))
     const r = await search(RING, filters({ useBaseType: false, stats: list }))
     expect(r.leftOut).toEqual(['+40 to Stun Threshold', '+12 to Dexterity'])
   })
@@ -152,6 +152,6 @@ describe('a search the site finds too long', () => {
     })
     const fitted = fitSearch(filters({ corrupted: true, stats: stats(4) }), build, 7)
     expect([...fitted.own]).toEqual([])
-    expect(fitted.leftOut).toEqual(['mod 4'])
+    expect(fitted.cut.map((c) => c.text)).toEqual(['mod 4'])
   })
 })

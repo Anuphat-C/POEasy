@@ -47,7 +47,10 @@ Phase 1A (price check) is in progress:
   mouse on it, once everything is as you want it
 - poe.ninja categories that fail to load keep their last prices and are tried again within minutes
 - Fits searches into the short ones the trade site takes without a login: rarity, corruption, item level and the
-  like are checked on the listings instead, and if ticked mods still do not fit, the panel says which were left out.
+  like are checked on the listings instead. If that is not enough, sockets and DPS leave the search first and the
+  least wanted mods after them; POEasy then looks for those on the items of the 20 cheapest listings. When nobody
+  sells one with everything, it shows the closest and what they lack; when better ones may be further down the
+  list, it gives no price rather than a misleading one.
   A search known to be too long is never sent: refused requests can get an address shut out for minutes
 - Each request to the trade site is noted in `poeasy.log` (its kind, the answer's status and the site's count, no
   item or seller), so the cause of a wait can be traced

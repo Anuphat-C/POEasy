@@ -44,9 +44,10 @@ const title = (s: string): string => s[0].toUpperCase() + s.slice(1)
  * The trade site's pseudo totals that are worth searching for this item: total elemental resistance
  * (all elemental counts three times, as the site counts it), total resistance with chaos, and life,
  * mana or an attribute when more than one line adds to it (implicits and runes count, as on the site). A buyer looking for "80% elemental
- * resistance" does not care how it is split, so these are searched instead of their lines.
+ * resistance" does not care how it is split, so these are searched instead of their lines. With `every`
+ * also the totals a single line makes, which the site counts all the same.
  */
-export function pseudoTotals(mods: ParsedMod[]): PseudoTotal[] {
+export function pseudoTotals(mods: ParsedMod[], every = false): PseudoTotal[] {
   const res = new Map<Element, Tally>()
   const attr = new Map<Attribute, Tally>()
   const life = new Tally()
@@ -79,22 +80,23 @@ export function pseudoTotals(mods: ParsedMod[]): PseudoTotal[] {
 
   const ele = ELEMENTAL.flatMap((e) => (res.get(e) ? [res.get(e)!] : []))
   const eleLines = new Set(ele.flatMap((t) => [...t.sources])).size
-  if (eleLines >= 2 || ele.some((t) => t.multi)) {
+  if (eleLines >= (every ? 1 : 2) || ele.some((t) => t.multi)) {
     const v = ele.reduce((s, t) => s + t.value, 0)
     push('pseudo_total_elemental_resistance', `+${v}% total Elemental Resistance`, ele, true)
   }
   const chaos = res.get('chaos')
-  if (chaos && ele.length) {
-    const all = [...ele, chaos]
+  if (every ? chaos || ele.length : chaos && ele.length) {
+    const all = [...ele, ...(chaos ? [chaos] : [])]
     const v = all.reduce((s, t) => s + t.value, 0)
     // Chaos resistance is priced on its own, so the grand total is offered but not ticked.
     push('pseudo_total_resistance', `+${v}% total Resistance`, all, false)
   }
-  if (life.sources.size >= 2) push('pseudo_total_life', `+${life.value} total maximum Life`, [life], true)
-  if (mana.sources.size >= 2) push('pseudo_total_mana', `+${mana.value} total maximum Mana`, [mana], true)
+  const lines = every ? 1 : 2
+  if (life.sources.size >= lines) push('pseudo_total_life', `+${life.value} total maximum Life`, [life], true)
+  if (mana.sources.size >= lines) push('pseudo_total_mana', `+${mana.value} total maximum Mana`, [mana], true)
   for (const a of ATTRIBUTES) {
     const t = attr.get(a)
-    if (t && t.sources.size >= 2) push(`pseudo_total_${a}`, `+${t.value} total to ${title(a)}`, [t], true)
+    if (t && t.sources.size >= lines) push(`pseudo_total_${a}`, `+${t.value} total to ${title(a)}`, [t], true)
   }
   return out
 }
