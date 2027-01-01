@@ -25,8 +25,9 @@ Phase 0 (foundation) is done:
   yours has are in a strip below. It comes with the prices, so it costs no extra request to the trade site. The
   window's pictures (poe2db) and lettering (the trade site's fonts) are GGG's: each copy of the app saves them
   for itself (about 90 kB) and shows a plain frame until then
-- New bases, uniques, mods and item classes come from the trade site's lists: fetched again every six hours
-  while POEasy runs, and right away (at most once an hour) for an item they do not know
+- New bases, uniques, mods and item classes come from the trade site's lists. A copy ships with each version
+  (`npm run trade-lists` renews it before a release); POEasy asks for newer ones after three days, or after one
+  for an item they do not know, one list a minute
 - Price lookup page and the price tag used by every overlay
 
 Phase 1A (price check) is in progress:
@@ -46,7 +47,10 @@ Phase 1A (price check) is in progress:
   mouse on it, once everything is as you want it
 - poe.ninja categories that fail to load keep their last prices and are tried again within minutes
 - Fits searches into the short ones the trade site takes without a login: rarity, corruption, item level and the
-  like are checked on the listings instead, and if ticked mods still do not fit, the panel says which were left out
+  like are checked on the listings instead, and if ticked mods still do not fit, the panel says which were left out.
+  A search known to be too long is never sent: refused requests can get an address shut out for minutes
+- Each request to the trade site is noted in `poeasy.log` (its kind, the answer's status and the site's count, no
+  item or seller), so the cause of a wait can be traced
 - Searches the official trade site (no login), stays under its rate limits, skips bait listings
 - Weapon and armour numbers to search by, worked out from the item: total, physical and elemental
   DPS, attack speed, crit, armour, evasion, energy shield, block, spirit
@@ -79,7 +83,7 @@ Phase 1A (price check) is in progress:
 - The panel opens in the middle of the game picture, from top to bottom. The hotkey's letter is let go for the game
   right away, so checking with Alt+D does not make the character walk
 - Stackable items show the poe.ninja exchange price of the whole stack straight away, a full stack, how many
-  trade per hour, and who sells it on the trade site's exchange with their stock. Offers far under the average are faded
+  trade per hour. Who sells it is one click away in the browser: the trade site's exchange needs a login
 - Try a rune (weapons and armour) or a catalyst (rings, amulets, jewels) on the item before buying it: its numbers,
   the build comparison and the search follow, with the cost next to it
 - Weapon and armour numbers are searched as at 20% quality, as the trade site counts them; the item's own number is

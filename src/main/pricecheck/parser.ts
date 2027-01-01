@@ -158,6 +158,9 @@ export function parseItemText(text: string): ParsedItem | null {
     else if (line.trim()) sections[sections.length - 1].push(line.trim())
   }
   const header = sections.shift() ?? []
+  // On an item the character cannot wear, the game puts this and a line of its own before the name.
+  const warning = header.findIndex((l) => /^You cannot use this item\b/.test(l))
+  if (warning >= 0) header.splice(warning, 1, ...(sections.shift() ?? []))
   const classLine = header.find((l) => l.startsWith('Item Class: '))
   const rarityLine = header.find((l) => l.startsWith('Rarity: '))
   if (!rarityLine) return null

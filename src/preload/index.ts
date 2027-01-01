@@ -30,7 +30,6 @@ const api: PoeasyApi = {
     choose: (name) => ipcRenderer.invoke('poeasy:pc-choose', name),
     tryOptions: () => ipcRenderer.invoke('poeasy:pc-try-options'),
     tryOn: (change, filters) => ipcRenderer.invoke('poeasy:pc-try', change, filters),
-    searchBulk: () => ipcRenderer.invoke('poeasy:pc-bulk'),
     openReference: (site) => ipcRenderer.invoke('poeasy:pc-reference', site),
     close: () => ipcRenderer.invoke('poeasy:pc-close'),
     openTrade: (url) => ipcRenderer.invoke('poeasy:pc-open-trade', url),

@@ -41,16 +41,14 @@ describe('how much of a search the trade site takes', () => {
     expect(Math.max(...taken.map(cost))).toBe(7)
     expect(Math.min(...refused.map(cost))).toBe(8)
   })
-  it('is only guessed after a refusal, and forgotten after an hour', () => {
+  it('is never more than known, and less for an hour after a refusal', () => {
     let t = 0
     const limit = new QueryLimit(() => t)
-    expect(limit.max).toBe(Infinity)
-    limit.refused(20)
     expect(limit.max).toBe(7)
     limit.refused(7)
     expect(limit.max).toBe(6)
     t = 61 * 60_000
-    expect(limit.max).toBe(Infinity)
+    expect(limit.max).toBe(7)
   })
 })
 
@@ -108,12 +106,11 @@ describe('a search the site finds too long', () => {
     return r
   }
 
-  it('goes through as it is when the site takes it', async () => {
-    max = 99
-    const r = await search(RING, filters({ stats: stats(8) }))
+  it('goes through as it is when it is short enough', async () => {
+    const r = await search(RING, filters({ stats: stats(2), corrupted: true }))
     expect(bodies).toHaveLength(1)
-    expect(bodies[0].filters.misc_filters.filters.corrupted).toEqual({ option: 'false' })
-    expect([r.leftOut, r.listings.length, pages]).toEqual([[], 10, 1])
+    expect(bodies[0].filters.misc_filters.filters.corrupted).toEqual({ option: 'true' })
+    expect(r.leftOut).toEqual([])
   })
   it('of a unique with nothing ticked needs no shortening', async () => {
     await search(CHARM, filters({}))
@@ -123,8 +120,8 @@ describe('a search the site finds too long', () => {
   })
   it('loses what the listings can be checked for, and keeps five mods on one base', async () => {
     const r = await search(RING, filters({ stats: stats(5) }), 2)
-    // Refused once; the next search is short from the start.
-    expect(bodies).toHaveLength(3)
+    // Short from the start: the site never has to refuse one.
+    expect(bodies).toHaveLength(2)
     expect(bodies[1].filters).toBeUndefined()
     expect(bodies[1].stats[0].filters).toHaveLength(5)
     expect(r.leftOut).toEqual([])

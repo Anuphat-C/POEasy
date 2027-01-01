@@ -178,35 +178,14 @@ export interface SearchResult {
 /** 'choose': the player picks which unique an unidentified item is before anything is searched. */
 export type CheckPhase = 'choose' | 'copying' | 'ready' | 'searching' | 'done' | 'error'
 
-/** Someone selling in bulk: `pay` of a currency for `get` of the item. */
-export interface ExchangeOffer {
-  id: string
-  pay: number
-  currency: string
-  get: number
-  /** How many the seller has. */
-  stock: number
-  /** Price of one in divine orbs, when the currency has a known rate. */
-  divine: number | null
-  /** Far under the going rate: bait, or a price nobody has touched for weeks. They rarely answer. */
-  bait: boolean
-  seller: string
-  indexed: string
-}
-
-/** A stackable item: what the stack is worth, how much of it changes hands, and who sells it. */
+/** A stackable item: what the stack is worth, and how much of it changes hands. */
 export interface BulkView {
   /** How many are in the stack, and how many fit in one. */
   size: number
   full: number | null
   /** How many are traded per hour in the whole league, by poe.ninja. */
   perHour: number | null
-  /** 'none' when the trade site's exchange does not list the item. */
-  status: 'none' | 'loading' | 'done' | 'error'
-  offers: ExchangeOffer[]
-  total: number
-  error: string | null
-  /** The same search on pathofexile.com. */
+  /** The trade site's exchange page for it; null when that does not list the item. */
   url: string | null
 }
 

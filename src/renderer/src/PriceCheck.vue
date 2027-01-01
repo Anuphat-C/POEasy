@@ -441,7 +441,7 @@ const kindLabel: Record<string, string> = {
           Too many ticks for one search. Left out: {{ view.result.leftOut.join('; ') }}.
         </p>
         <p v-if="view.error" class="error-text">
-          {{ retry ? `The trade site limits searches. You can search again in ${retry} s.` : view.error }}
+          {{ retry ? `The trade site asked for a break. You can search again in ${retry < 90 ? `${retry} s` : `about ${Math.ceil(retry / 60)} min`}.` : view.error }}
         </p>
       </section>
 

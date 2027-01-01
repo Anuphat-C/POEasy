@@ -4,10 +4,17 @@ import { className } from './categories'
 import { StatIndex } from './stats'
 import { siteJson } from './tradeApi'
 
-/** A new league or patch adds bases, uniques and mods to the trade site within hours. */
-const MAX_AGE_MS = 6 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+/**
+ * The lists come with the app. Once, asking for all of them together was followed a minute later by
+ * the whole site shutting the player out (cause not proven), so newer ones are asked for seldom and
+ * one at a time.
+ */
+const MAX_AGE_MS = 3 * DAY_MS
 /** An item the copy does not know may be brand new, or never be on the site: ask again no sooner than this. */
-const ASK_AGAIN_MS = 60 * 60 * 1000
+const ASK_AGAIN_MS = DAY_MS
+/** Between two lists. */
+const GAP_MS = 60_000
 const BASE = 'https://www.pathofexile.com/api/trade2/data'
 
 /** Mods, items, the item classes to search in, and what trades in bulk. */
@@ -19,6 +26,11 @@ const NEEDED: List[] = ['stats', 'items']
 interface Cached {
   at: number
   data: unknown
+}
+/** The lists as they were when this version was made. */
+export interface BundledLists {
+  at: number
+  lists: Partial<Record<List, unknown>>
 }
 
 /** What a price check reads from them. */
@@ -48,14 +60,22 @@ export class TradeData {
   private bulk: string[] = []
   /** "Flesh Catalyst" → "flesh-catalyst", for everything that trades in bulk */
   private bulkIds: ReadonlyMap<string, string> = new Map()
-  private readonly known = new Map<List, unknown>()
+  private readonly known = new Map<List, Cached>()
   private loading: Promise<void> | null = null
   private refreshing: Promise<boolean> | null = null
-  /** When the copy in use was fetched, and when the site was last asked. */
-  private at = 0
+  /** When the site was last asked. */
   private askedAt = 0
 
-  constructor(private readonly dir: string) {}
+  constructor(
+    private readonly dir: string,
+    private readonly bundled: () => Promise<BundledLists | null> = async () => null,
+    private readonly gapMs = GAP_MS
+  ) {}
+
+  /** When the oldest list in use was fetched; one that is missing counts as old. */
+  private get at(): number {
+    return Math.min(...LISTS.map((name) => this.known.get(name)?.at ?? 0))
+  }
 
   async ready(): Promise<TradeLists> {
     if (!this.stats) {
@@ -87,7 +107,7 @@ export class TradeData {
     if (this.refreshing) return this.refreshing
     if (Date.now() - Math.max(this.at, this.askedAt) < ASK_AGAIN_MS) return Promise.resolve(false)
     this.askedAt = Date.now()
-    this.refreshing = this.fetchAll()
+    this.refreshing = this.renew()
       .then(() => true)
       // Offline or the site is down: the old copy is far better than nothing.
       .catch(() => false)
@@ -96,33 +116,35 @@ export class TradeData {
   }
 
   private async load(): Promise<void> {
-    const saved = await Promise.all(LISTS.map((name) => this.read(name)))
-    if (LISTS.some((name, i) => NEEDED.includes(name) && !saved[i])) return this.fetchAll()
-    LISTS.forEach((name, i) => saved[i] && this.known.set(name, saved[i].data))
-    // One missing (saved by an older version) counts as old, so the next look fetches all of them.
-    this.at = Math.min(...saved.map((s) => s?.at ?? 0))
+    const shipped = await this.bundled().catch(() => null)
+    for (const name of LISTS) {
+      const saved = await this.read(name)
+      const own = shipped && groupsOf(shipped.lists[name]).length ? { at: shipped.at, data: shipped.lists[name] } : null
+      const newer = saved && own ? (own.at > saved.at ? own : saved) : (saved ?? own)
+      if (newer) this.known.set(name, newer)
+    }
+    for (const name of NEEDED) if (!this.known.has(name)) this.known.set(name, await this.fetch(name))
     this.use()
   }
 
-  private async fetchAll(): Promise<void> {
-    await Promise.all(
-      LISTS.map(async (name) => {
-        try {
-          this.known.set(name, await this.fetch(name))
-        } catch (err) {
-          if (NEEDED.includes(name)) throw err
-        }
-      })
-    )
-    this.at = Date.now()
-    this.use()
+  /** Asks for the lists that are not from today, one after the other. Stops at the first refusal. */
+  private async renew(): Promise<void> {
+    const old = LISTS.filter((name) => Date.now() - (this.known.get(name)?.at ?? 0) >= ASK_AGAIN_MS)
+    try {
+      for (const [i, name] of old.entries()) {
+        if (i) await new Promise((r) => setTimeout(r, this.gapMs))
+        this.known.set(name, await this.fetch(name))
+      }
+    } finally {
+      this.use()
+    }
   }
 
   private use(): void {
-    this.stats = new StatIndex(this.known.get('stats'))
+    this.stats = new StatIndex(this.known.get('stats')?.data)
     this.uniques = new Map()
     const types = new Set<string>()
-    for (const g of groupsOf(this.known.get('items')))
+    for (const g of groupsOf(this.known.get('items')?.data))
       for (const e of (g.entries ?? []) as { type: string; name?: string }[]) {
         // The site lists a few uniques the game never finished as "INCOMPLETE".
         if (!e.name) types.add(e.type)
@@ -131,10 +153,10 @@ export class TradeData {
     // Longest first, so "Advanced Chain Mail" wins over "Chain Mail" when resolving magic item names.
     this.baseTypes = [...types].sort((a, b) => b.length - a.length)
 
-    const filters = groupsOf(this.known.get('filters')).flatMap((g) => (g.filters ?? []) as { id?: string; option?: { options?: { id: string | null; text: string }[] } }[])
+    const filters = groupsOf(this.known.get('filters')?.data).flatMap((g) => (g.filters ?? []) as { id?: string; option?: { options?: { id: string | null; text: string }[] } }[])
     const options = filters.find((f) => f.id === 'category')?.option?.options ?? []
     this.classes = new Map(options.flatMap((o) => (o.id && !/^any /i.test(o.text) ? [[className(o.text), o.id] as const] : [])))
-    const bulk = groupsOf(this.known.get('static'))
+    const bulk = groupsOf(this.known.get('static')?.data)
     this.bulk = bulk.flatMap((g) => (typeof g.id === 'string' ? [g.id] : []))
     this.bulkIds = new Map(
       bulk.flatMap((g) => ((g.entries ?? []) as { id?: string; text?: string }[]).flatMap((e) => (e.id && e.text ? [[e.text.toLowerCase(), e.id] as const] : [])))
@@ -154,13 +176,14 @@ export class TradeData {
     }
   }
 
-  private async fetch(name: List): Promise<unknown> {
+  private async fetch(name: List): Promise<Cached> {
     const data = await siteJson(`${BASE}/${name}`)
     // An empty answer must not replace a good copy.
     if (!groupsOf(data).some((g) => [g.entries, g.filters].some((l) => Array.isArray(l) && l.length))) throw new Error(`The trade site sent no ${name}`)
     await mkdir(this.dir, { recursive: true })
-    await writeFile(this.file(name), JSON.stringify({ at: Date.now(), data }))
-    return data
+    const list = { at: Date.now(), data }
+    await writeFile(this.file(name), JSON.stringify(list))
+    return list
   }
 }
 

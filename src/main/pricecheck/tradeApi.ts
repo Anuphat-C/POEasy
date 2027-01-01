@@ -1,7 +1,7 @@
 import type { ParsedItem } from '@shared/item'
 import { type CheckFilters, LISTED_WITHIN, type Listing, PRICED_IN, type SearchResult, type StatFilter, type WeaponElement } from '@shared/pricecheck'
 import { getJson, userAgent } from '../http'
-import { SiteWaitError, noteWait, siteWaitMs } from '../siteWaits'
+import { SiteWaitError, noteAsked, noteWait, siteWaitMs } from '../siteWaits'
 import { duplicatesQuery } from './legacies'
 import { type OwnCheck, QueryLimit, fitSearch, passes } from './queryLimit'
 import { RateLimiter, RateLimitedError, type Rule } from './rateLimiter'
@@ -14,7 +14,7 @@ export const siteLimiter = (rules: Rule[]): RateLimiter => new RateLimiter(rules
 // One fetch request (ten listings) is enough for the typical price and halves the fetch traffic.
 const FETCH_COUNT = 10
 /** More is fetched only when POEasy has to check the listings itself and too few pass. */
-const MOST_FETCHES = 3
+const MOST_FETCHES = 2
 const ENOUGH = 7
 const queryLimit = new QueryLimit()
 
@@ -161,6 +161,8 @@ export async function request(url: string, limiter: RateLimiter, init?: RequestI
     signal: AbortSignal.timeout(15_000)
   })
   limiter.update(res.headers, res.status)
+  const counted = res.headers.get('x-rate-limit-ip-state')
+  noteAsked(`trade site: ${/trade2\/(\w+)/.exec(url)?.[1]} ${res.status}${counted ? `, counted ${counted}` : ''}`)
   if (res.status === 429) noteWait(HOST, res.headers)
   if (res.status === 429) throw new RateLimitedError(Math.ceil(limiter.waitMs() / 1000) || 60)
   const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null
@@ -180,6 +182,7 @@ export async function siteJson(url: string): Promise<unknown> {
   const wait = siteWaitMs(HOST)
   if (wait > 0) throw new SiteWaitError(HOST, Math.ceil(wait / 1000))
   await searchLimiter.acquire(SEARCH_QUEUE_MS)
+  noteAsked(`trade site: list ${url.split('/').at(-1)}`)
   return getJson(url)
 }
 

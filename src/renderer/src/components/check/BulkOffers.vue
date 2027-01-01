@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted } from 'vue'
-import { timeAgo } from '@shared/format'
+import { computed } from 'vue'
 import type { BulkView, NinjaPrice } from '@shared/pricecheck'
 import type { PriceSummary } from '@shared/types'
 import PriceTag from '../PriceTag.vue'
 
-/** What a stackable item trades for: a full stack, how much changes hands, and who sells it now. */
+/** What a stackable item trades for: a full stack, how much changes hands, and where to see who sells it. */
 const props = defineProps<{
   bulk: BulkView
   name: string
@@ -22,17 +21,9 @@ const perHour = computed(() => {
 })
 /** Fewer trades than this and the average price is a rough guide. */
 const thin = computed(() => props.bulk.perHour !== null && props.bulk.perHour < 5)
-const each = (v: number): string => (v >= 100 ? Math.round(v) : Number(v.toPrecision(3))).toLocaleString('en-US')
-const icon = (c: string): string | null => (c === 'divine' || c === 'exalted' || c === 'chaos' ? props.icons[c] : null)
-const refresh = (): Promise<void> => window.poeasy.priceCheck.searchBulk()
 const openSite = (): void => {
   if (props.bulk.url) void window.poeasy.priceCheck.openTrade(props.bulk.url)
 }
-const onKey = (e: KeyboardEvent): void => {
-  if (e.key === 'Enter' && props.bulk.status === 'error') void refresh()
-}
-onMounted(() => window.addEventListener('keydown', onKey))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 
 <template>
@@ -48,44 +39,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
       </div>
     </dl>
 
-    <p v-if="bulk.status === 'none'" class="note">The trade site's exchange does not list this.</p>
-    <template v-else>
-      <div class="head">
-        <h2>Selling now</h2>
-        <button type="button" class="btn" title="Opens the exchange page of pathofexile.com/trade in your browser" @click="openSite">Trade site</button>
-      </div>
-      <p v-if="bulk.status === 'loading'" class="note" role="status">Asking the trade site…</p>
-      <p v-else-if="bulk.status === 'error'" class="error-text">
-        {{ bulk.error }} <button type="button" class="again" @click="refresh">Try again</button>
-      </p>
-      <p v-else-if="!bulk.offers.length" class="note">Nobody online sells {{ name }} right now.</p>
-      <table v-else>
-        <thead>
-          <tr>
-            <th scope="col">Each</th>
-            <th scope="col">Trade</th>
-            <th scope="col" class="n">In stock</th>
-            <th scope="col">Listed</th>
-            <th scope="col">Seller</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="o in bulk.offers" :key="o.id" :class="{ bait: o.bait }">
-            <td>
-              <span class="money"
-                ><b class="num">{{ each(o.pay / o.get) }}</b> <img v-if="icon(o.currency)" :src="icon(o.currency)!" :alt="o.currency" /><template v-else>{{ o.currency }}</template></span
-              >
-            </td>
-            <td class="num dim">{{ o.pay }} for {{ o.get }}</td>
-            <td class="num n">{{ o.stock.toLocaleString('en-US') }}</td>
-            <td class="dim">{{ o.indexed ? timeAgo(Date.parse(o.indexed)) : '' }}</td>
-            <td class="dim seller" :title="o.seller">{{ o.seller.replace(/#\d+$/, '') }}</td>
-          </tr>
-        </tbody>
-      </table>
-      <p v-if="bulk.offers.some((o) => o.bait)" class="note">Faded offers are under half the average price. Those sellers rarely answer.</p>
-      <p v-if="bulk.status === 'done' && bulk.total > bulk.offers.length" class="note">{{ bulk.offers.length }} of {{ bulk.total }} offers, cheapest first.</p>
-    </template>
+    <p v-if="!bulk.url" class="note">The trade site's exchange does not list this.</p>
+    <div v-else class="head">
+      <p class="note">Who sells it now: the trade site shows this only when you are logged in there.</p>
+      <button type="button" class="btn" title="Opens the exchange page of pathofexile.com/trade in your browser" @click="openSite">Trade site</button>
+    </div>
   </section>
 </template>
 
@@ -117,68 +75,20 @@ dt {
 .thin {
   color: var(--warn);
 }
-.note,
-.dim {
+.note {
   color: var(--bone-dim);
 }
 .head {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--space-3);
   padding-top: var(--space-2);
   border-top: 1px solid var(--stone-line);
 }
-.head h2 {
-  font-size: var(--t-md);
-}
 .head .btn {
+  flex: none;
   height: 30px;
-}
-.again {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--brass-hi);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-table {
-  width: 100%;
-  border-collapse: collapse;
-}
-th {
-  padding: var(--space-1) 0;
-  color: var(--bone-dim);
-  font-weight: 600;
-  text-align: left;
-}
-td {
-  padding: 3px 0;
-  border-bottom: 1px solid rgb(51 68 75 / 0.4);
-  white-space: nowrap;
-}
-.bait {
-  opacity: 0.45;
-}
-.n {
-  padding-right: var(--space-4);
-  text-align: right;
-}
-.money {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--t-sm);
-}
-.money img {
-  width: 16px;
-  height: 16px;
-}
-.seller {
-  max-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .tag {
   height: 22px;

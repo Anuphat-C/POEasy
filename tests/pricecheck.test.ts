@@ -653,6 +653,15 @@ describe('RateLimiter', () => {
   })
 })
 
+describe('an item the character cannot use', () => {
+  it('has its name and base under the warning', () => {
+    const boots = (warning: string): string => `Item Class: Boots\nRarity: Rare\n${warning}Viper Slippers\nBlacksteel Sabatons\n--------\nArmour: 366 (augmented)\n--------\nItem Level: 82\n--------\n35% increased Movement Speed\n`
+    const item = parseItemText(boots('You cannot use this item. Its stats will be ignored\n--------\n'))
+    expect(item).toMatchObject({ name: 'Viper Slippers', typeLine: 'Blacksteel Sabatons', itemLevel: 82 })
+    expect(item).toEqual(parseItemText(boots('')))
+  })
+})
+
 describe('search minimums', () => {
   it('fill the mod values the chosen percent lower', () => {
     expect(defaultMin(160)).toBe(144)

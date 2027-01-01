@@ -27,7 +27,7 @@ import { keepWaitsIn } from './siteWaits'
 import { copyHoveredItem, itemTextFromClipboard } from './pricecheck/copyItem'
 import { PriceHistory } from './pricecheck/history'
 import { PriceCheckService } from './pricecheck/service'
-import { TradeData } from './pricecheck/tradeData'
+import { type BundledLists, TradeData } from './pricecheck/tradeData'
 import type { Augment } from './pricecheck/tryOn'
 import { PriceService } from './prices/priceService'
 import { PriceTrends } from './prices/trends'
@@ -92,7 +92,7 @@ function start(): void {
   const leagues = new Leagues(join(dataDir, 'leagues.json'))
   const prices = new PriceService(join(dataDir, 'price-cache'), () => tradeData.bulkGroups())
   const game = new GameWatcher()
-  const tradeData = new TradeData(join(dataDir, 'trade-cache'))
+  const tradeData = new TradeData(join(dataDir, 'trade-cache'), () => import('./pricecheck/tradeLists.json').then((m) => m.default as unknown as BundledLists))
   const itemArt = new ItemArt(join(dataDir, 'game-art'), userAgent, fetch, () => import('./build/artNames.json').then((m) => m.default as ArtCatalog))
   // Pictures saved by earlier versions came from the wiki; the current game files replace them.
   void rm(join(dataDir, 'item-art'), { recursive: true, force: true, maxRetries: 3 }).catch((err) =>
@@ -775,7 +775,6 @@ function start(): void {
     const link = item && typeof site === 'string' && site in REFERENCE_NAMES && referenceLinks(item, baseType, priceCheck.itemText).find((l) => l.site === site)
     if (link) void shell.openExternal(link.url)
   })
-  ipcMain.handle('poeasy:pc-bulk', () => priceCheck.searchBulk())
   ipcMain.handle('poeasy:pc-try-options', async () => {
     try {
       return { ok: true, result: await priceCheck.tryOptions() }

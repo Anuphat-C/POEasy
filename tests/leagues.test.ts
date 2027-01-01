@@ -42,7 +42,7 @@ describe('the league list', () => {
     const list = await (await start(log)).leagues.list()
     expect(list).toMatchObject({ leagues: [{ id: 'Last' }], problem: 'busy' })
     expect(list.retryAt! - Date.now()).toBeGreaterThan(325_000)
-    expect(log).toEqual(['www.pathofexile.com asked to wait 330 s'])
+    expect(log).toEqual(['trade site: list leagues', 'www.pathofexile.com asked to wait 330 s'])
     const again = await start()
     expect(await again.leagues.list()).toMatchObject({ leagues: [{ id: 'Last' }], problem: 'busy' })
     expect(again.api.searchWaitSeconds()).toBeGreaterThan(325)

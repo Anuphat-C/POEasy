@@ -5,7 +5,7 @@ import type { BulkView, CheckFilters, NinjaPrice, PriceCheckView, SearchResult, 
 import type { PriceEntry } from '@shared/types'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
-import { exchangeLink, searchExchange } from './exchange'
+import { exchangeLink } from './exchange'
 import { joinLegacies } from './legacies'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
@@ -412,7 +412,6 @@ export class PriceCheckService extends EventEmitter {
         if (again && unknownIn(again, await this.trade.ready()) < unknown && openRun === this.openRun) await this.show(again, chosen)
       })
 
-    if (bulk?.status === 'loading') void this.searchBulk()
     // Stackables already have an exchange price; save the trade site's limited searches for gear.
     // Trying runes may take a few turns, so it waits for Search too.
     const trying = !!keep && !exact
@@ -428,36 +427,9 @@ export class PriceCheckService extends EventEmitter {
       full: full ? Number(full[1].replace(/,/g, '')) : null,
       // poe.ninja gives the value that changed hands in the last hour, in divine orbs.
       perHour: entry.volume && entry.divine ? entry.volume / entry.divine : null,
-      status: id ? 'loading' : 'none',
-      offers: [],
-      total: 0,
-      error: null,
       url: id ? exchangeLink(this.league(), id) : null
     }
   }
-
-  /** Looks up who sells the stackable item on screen. */
-  async searchBulk(): Promise<void> {
-    const { bulk, item, baseType } = this.current
-    const id = item && this.trade.bulkId(item.name || baseType)
-    if (!bulk || !id) return
-    const openRun = this.openRun
-    const show = (more: Partial<BulkView>): void => {
-      if (openRun === this.openRun && this.current.bulk) this.set({ ...this.current, bulk: { ...this.current.bulk, ...more } })
-    }
-    const key = `${this.league()}|${id}`
-    const known = this.recentBulk.get(key)
-    if (known && Date.now() - known.at < REUSE_MS) return show({ ...known.found, status: 'done', error: null })
-    if (bulk.status !== 'loading') show({ status: 'loading', error: null })
-    try {
-      const found = await searchExchange(this.league(), id, (amount, currency) => this.prices.toDivine(amount, currency), this.current.ninja?.divine ?? null)
-      this.recentBulk.set(key, { at: Date.now(), found })
-      show({ ...found, status: 'done' })
-    } catch (err) {
-      show({ status: 'error', error: err instanceof Error ? err.message : String(err) })
-    }
-  }
-  private readonly recentBulk = new Map<string, { at: number; found: Pick<BulkView, 'offers' | 'total'> }>()
 
   private tryable(): [ParsedItem | null, TryChange['kind'] | null] {
     const own = parseItemText(this.text)

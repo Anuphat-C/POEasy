@@ -7,7 +7,7 @@ vi.mock('electron', () => ({ app: { getVersion: () => '0.0.0' } }))
 
 import { searchKeys } from '../src/main/chatCommand'
 import { VK } from '../src/main/input'
-import { exchangeLink, offersToShow, readOffers } from '../src/main/pricecheck/exchange'
+import { exchangeLink } from '../src/main/pricecheck/exchange'
 import { parseItemText } from '../src/main/pricecheck/parser'
 import { CraftLog, csvRow, fileName } from '../src/main/tools/craftLog'
 import { GameLog, isPeaceful, readLines } from '../src/main/tools/gameLog'
@@ -180,22 +180,7 @@ describe('looking an item up', () => {
 })
 
 describe('the exchange', () => {
-  it('lists offers by the price of one', () => {
-    const listing = (offers: unknown[]) => ({ listing: { indexed: '2026-12-20T00:00:00Z', account: { name: 'A#1' }, offers } })
-    const got = readOffers(
-      { result: {
-        a: { id: 'a', ...listing([{ exchange: { currency: 'divine', amount: 1 }, item: { amount: 2, stock: 58 } }]) },
-        b: { id: 'b', ...listing([{ exchange: { currency: 'exalted', amount: 30 }, item: { amount: 1, stock: 3 } }, { exchange: { currency: 'divine', amount: 0 }, item: { amount: 1 } }]) },
-        c: null
-      } },
-      (n, c) => (c === 'divine' ? n : c === 'exalted' ? n / 300 : null)
-    )
-    expect(got.map((o) => [o.id, o.divine, o.stock])).toEqual([['b:0', 0.1, 3], ['a:0', 0.5, 58]])
-    expect(readOffers(null, () => null)).toEqual([])
-    const many = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [i, { id: `${i}`, ...listing([{ exchange: { currency: 'divine', amount: i + 1 }, item: { amount: 1, stock: 1 } }]) }]))
-    const shown = offersToShow(readOffers({ result: many }, (n) => n, 20))
-    // Under 10 is bait: only the last three of those nine, then the real ones.
-    expect([shown.length, shown.slice(0, 5).map((o) => [o.divine, o.bait])]).toEqual([20, [[7, true], [8, true], [9, true], [10, false], [11, false]]])
+  it('is opened in the browser, paid in the two currencies everyone holds', () => {
     expect(JSON.parse(new URL(exchangeLink('Some League', 'divine')).searchParams.get('q')!).exchange).toMatchObject({ have: ['exalted', 'chaos'], want: ['divine'] })
   })
 })

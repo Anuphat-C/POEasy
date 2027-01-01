@@ -217,7 +217,6 @@ export interface PoeasyApi {
     /** Shows the item with a rune or catalyst on it, and what is ticked kept; null takes it off. */
     tryOn(change: TryChange | null, filters: CheckFilters): Promise<void>
     /** Asks again who sells the stackable item on screen. */
-    searchBulk(): Promise<void>
     /** Opens the item's page on one of the sites POEasy knows. */
     openReference(site: ReferenceSite): Promise<void>
     close(): Promise<void>

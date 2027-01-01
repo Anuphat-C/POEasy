@@ -9,9 +9,12 @@ import type { RawItem } from './sellerItem'
  * and a group of filters 1 more, or 2 for the one with category, rarity and item level and for "any of".
  */
 const GROUP_COST: Record<string, number> = { type_filters: 2 }
-/** What the site took then. Only used after it has refused a search. */
+/**
+ * What the site took then. Never more is tried: refused searches count against the player, and too
+ * many of them get an address shut out (GGG's "invalid requests threshold").
+ */
 const KNOWN_LIMIT = 7
-/** After this long a full search is tried again: the site may have raised its limit. */
+/** After this long a search of the known size is tried again. */
 const FORGET_MS = 60 * 60_000
 
 interface Query {
@@ -29,18 +32,18 @@ export function complexity({ query }: { query: Query }): number {
 
 /** Remembers for a while how much the site takes. */
 export class QueryLimit {
-  private limit = Infinity
+  private limit = KNOWN_LIMIT
   private until = 0
 
   constructor(private readonly now: () => number = Date.now) {}
 
   get max(): number {
-    return this.now() < this.until ? this.limit : Infinity
+    return this.now() < this.until ? this.limit : KNOWN_LIMIT
   }
 
   /** The site refused a search of this complexity. */
   refused(cost: number): void {
-    this.limit = Math.min(this.max, cost - 1, KNOWN_LIMIT)
+    this.limit = Math.min(this.max, cost - 1)
     this.until = this.now() + FORGET_MS
   }
 }

@@ -6,7 +6,7 @@ import { RateLimitedError } from './pricecheck/rateLimiter'
 import { SiteWaitError } from './siteWaits'
 
 const ADDRESS = 'https://www.pathofexile.com/api/trade2/data/leagues'
-const FRESH_MS = 6 * 60 * 60 * 1000
+const FRESH_MS = 24 * 60 * 60 * 1000
 /** Offline, or the site is in trouble. */
 const TRY_AGAIN_MS = 60_000
 

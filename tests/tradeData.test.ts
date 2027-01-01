@@ -39,12 +39,12 @@ afterEach(() => {
 })
 
 it('uses an old copy at once and replaces it in the background', async () => {
-  save(24 * HOUR)
+  save(80 * HOUR)
   let let_go = (): void => {}
   const held = new Promise<void>((r) => (let_go = r))
   const reply = answer(site(true))
   vi.stubGlobal('fetch', async (url: string) => (await held, reply(url)))
-  const trade = new TradeData(dir)
+  const trade = new TradeData(dir, undefined, 0)
   await trade.ready()
   expect(trade.uniquesOn('Ruby')).toEqual(['Old Unique'])
   let_go()
@@ -58,10 +58,10 @@ it('does not ask the site while the copy is fresh, and looks again when the app 
   save(1000)
   const fetch = answer(site(true))
   vi.stubGlobal('fetch', fetch)
-  const trade = new TradeData(dir)
+  const trade = new TradeData(dir, undefined, 0)
   await trade.ready()
   expect(fetch).not.toHaveBeenCalled()
-  vi.setSystemTime(Date.now() + 7 * HOUR)
+  vi.setSystemTime(Date.now() + 73 * HOUR)
   await trade.ready()
   await vi.waitFor(() => expect(trade.uniquesOn('Ruby')).toEqual(['New Unique']))
   expect(fetch).toHaveBeenCalledTimes(LISTS.length)
@@ -73,15 +73,15 @@ it('fetches the lists an older version did not keep, without waiting for them', 
   save(1000, ['stats', 'items'])
   const fetch = answer(site())
   vi.stubGlobal('fetch', fetch)
-  const trade = new TradeData(dir)
+  const trade = new TradeData(dir, undefined, 0)
   expect((await trade.ready()).classes.size).toBe(0)
   await vi.waitFor(async () => expect(await trade.bulkGroups()).toEqual(['Currency']))
 })
 
 it('keeps the good copy when the site answers with nothing in it', async () => {
-  save(24 * HOUR)
+  save(80 * HOUR)
   vi.stubGlobal('fetch', answer({ ...site(true), stats: { result: [] } }))
-  const trade = new TradeData(dir)
+  const trade = new TradeData(dir, undefined, 0)
   await trade.ready()
   expect(await trade.lookForNew()).toBe(false)
   expect((await trade.ready()).stats.has('explicit.life')).toBe(true)
@@ -90,10 +90,10 @@ it('keeps the good copy when the site answers with nothing in it', async () => {
 
 it('looks for newer lists when an item is new in the game, then reads it again', async () => {
   vi.useFakeTimers({ toFake: ['Date'] })
-  save(2 * HOUR)
+  save(30 * HOUR)
   const fetch = answer(site(true))
   vi.stubGlobal('fetch', fetch)
-  const s = new PriceCheckService(new TradeData(dir), { get: () => undefined, uniques: () => [], toDivine: () => 1 } as never, () => 'Test')
+  const s = new PriceCheckService(new TradeData(dir, undefined, 0), { get: () => undefined, uniques: () => [], toDivine: () => 1 } as never, () => 'Test')
   const scythe = (mod: string): string => `Item Class: Two Hand Scythes\nRarity: Rare\nDoom Reaper\nBone Scythe\n--------\nItem Level: 80\n--------\n{ Prefix Modifier "Reaping" (Tier: 1) }\n${mod}\n`
   await s.open(scythe('20(10-30)% increased Reaping'))
   expect(s.view).toMatchObject({ category: null, filters: { stats: [{ statId: null }] } })
@@ -104,4 +104,60 @@ it('looks for newer lists when an item is new in the game, then reads it again',
   await s.open(scythe('20(10-30)% increased Nonsense'))
   await s.open(scythe('20(10-30)% increased Nonsense'))
   expect(asked()).toBe(LISTS.length)
+})
+
+it('starts on the lists that come with the app, without asking the site', async () => {
+  const fetch = answer(site())
+  vi.stubGlobal('fetch', fetch)
+  const shipped = async () => ({ at: Date.now() - HOUR, lists: site(true) })
+  const trade = new TradeData(dir, shipped, 0)
+  await trade.ready()
+  expect(trade.uniquesOn('Ruby')).toEqual(['New Unique'])
+  // An item they do not know does not ask either: they are from today.
+  expect(await trade.lookForNew()).toBe(false)
+  // A newer version of the app replaces an older copy on disk, and an older one does not.
+  save(2 * HOUR)
+  const updated = new TradeData(dir, shipped, 0)
+  await updated.ready()
+  expect(updated.uniquesOn('Ruby')).toEqual(['New Unique'])
+  save(1000)
+  const saved = new TradeData(dir, shipped, 0)
+  await saved.ready()
+  expect(saved.uniquesOn('Ruby')).toEqual(['Old Unique'])
+  expect(fetch).not.toHaveBeenCalled()
+})
+
+it('asks for one list at a time, and no more once refused', async () => {
+  save(80 * HOUR)
+  let busy = 0
+  let most = 0
+  const asked: string[] = []
+  vi.stubGlobal('fetch', async (url: string) => {
+    most = Math.max(most, ++busy)
+    asked.push(url.split('/').at(-1)!)
+    await new Promise((r) => setTimeout(r, 5))
+    busy--
+    return asked.length === 2 ? new Response('', { status: 503 }) : new Response(JSON.stringify(site(true)[asked.at(-1)!]))
+  })
+  const trade = new TradeData(dir, undefined, 0)
+  await trade.ready()
+  expect(await trade.lookForNew()).toBe(false)
+  expect([most, asked]).toEqual([1, ['stats', 'items']])
+  // What did arrive is used, and the rest waits for another day.
+  expect((await trade.ready()).stats.has('explicit.reap')).toBe(true)
+  expect(asked).toHaveLength(2)
+})
+
+it('shows a stackable item without asking the site, whose exchange needs a login', async () => {
+  save(1000)
+  const fetch = answer(site())
+  vi.stubGlobal('fetch', fetch)
+  const lists = { ...site(), static: { result: [{ id: 'Currency', entries: [{ id: 'divine', text: 'Divine Orb' }] }] } }
+  writeFileSync(join(dir, 'trade-static.json'), JSON.stringify({ at: Date.now(), data: lists.static }))
+  const entry = { id: 'divine', name: 'Divine Orb', divine: 1, volume: 50 }
+  const s = new PriceCheckService(new TradeData(dir, undefined, 0), { get: () => entry, uniques: () => [], toDivine: () => 1 } as never, () => 'Test')
+  await s.open('Item Class: Stackable Currency\nRarity: Currency\nDivine Orb\n--------\nStack Size: 3/10\n')
+  expect(s.view.bulk).toMatchObject({ size: 3, full: 10, perHour: 50 })
+  expect(s.view.bulk!.url).toContain('/trade2/exchange/poe2/Test')
+  expect(fetch).not.toHaveBeenCalled()
 })

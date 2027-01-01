@@ -35,6 +35,9 @@ export function keepWaitsIn(path: string, log: (line: string) => void = () => un
   }
 }
 
+/** A line for the diary, so that the next lockout can be traced to what was asked before it. */
+export const noteAsked = (line: string): void => tell(line)
+
 /** Milliseconds until the site may be asked again; 0 when it may be now. */
 export const siteWaitMs = (host: string): number => Math.max(0, (waits.get(host) ?? 0) - Date.now())
 
