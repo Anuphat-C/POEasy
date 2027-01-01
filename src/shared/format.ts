@@ -5,6 +5,16 @@ export interface FormattedPrice {
   currency: 'divine' | 'exalted' | 'chaos'
 }
 
+/** A number as short as a price can be without misleading. */
+export const formatAmount = (n: number): string => (n === 0 ? '0' : trim(n))
+
+/** A change in percent, with its sign; empty when it is not known. */
+export function formatPercent(v: number | null, decimals = Math.abs(v ?? 0) < 10 ? 1 : 0): string {
+  if (v === null) return ''
+  const text = Math.abs(v).toFixed(decimals)
+  return Number(text) === 0 ? '0%' : `${v > 0 ? '+' : '−'}${text}%`
+}
+
 function trim(n: number): string {
   if (n >= 100) return Math.round(n).toLocaleString('en-US')
   if (n >= 10) return n.toFixed(1).replace(/\.0$/, '')

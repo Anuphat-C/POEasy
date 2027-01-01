@@ -15,6 +15,8 @@ const props = defineProps<{
   tier?: number
   /** Small word after the line: desecrated, fractured, ... */
   tag?: string
+  /** Makes the word a switch: whether only items that got the mod this way are searched. */
+  only?: boolean
   strong?: boolean
   /** The search has no upper end for this line. */
   noMax?: boolean
@@ -24,6 +26,7 @@ const emit = defineEmits<{
   'update:enabled': [on: boolean]
   'update:min': [value: number | null]
   'update:max': [value: number | null]
+  'update:only': [on: boolean]
 }>()
 
 /** The numbers stand out from the words, so a line can be read at a glance. */
@@ -70,7 +73,17 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
           ><template v-else>{{ p.t }}</template></template
         >
         <span v-if="tier" class="tier num" :class="{ top: tier === 1 }" :title="`Tier ${tier}; 1 is the best`">T{{ tier }}</span>
-        <span v-if="tag" class="tag">{{ tag }}</span>
+        <button
+          v-if="tag && only !== undefined"
+          type="button"
+          class="only"
+          :aria-pressed="only"
+          :title="only ? `Searching only items where this mod is ${tag}. Press to take it however an item got it.` : `Searched however an item got it. Press for only items where this mod is ${tag}.`"
+          @click.prevent="emit('update:only', !only)"
+        >
+          {{ tag }}{{ only ? ' only' : '' }}
+        </button>
+        <span v-else-if="tag" class="tag">{{ tag }}</span>
       </span>
     </label>
     <input
@@ -90,7 +103,8 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
     <span v-if="noMax" />
     <input
       v-else
-      class="field num"
+      class="field num max"
+      :class="{ set: max !== null }"
       inputmode="decimal"
       :aria-label="`${text}, maximum`"
       placeholder="max"
@@ -104,7 +118,6 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
       @contextmenu.prevent="emit('update:max', null)"
     />
     <div v-if="bounds" class="roll">
-      <span class="num end">{{ bounds.min }}</span>
       <span class="track" :style="{ '--from': from }">
         <span class="fill" />
         <span v-if="roll !== null" class="mark" :style="{ '--at': roll }" />
@@ -115,11 +128,10 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
           :step="step"
           :value="min ?? bounds.min"
           :aria-label="`${text}, minimum on the bar`"
-          :title="`Drag to set the minimum. The line marks this copy's roll: ${value}`"
+          :title="`Drag to set the minimum, ${bounds.min} to ${bounds.max}. The line marks this item's roll: ${value}`"
           @input="emit('update:min', Number(($event.target as HTMLInputElement).value))"
         />
       </span>
-      <span class="num end">{{ bounds.max }}</span>
     </div>
   </li>
 </template>
@@ -127,6 +139,7 @@ const roll = computed(() => (props.bounds && props.value !== null ? at(props.val
 <style scoped>
 .row {
   display: grid;
+  position: relative;
   grid-template-columns: 1fr 50px 50px;
   align-items: center;
   gap: 0 2px;
@@ -170,6 +183,27 @@ input[type='checkbox'] {
   color: var(--bone);
   font-weight: 700;
 }
+.only {
+  height: 18px;
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--brass) 45%, transparent);
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--brass);
+  font-size: var(--t-xs);
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.only:hover {
+  border-color: var(--brass-hi);
+}
+.only[aria-pressed='true'] {
+  background: var(--brass);
+  color: var(--brass-ink);
+  font-weight: 600;
+}
 .strong {
   font-weight: 600;
 }
@@ -197,39 +231,44 @@ input[type='checkbox'] {
   color: var(--bone);
   font-weight: 600;
 }
+/* An upper limit is rarely wanted, so its box waits until the line is in use. */
+.max:not(.set) {
+  opacity: 0;
+}
+.on .max,
+.row:hover .max,
+.max:focus {
+  opacity: 1;
+}
 .field::placeholder {
   color: color-mix(in srgb, var(--bone-dim) 55%, transparent);
   font-weight: 400;
 }
-/* The roll range: a handle for the minimum, and a line where this copy rolled. The ends have a
-   fixed width, so the bars of all lines start and stop at the same place. */
+/* The roll range lies along the foot of the line, so that it takes no room of its own: a handle for
+   the minimum, and a mark where this item rolled. */
 .roll {
-  display: grid;
-  grid-column: 1;
-  grid-template-columns: 30px 1fr 30px;
-  align-items: center;
-  gap: 6px;
-  padding: 0 var(--space-2) 4px 0;
-  color: var(--bone-dim);
-  font-size: var(--t-xs);
-  line-height: 16px;
+  position: absolute;
+  right: 122px;
+  bottom: -1px;
+  left: 33px;
+  z-index: 1;
 }
-.end:first-child {
-  text-align: right;
+.row:has(.roll) {
+  padding-bottom: 8px;
 }
 .track {
-  --thumb: 12px;
+  --thumb: 10px;
+  display: block;
   position: relative;
-  height: 16px;
+  height: 12px;
 }
 .track::before,
 .fill {
   position: absolute;
-  top: 6px;
+  top: 5px;
   right: 0;
   left: 0;
-  height: 4px;
-  border-radius: 2px;
+  height: 2px;
   background: var(--stone-line);
   content: '';
 }
@@ -244,17 +283,17 @@ input[type='checkbox'] {
 }
 .mark {
   position: absolute;
-  top: 3px;
+  top: 2px;
   left: calc(var(--thumb) / 2 + var(--at) * (100% - var(--thumb)) - 1px);
   width: 2px;
-  height: 10px;
+  height: 8px;
   background: var(--bone-dim);
 }
 .track input {
   position: absolute;
   inset: 0;
   width: 100%;
-  height: 16px;
+  height: 12px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -277,6 +316,10 @@ input[type='checkbox'] {
 .on .track input::-webkit-slider-thumb {
   background: var(--brass-hi);
   box-shadow: 0 0 0 1px var(--brass-hi);
+}
+/* The handle shows where it can be used. */
+.row:not(.on, :hover, :focus-within) .track input::-webkit-slider-thumb {
+  opacity: 0;
 }
 .track input:active::-webkit-slider-thumb {
   cursor: grabbing;

@@ -37,6 +37,29 @@ export interface PriceEntry {
   volume: number | null
   /** Percent change over the last 7 days. */
   change7d: number | null
+  /** The same for each of the 7 days, all counted from before the first. */
+  spark?: (number | null)[]
+  /** The currency both changes are counted in: what most of the item is paid with. */
+  tradedIn?: 'divine' | 'exalted' | 'chaos'
+  /** The item's own page on poe.ninja. */
+  page?: string
+}
+
+/** What one of an item was worth at a time. */
+export interface PricePoint {
+  at: number
+  divine: number | null
+  exalted: number | null
+  chaos: number | null
+}
+
+/** How an item's price moved, oldest first. */
+export interface PriceTrend {
+  /** One for each day of the league, from poe.ninja. */
+  daily: PricePoint[]
+  /** One for each hour POEasy was open in the last three days. */
+  hourly: PricePoint[]
+  error: string | null
 }
 
 export type PriceStatus = 'idle' | 'loading' | 'ready' | 'error'
@@ -171,6 +194,8 @@ export interface PoeasyApi {
   listLeagues(): Promise<LeagueList>
   refreshPrices(): Promise<void>
   searchPrices(query: string, limit?: number): Promise<PriceEntry[]>
+  /** How the price of an item on that list moved; null when it is no longer there. */
+  priceTrend(category: string, id: string): Promise<PriceTrend | null>
   /** poe.ninja entries by exact name (currency icons and prices for the crafting bench). */
   pricesByName(names: string[]): Promise<Record<string, PriceEntry>>
   /** Path of Building's bases and mods for crafting. */

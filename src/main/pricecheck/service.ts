@@ -6,14 +6,13 @@ import type { PriceEntry } from '@shared/types'
 import type { PriceService } from '../prices/priceService'
 import { isEquipment, tradeCategory } from './categories'
 import { exchangeLink, searchExchange } from './exchange'
-import { modRank } from './importance'
 import { joinLegacies } from './legacies'
 import { parseItemText } from './parser'
 import { RateLimitedError } from './rateLimiter'
 import { sellerText } from './sellerText'
 import { isRolled, localMods, statVariant } from './stats'
 import { type TradeData, type TradeLists, plainBaseType, resolveBaseType } from './tradeData'
-import { equipmentStats, isLocalDamageMod, isWaystone, weaponElement } from './itemStats'
+import { equipmentStats, isWaystone, weaponElement } from './itemStats'
 import { openAffixes } from './openAffixes'
 import { pseudoTotals } from './pseudo'
 import { type Augment, applyTry, augmentIn, catalystLines, catalystsFor, tryKind } from './tryOn'
@@ -56,6 +55,8 @@ export function defaultMin(value: number | null, percent = 10): number | null {
   if (value === null) return null
   if (value < 0 || percent <= 0) return value
   const v = value * (1 - percent / 100)
+  // A whole step down from "+3 to Level of all Skills" is another, much cheaper item.
+  if (value < 10 && Number.isInteger(value)) return Math.max(1, Math.round(v))
   return value >= 10 || Number.isInteger(value) ? Math.floor(v) : Math.floor(v * 10) / 10
 }
 
@@ -87,7 +88,8 @@ function boundsOf(mod: ParsedMod, value: number | null): { min: number; max: num
   // "15% reduced" is searched as -15% increased, so its range turns around with it.
   const flipped = value < 0 && mod.values.reduce((a, b) => a + b, 0) > 0
   const [min, max] = flipped ? [-mean(1), -mean(0)] : [mean(0), mean(1)]
-  return max > min ? { min: Math.min(min, value), max: Math.max(max, value) } : null
+  const all = { min: Math.min(min, value), max: Math.max(max, value) }
+  return all.max > all.min ? all : null
 }
 
 /** Unique mods that differ from copy to copy without a number that rolls. */
@@ -111,6 +113,7 @@ function barOf(value: number | null, ranges?: [number, number][]): { min: number
  */
 function carryOver(was: CheckFilters, next: CheckFilters): CheckFilters {
   const stats = new Set(was.stats.filter((s) => s.enabled && s.statId).map((s) => s.statId))
+  const only = new Set(was.stats.filter((s) => s.origin?.only).map((s) => s.origin!.id))
   const equipment = new Map(was.equipment.map((e) => [e.id, e.enabled]))
   return {
     ...next,
@@ -123,7 +126,7 @@ function carryOver(was: CheckFilters, next: CheckFilters): CheckFilters {
     pricedIn: was.pricedIn,
     onePerSeller: was.onePerSeller,
     equipment: next.equipment.map((e) => ({ ...e, enabled: equipment.get(e.id) ?? e.enabled })),
-    stats: next.stats.map((s) => ({ ...s, enabled: s.enabled || stats.has(s.statId) }))
+    stats: next.stats.map((s) => ({ ...s, enabled: s.enabled || stats.has(s.statId), ...(s.origin ? { origin: { ...s.origin, only: only.has(s.origin.id) } } : {}) }))
   }
 }
 
@@ -262,12 +265,17 @@ export class PriceCheckService extends EventEmitter {
       // Lines with no numbers and no trade stat are lore or hints, not worth a row, unless the game
       // itself says they are mods: then the panel lists them as not searchable.
       .filter(({ mod, match }) => match || mod.values.length || mod.headed || mod.kind !== 'explicit')
-      .map(({ mod, line, match }) => {
+      .map(({ mod: whole, line, match }) => {
+        // Numbers that are part of the stat's words ("per 8 Armour") do not roll.
+        const at = match?.at
+        const mod = at ? { ...whole, values: at.map((i) => whole.values[i]), ...(whole.ranges ? { ranges: at.map((i) => whole.ranges![i]) } : {}) } : whole
         const value = match?.value ?? null
         const unique = item.rarity === 'Unique'
         const span = unique ? boundsOf(mod, value) : null
         const bounds = span ?? (hasBars ? barOf(value, mod.ranges) : null)
         // Only a detailed description tells a mod without a roll from one whose range is not shown.
+        // "explicit.stat_1" that is fractured here is "fractured.stat_1" too.
+        const origin = mod.kind !== 'explicit' && isRolled(mod.kind) && match ? `${mod.kind}.${match.stat.id.slice(match.stat.id.indexOf('.') + 1)}` : null
         const fixed = unique && !!mod.headed && !mod.affix && !mod.choice && !span && (isRolled(mod.kind) || mod.kind === 'implicit') && !VARIES.test(mod.text)
         return {
           key: `${line}:${mod.text}`,
@@ -275,6 +283,7 @@ export class PriceCheckService extends EventEmitter {
           ...(match?.others.length ? { others: match.others } : {}),
           text: mod.text,
           kind: mod.kind,
+          ...(origin && origin !== match!.stat.id && stats!.has(origin) ? { origin: { id: origin, only: false } } : {}),
           value,
           // Every mod ticked together finds nothing, so the player picks what matters. Only a
           // Mageblood's Legacies start ticked (joinLegacies).
@@ -288,14 +297,11 @@ export class PriceCheckService extends EventEmitter {
         }
       })
 
-    const lineOf = (f: StatFilter): number => Number(f.key.slice(0, f.key.indexOf(':')))
-    const inTotal = new Set<number>()
     let totals: StatFilter[] = []
-    // Totals (elemental resistance, life, ...) go first and replace the lines they add up.
+    // Elemental resistance, life, ... added up over the lines that have some.
     // Those totals are of gear; a relic's mods are not in them.
     if (stats && item.rarity !== 'Unique' && category !== 'sanctum.relic') {
       const pseudo = pseudoTotals(item.mods).filter((p) => stats!.has(p.id))
-      for (const p of pseudo) if (p.preferred) for (const line of p.sources) inTotal.add(line)
       totals = pseudo.map((p) => {
         const bounds = barOf(p.value)
         return {
@@ -313,15 +319,7 @@ export class PriceCheckService extends EventEmitter {
     }
     const allEquipment = equipmentStats(item, this.fillPercent())
     const equipment = item.rarity === 'Unique' ? allEquipment.map((e) => ({ ...e, enabled: e.enabled && e.id === 'rune_sockets' })) : allEquipment
-    // With Total DPS searched, mods that only add to the weapon's own damage would count twice.
-    if (equipment.some((e) => e.id === 'dps' && e.enabled)) for (const s of statFilters) if (isLocalDamageMod(s.text)) inTotal.add(lineOf(s))
-
-    // What decides the price is read first: the most sought after mods, best tiers on top. Tablets
-    // and waystones keep the game's order; those words say nothing about their price.
-    if (isEquipment(category)) {
-      const rank = (f: StatFilter): number => modRank(f, inTotal.has(lineOf(f)))
-      statFilters.sort((a, b) => Number(!!a.fixed) - Number(!!b.fixed) || rank(b) - rank(a) || lineOf(a) - lineOf(b))
-    }
+    // The mods stay in the game's order, so a player finds each where it is on the item.
     if (stats && item.rarity === 'Unique') statFilters = joinLegacies(statFilters, (id) => stats!.optionsOf(id))
     // Room to craft on is worth paying for, and no line of the item says it.
     const open = isEquipment(category) ? openAffixes(item) : null

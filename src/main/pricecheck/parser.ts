@@ -44,19 +44,20 @@ function firstNumber(text: string | undefined): number | null {
 /**
  * Removes the roll ranges advanced descriptions add after each number, e.g.
  * "+69(60-79) to maximum Life" becomes "+69 to maximum Life". Rolls that are a word have their
- * choices there instead: "Legacy of Topaz(...)" becomes "Legacy of Topaz".
+ * choices there instead: "Legacy of Topaz(...)" becomes "Legacy of Topaz". A mod that corrupting pushed
+ * off its only roll has that one there: "Gain 9(12)% of Damage".
  */
 function stripRanges(line: string): string {
-  return line.replace(/(\d)\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\)/g, '$1').replace(/([a-z])\([^()]*\)/gi, '$1')
+  return line.replace(/(\d)\(-?\d+(?:\.\d+)?(?:--?\d+(?:\.\d+)?)?\)/g, '$1').replace(/([a-z])\([^()]*\)/gi, '$1')
 }
 
 /** The lowest and highest roll of every number on a line, or undefined when it says none. */
 function rollRanges(line: string): [number, number][] | undefined {
   let any = false
-  const out = [...line.matchAll(/([+-]?\d+(?:\.\d+)?)(?:\((-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)\))?/g)].map((m): [number, number] => {
+  const out = [...line.matchAll(/([+-]?\d+(?:\.\d+)?)(?:\((-?\d+(?:\.\d+)?)(?:-(-?\d+(?:\.\d+)?))?\))?/g)].map((m): [number, number] => {
     if (m[2] === undefined) return [Number(m[1]), Number(m[1])]
     any = true
-    const [a, b] = [Number(m[2]), Number(m[3])]
+    const [a, b] = [Number(m[2]), Number(m[3] ?? m[2])]
     return [Math.min(a, b), Math.max(a, b)]
   })
   return any ? out : undefined
@@ -189,6 +190,8 @@ export function parseItemText(text: string): ParsedItem | null {
     s.some((l) => PROPERTY.test(l))
 
   let modCount = 0
+  /** The game marks every mod here, so what it does not mark is lore ("- Serle, c. 399 BIC"). */
+  const marked = rarity === 'Unique' && sections.some((s) => s.some((l) => /^\{ .*Modifier/.test(l)))
   /** Sections under the item level that did not look like mods: a unique's lore, or mods without numbers. */
   const wordy: { section: string[]; parsed: ParsedMod[] }[] = []
   for (const [index, section] of sections.entries()) {
@@ -234,7 +237,7 @@ export function parseItemText(text: string): ParsedItem | null {
       const mod = parseModLine(l, header)
       if (mod) parsed.push(mod)
     }
-    const hasNumbersOrTags = parsed.some((m) => m.values.length > 0 || m.kind !== 'explicit')
+    const hasNumbersOrTags = parsed.some((m) => (m.values.length > 0 && (!marked || m.headed)) || m.kind !== 'explicit')
     // A unique's lore section has no numbers; its real mods sit in a section that has some, or the
     // detailed description says they are mods ("Grants Lesser Vitae Affinity").
     const looksLikeMods = hasNumbersOrTags || parsed.some((m) => m.headed) || (rarity !== 'Unique' && isModSection(section))

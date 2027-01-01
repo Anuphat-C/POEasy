@@ -13,6 +13,8 @@ export interface StatMatch {
   value: number | null
   /** Other stats that say the same (the site has a few twice); a search takes any of them. */
   others: string[]
+  /** Which of the line's numbers the value is made of, when some are part of the stat's own words. */
+  at?: number[]
 }
 
 export type LocalMods = 'weapon' | 'armour' | null
@@ -115,6 +117,19 @@ const WORDED_APART: Record<string, string> = {
   'cursed enemies killed by you, or by allies in your presence, have a #% chance to explode, dealing a quarter of their maximum life as chaos damage': '939568070',
   'every # seconds, gain a verisium infusion': '3326854490'
 }
+
+/**
+ * Which numbers of a line its stat is searched by. The 8 in "+1 to maximum Life per 8 Armour" belongs to
+ * the stat's name, "# to maximum Life per 8 Armour", so only the 1 counts. Null when the stat has other
+ * fixed numbers ("per 10 Armour"), undefined when it is worded too differently to tell.
+ */
+function searchedNumbers(statText: string, values: number[]): number[] | null | undefined {
+  const own = statText.match(/#|\d+(?:\.\d+)?/g) ?? []
+  if (own.length !== values.length || !own.some((n) => n !== '#')) return undefined
+  if (own.some((n, i) => n !== '#' && Number(n) !== Math.abs(values[i]))) return null
+  return own.flatMap((n, i) => (n === '#' ? [i] : []))
+}
+const average = (values: number[]): number | null => (values.length ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100 : null)
 
 /** The variant of relics, whose mods are a list of their own. */
 const RELIC = 'relic'
@@ -233,7 +248,7 @@ export class StatIndex {
     if (!map) return null
     const key = template(mod.text)
     const vals = mod.values
-    const value = vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100) / 100 : null
+    const value = average(vals)
 
     const endings = (k: string): string[] => [...(local === 'weapon' || (local && !WEAPON_ONLY.test(k)) ? [' (local)'] : []), ...(variant ? [` (${variant})`] : []), '', ' (global)']
     const pick = (k: string): TradeStat[] | null => {
@@ -243,11 +258,20 @@ export class StatIndex {
       }
       return null
     }
-    const found = (list: TradeStat[], v: number | null): StatMatch => ({
-      stat: list[0],
-      value: v,
-      others: [...new Set(list.map((s) => s.id))].filter((id) => id !== list[0].id)
-    })
+    const found = (all: TradeStat[], v: number | null): StatMatch => {
+      const right = all.filter((s) => searchedNumbers(s.text, vals) !== null)
+      const list = right.length ? right : all
+      const at = v === null ? undefined : searchedNumbers(list[0].text, vals)
+      const own = at && average(at.map((i) => vals[i]))
+      // "reduced" searched as "increased" has the sign turned around.
+      const turned = !!value && v === -value
+      return {
+        stat: list[0],
+        value: own === undefined ? v : own !== null && turned ? -own : own,
+        others: [...new Set(list.map((s) => s.id))].filter((id) => id !== list[0].id),
+        ...(at ? { at } : {})
+      }
+    }
     // Tablets have two stats for "Map contains 2 additional Azmeri Spirits" (and for Strongboxes): a
     // plain one, and one that only Overseer Tablets carry. The words do not tell which, so take both.
     const near = this.looseKeys.get(category)?.get(loose(key)) ?? []

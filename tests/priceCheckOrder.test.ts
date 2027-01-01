@@ -133,7 +133,7 @@ describe('unidentified uniques', () => {
 })
 
 describe('the order of mods', () => {
-  it('puts what buyers pay for first, better tiers on top', () => {
+  it('knows what buyers pay for, for when a search has no room for every tick', () => {
     expect(importance('30% increased Movement Speed')).toBe(3)
     expect(importance('+13 to Intelligence')).toBe(2)
     expect(importance('+90 to Stun Threshold')).toBe(1)
@@ -142,28 +142,28 @@ describe('the order of mods', () => {
     expect(modRank({ text: '+13 to Intelligence', tier: 1 })).toBeLessThan(modRank({ text: '+69 to maximum Life', tier: 9 }))
   })
 
-  it('lists a rare that way, with nothing ticked, and searches once a mod is picked', async () => {
+  it('is the one in the game, with nothing ticked, and searches once a mod is picked', async () => {
     const s = service()
     await s.open(
       `Item Class: Rings\nRarity: Rare\nGale Coil\nSapphire Ring\n--------\nItem Level: 81\n--------\n{ Suffix Modifier "of the Lizard" (Tier: 1) }\n2.7(2.1-3) Life Regeneration per second\n{ Suffix Modifier "of the Philosopher" (Tier: 6) }\n+13(13-16) to Intelligence\n{ Prefix Modifier "Hale" (Tier: 5) }\n+69(60-79) to maximum Life\n{ Suffix Modifier "of Skill" (Tier: 2) }\n9(9-12)% increased Cast Speed\n`
     )
     expect(s.view.filters!.stats.map((x) => [x.text, x.enabled, x.tier])).toEqual([
-      ['9% increased Cast Speed', false, 2],
-      ['+69 to maximum Life', false, 5],
+      ['2.7 Life Regeneration per second', false, 1],
       ['+13 to Intelligence', false, 6],
-      ['2.7 Life Regeneration per second', false, 1]
+      ['+69 to maximum Life', false, 5],
+      ['9% increased Cast Speed', false, 2]
     ])
     // The bar goes from nothing to the best roll of the tier; the minimum still starts by Settings.
     expect(s.view.filters!.stats.map((x) => [x.bounds, x.min])).toEqual([
-      [{ min: 0, max: 12 }, 8],
-      [{ min: 0, max: 79 }, 62],
+      [{ min: 0, max: 3 }, 2.4],
       [{ min: 0, max: 16 }, 11],
-      [{ min: 0, max: 3 }, 2.4]
+      [{ min: 0, max: 79 }, 62],
+      [{ min: 0, max: 12 }, 8]
     ])
     expect(s.view.phase).toBe('ready')
     expect(bodies).toHaveLength(0)
     const filters = structuredClone(s.view.filters!)
-    filters.stats[1].enabled = true
+    filters.stats[2].enabled = true
     await s.search(filters)
     expect(s.view.phase).toBe('done')
     expect(bodies[0].query.stats).toEqual([{ type: 'and', filters: [{ id: 'explicit.life', value: { min: 62 } }] }])
@@ -181,13 +181,13 @@ describe('the order of mods', () => {
 
 describe('rolls of a unique', () => {
   const SPARK = `Item Class: Foci\nRarity: Unique\nThe Eternal Spark\nCrystal Focus\n--------\nItem Level: 81\n--------\n{ Unique Modifier — Resistance }\n+5% to Maximum Lightning Resistance\n(Maximum Resistances cannot be raised above 90%)\n{ Unique Modifier — Defences }\n56(50-70)% increased Energy Shield\n{ Unique Modifier — Resistance }\n+26(20-30)% to Lightning Resistance\n`
-  it('come before the mods every copy has, with what they can roll', async () => {
+  it('are told from the mods every copy has, with what they can roll', async () => {
     const s = service()
     await s.open(SPARK)
     expect(s.view.filters!.stats.map((x) => [x.text, x.bounds, !!x.fixed])).toEqual([
+      ['+5% to Maximum Lightning Resistance', undefined, true],
       ['56% increased Energy Shield', { min: 50, max: 70 }, false],
-      ['+26% to Lightning Resistance', { min: 20, max: 30 }, false],
-      ['+5% to Maximum Lightning Resistance', undefined, true]
+      ['+26% to Lightning Resistance', { min: 20, max: 30 }, false]
     ])
   })
   it('start their minimum a part of the roll range lower, never under the lowest roll', () => {

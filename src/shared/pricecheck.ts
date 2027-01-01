@@ -17,6 +17,11 @@ export interface StatFilter {
   enabled: boolean
   min: number | null
   max: number | null
+  /**
+   * The trade site's own stat for a fractured, desecrated or crafted mod. With `only` the search takes
+   * nothing but items that got the mod the same way; otherwise however they got it.
+   */
+  origin?: { id: string; only: boolean }
   /** Tier of the mod, 1 being the best, when the copied text says. */
   tier?: number
   /** The ends of the bar the minimum is dragged on: a unique's roll range, or 0 up to the tier's best roll. */

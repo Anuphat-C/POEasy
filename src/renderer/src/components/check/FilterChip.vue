@@ -35,6 +35,7 @@ function turn(e: WheelEvent): void {
 <template>
   <span class="chip" :class="{ on, danger }" :title="hint">
     <button type="button" :aria-pressed="on" @click="emit('toggle')">
+      <span class="box" aria-hidden="true" />
       <slot>{{ label }}</slot>
     </button>
     <input
@@ -74,6 +75,24 @@ function turn(e: WheelEvent): void {
 .chip.danger.on {
   border-color: var(--bad);
   color: var(--bad);
+}
+/* The same tick box as on the lines: everything in the search is switched in one way. */
+.box {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 6px;
+  border: 1px solid var(--bone-dim);
+  border-radius: 2px;
+  vertical-align: -2px;
+}
+.on .box {
+  border-color: var(--brass);
+  background: var(--brass) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.4 2.4 4.6-5' fill='none' stroke='%23241b0b' stroke-width='1.8'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+.danger.on .box {
+  border-color: var(--bad);
+  background-color: var(--bad);
 }
 button {
   overflow: hidden;

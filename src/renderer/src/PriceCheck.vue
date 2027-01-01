@@ -25,7 +25,7 @@ const filters = ref<CheckFilters | null>(null)
 const searchedWith = ref('')
 /** The filters as the item was opened, to go back to after unticking everything. */
 const opened = ref<CheckFilters | null>(null)
-/** Lines that do not decide the price are folded away until asked for. */
+/** A waystone's mods are folded away until asked for. */
 const moreShown = ref(false)
 
 void window.poeasy.getState().then((s) => (app.value = s))
@@ -92,33 +92,20 @@ const typical = computed(() => fromDivine(view.value?.result?.typicalDivine ?? n
 const isWaystone = computed(() => /^waystones?$/i.test(item.value?.itemClass ?? ''))
 
 /**
- * Lines that do not tell this item's price: a unique's mods without a roll, runes (anyone can swap
- * them), mods on a waystone, and lines the trade site cannot search. Morior Invictus is priced by
- * what is in its sockets, so there runes stay in sight. Implicits and enchants always do.
+ * A waystone's mods are listed above already, for whether it can be run, and hardly anyone searches by
+ * them, so they are folded away. Everything on any other item is in sight, as it is in the game.
  */
-const countsSockets = computed(() => !!filters.value?.stats.some((s) => /per socket filled/i.test(s.text)))
-function isMinor(s: StatFilter): boolean {
-  if (s.kind === 'pseudo') return false
-  if (isWaystone.value || !s.statId) return true
-  if (s.kind === 'implicit' || s.kind === 'enchant') return false
-  return !!s.fixed || (s.kind === 'rune' && !countsSockets.value)
-}
-const minorLines = computed(() => {
-  const all = filters.value?.stats ?? []
-  const minor = all.filter(isMinor).sort((a, b) => Number(b.kind === 'rune') - Number(a.kind === 'rune'))
-  // Nothing else to pick from: show them straight away.
-  return isWaystone.value || equipmentRows.value.length || minor.length < all.length ? minor : []
-})
+const minorLines = computed(() => (isWaystone.value ? (filters.value?.stats.filter((s) => s.kind !== 'pseudo') ?? []) : []))
 /** Folded lines that are still ticked still count in the search, so the button says so. */
 const minorTicked = computed(() => minorLines.value.filter((s) => s.enabled && s.statId).length)
 
-/** From top to bottom as the game lists them on the item, with the totals right above the mods. */
+/** From top to bottom as the game lists them on the item, then what the trade site adds up over them. */
 const GROUPS: { title: string; has: StatFilter['kind'][] }[] = [
   { title: 'Enchants', has: ['enchant'] },
-  { title: 'Runes', has: ['rune'] },
+  { title: 'In the sockets (augments)', has: ['rune'] },
   { title: 'Implicits', has: ['implicit'] },
-  { title: 'Totals', has: ['pseudo'] },
-  { title: 'Modifiers', has: ['explicit', 'fractured', 'desecrated', 'crafted'] }
+  { title: 'Modifiers', has: ['explicit', 'fractured', 'desecrated', 'crafted'] },
+  { title: 'Totals of the item', has: ['pseudo'] }
 ]
 const statGroups = computed(() => {
   const shown = (filters.value?.stats ?? []).filter((s) => !minorLines.value.includes(s))
@@ -127,7 +114,9 @@ const statGroups = computed(() => {
 
 function hintFor(s: StatFilter): string | undefined {
   if (s.open) return 'Only items with at least this much room left to craft on.'
-  if (s.kind === 'pseudo') return 'Added up over every line, as the trade site counts it. Searched instead of the lines it adds up.'
+  if (s.kind === 'pseudo') return 'Added up over every line, as the trade site counts it. Tick it instead of the lines it adds up.'
+  if (!s.statId) return 'The trade site has no search for this line.'
+  if (s.fixed) return 'Every copy of this unique has it, so it hardly changes the price.'
   if (s.repeats) return 'At least this many Legacies the belt has more than once, whichever they are.'
   if ((s.copies ?? 1) > 1) return `This belt has it ${s.copies} times. Enter ${s.copies} as the minimum to find only belts that do too.`
   return undefined
@@ -139,11 +128,11 @@ const equipmentHint = (e: EquipmentFilter): string | undefined =>
     ? undefined
     : `${e.own.toLocaleString('en-US')} now, with ${item.value?.quality ?? 0}% quality. The trade site counts every item as if it had 20%, so POEasy does too.`
 
-/** The socket count is a button in the top row; the other numbers are lines of their own. */
+/** The socket count is a button under the mods; the other numbers are lines of their own. */
 const sockets = computed(() => filters.value?.equipment?.find((e) => e.id === 'rune_sockets') ?? null)
 const equipmentRows = computed(() => filters.value?.equipment?.filter((e) => e.id !== 'rune_sockets') ?? [])
 
-/** Everything with a tick box, for the "3 of 7" button. */
+/** Every line with a tick box. */
 const tickable = computed(() => [...equipmentRows.value, ...(filters.value?.stats.filter((s) => s.statId) ?? [])])
 const ticked = computed(() => tickable.value.filter((s) => s.enabled).length)
 /** Unticks every line at once, or ticks again what was ticked when the item was opened. */
@@ -155,7 +144,7 @@ function toggleAll(): void {
   const stats = new Set(opened.value?.stats.filter((s) => s.enabled).map((s) => s.key))
   const equip = new Set(opened.value?.equipment.filter((e) => e.enabled).map((e) => e.id))
   const none = !stats.size && !equip.size
-  for (const s of filters.value?.stats ?? []) s.enabled = !!s.statId && (stats.has(s.key) || (none && !isMinor(s) && !s.open))
+  for (const s of filters.value?.stats ?? []) s.enabled = !!s.statId && (stats.has(s.key) || (none && !s.fixed && !s.open && s.kind !== 'rune' && s.kind !== 'pseudo'))
   for (const e of equipmentRows.value) e.enabled = equip.has(e.id)
 }
 
@@ -201,6 +190,9 @@ watch(
   () => (pointed.value = null)
 )
 
+/** Prices on screen are for the filters before the last change. */
+const stale = computed(() => !!view.value?.result && (searching.value || (changed.value && !view.value.error)))
+
 /** What to change when nothing is listed, for the condition most likely to be in the way. */
 const emptyAdvice = computed(() => {
   if (ticked.value) return 'No listings. Untick a few stats or lower the minimums.'
@@ -208,6 +200,8 @@ const emptyAdvice = computed(() => {
   if (filters.value?.corrupted) return 'No corrupted ones listed. Press Corrupted to see the others.'
   return filters.value?.status === 'securable' ? 'No instant buyouts listed. Try In person.' : 'No listings.'
 })
+/** Options few searches need; they stay open for the next items once opened. */
+const moreOpen = ref(false)
 const choose = (name: string | null): Promise<void> => window.poeasy.priceCheck.choose(name)
 
 const closePanel = (): Promise<void> => window.poeasy.priceCheck.close()
@@ -300,6 +294,8 @@ function markMods(mapMods: MarkedMod[]): void {
   if (app.value) app.value = { ...app.value, config: { ...app.value.config, mapMods } }
   void window.poeasy.setConfig({ mapMods: JSON.parse(JSON.stringify(mapMods)) })
 }
+/** Conditions that most searches leave alone. */
+const moreSet = computed(() => [filters.value?.listedWithin, filters.value?.pricedIn, filters.value?.onePerSeller].filter(Boolean).length)
 const autoNote = 'Listings update by themselves a moment after you change a filter.'
 
 // ----- build impact -----
@@ -386,7 +382,7 @@ const kindLabel: Record<string, string> = {
     />
 
     <template v-else>
-      <section class="verdict" aria-live="polite">
+      <section class="verdict" :class="{ stale }" aria-live="polite">
         <template v-if="view.ninja && !view.result && view.phase === 'ready'">
           <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" :quantity="view.bulk?.size ?? 1" named class="big" />
           <p class="note">
@@ -409,7 +405,8 @@ const kindLabel: Record<string, string> = {
             named
             class="big"
           />
-          <p class="note">
+          <p v-if="stale" class="note">{{ retry ? `Waiting ${retry} s so the trade site does not lock you out…` : 'Looking up the new price…' }}</p>
+          <p v-else class="note">
             <template v-if="view.result.listings.length">
               <template v-if="typical">Typical price, </template>
               <span class="num">{{ view.result.total.toLocaleString('en-US') }}</span> listed.
@@ -423,16 +420,18 @@ const kindLabel: Record<string, string> = {
             <template v-else>{{ emptyAdvice }}</template>
           </p>
         </template>
-        <p v-else-if="view.phase === 'ready' && !view.error" class="note">Tick the mods that matter. Listings appear a moment later.</p>
+        <p v-else-if="view.phase === 'ready' && !view.error" class="note lead">Tick the mods that make it worth something. The price follows by itself.</p>
         <p v-if="view.ninja && (view.result || view.phase !== 'ready')" class="ninja">
           <span>poe.ninja</span>
           <PriceTag :entry="view.ninja" :icons="icons" :small-currency="small" class="small" />
           <span v-if="trend" :class="trend.up ? 'rise' : 'fall'">{{ trend.text }}</span>
         </p>
-        <p v-if="view.result?.leftOut.length" class="left-out">
-          Without logging in, the trade site takes short searches only. Not searched: {{ view.result.leftOut.join('; ') }}.
-          <template v-if="filters && !filters.useBaseType && view.category">Searching one base only leaves room for two more mods.</template>
-          The Trade site button opens the whole search, for when you are logged in there.
+        <p
+          v-if="view.result?.leftOut.length && !stale"
+          class="left-out"
+          :title="`Without logging in, the trade site takes short searches only.${filters && !filters.useBaseType && view.category ? ' Searching one base only leaves room for two more mods.' : ''} The Trade site button opens the whole search, for when you are logged in there.`"
+        >
+          Too many ticks for one search. Left out: {{ view.result.leftOut.join('; ') }}.
         </p>
         <p v-if="view.error" class="error-text">
           {{ retry ? `The trade site limits searches. Carrying on in ${retry} s.` : view.error }}
@@ -440,51 +439,115 @@ const kindLabel: Record<string, string> = {
       </section>
 
       <div class="body" @scroll.passive="followRow">
-        <section v-if="compare" class="impact" aria-live="polite">
-          <p v-if="compare.status === 'no-build'" class="note">Choose your build on the Build page to see what this item changes.</p>
-          <template v-else>
-            <div class="impact-head">
-              <p class="label">{{ impactTitle }}<template v-if="replacingName">, replacing {{ replacingName }}</template></p>
-              <div v-if="slots.length > 1" class="seg slots" role="tablist" aria-label="Slot">
-                <button
-                  v-for="sl in slots"
-                  :key="sl.slot"
-                  role="tab"
-                  :aria-selected="activeSlot?.slot === sl.slot"
-                  :class="{ on: activeSlot?.slot === sl.slot }"
-                  @click="slotChoice = sl.slot"
-                >
-                  {{ sl.label }}
-                </button>
-              </div>
-            </div>
-            <div v-if="compare.status === 'loading'" class="skeleton thin" />
-            <p v-else-if="compare.status === 'error'" class="error-text">{{ compare.error }}</p>
-            <template v-else-if="compare.result">
-              <p v-if="!slots.length" class="note">This item has no slot it can go in for this build.</p>
-              <template v-else-if="activeSlot">
-                <ul v-if="chips.length" class="chips">
-                  <li v-for="c in chips" :key="c.key" :class="c.better ? 'up' : 'down'">
-                    <span class="chip-value num">{{ c.text }}</span>
-                    <span class="chip-label">{{ c.label }}</span>
-                  </li>
-                </ul>
-                <p v-else-if="!activeSlot.rows.length" class="note">No change to this build's numbers.</p>
-                <details v-if="activeSlot.rows.length" class="all-changes">
-                  <summary>All changes ({{ activeSlot.rows.length }})</summary>
-                  <StatChanges :rows="activeSlot.rows" compact />
-                </details>
-              </template>
-            </template>
-          </template>
-        </section>
+        <details v-if="compare && compare.status !== 'no-build'" class="impact">
+          <summary>
+            <span class="label">{{ impactTitle }}</span>
+            <span v-if="compare.status === 'loading'" class="skeleton thin" />
+            <span v-else-if="compare.status === 'error'" class="label">could not compare</span>
+            <span v-else-if="!slots.length" class="label">no slot for it</span>
+            <ul v-else-if="chips.length" class="chips">
+              <li v-for="c in chips" :key="c.key" :class="c.better ? 'up' : 'down'">
+                <span class="chip-value num">{{ c.text }}</span>
+                <span class="chip-label">{{ c.label }}</span>
+              </li>
+            </ul>
+            <span v-else class="label">no change</span>
+          </summary>
+          <p v-if="compare.status === 'error'" class="error-text">{{ compare.error }}</p>
+          <div v-if="slots.length > 1" class="seg slots" role="tablist" aria-label="Slot">
+            <button
+              v-for="sl in slots"
+              :key="sl.slot"
+              role="tab"
+              :aria-selected="activeSlot?.slot === sl.slot"
+              :class="{ on: activeSlot?.slot === sl.slot }"
+              @click="slotChoice = sl.slot"
+            >
+              {{ sl.label }}
+            </button>
+          </div>
+          <p v-if="replacingName" class="note">Against {{ replacingName }}, which you wear now.</p>
+          <StatChanges v-if="activeSlot?.rows.length" :rows="activeSlot.rows" compact />
+        </details>
 
         <MapMods v-if="isWaystone && item.rarity !== 'Unique'" :item="item" :marks="app?.config.mapMods ?? []" @change="markMods" />
         <BulkOffers v-if="view.bulk" :bulk="view.bulk" :name="view.title" :price="view.ninja" :icons="icons" :small-currency="small" />
         <template v-else>
-        <TryOn v-if="view.tryOn" :view="view.tryOn" :item-id="view.id" :icons="icons" :small-currency="small" @change="tryOn" />
-
         <section class="filters" aria-label="Search filters">
+          <div v-if="hasBaseChoice || tickable.length" class="pick">
+            <div v-if="hasBaseChoice" class="seg" role="radiogroup" aria-label="Which bases">
+              <button role="radio" :aria-checked="!filters.useBaseType" :class="{ on: !filters.useBaseType }" @click="filters.useBaseType = false">{{ anyOfClass }}</button>
+              <button role="radio" :aria-checked="filters.useBaseType" :class="{ on: filters.useBaseType }" @click="filters.useBaseType = true">{{ view.baseType }}</button>
+            </div>
+            <button v-if="tickable.length" type="button" class="all" @click="toggleAll">{{ ticked ? `Untick all ${ticked}` : 'Tick all' }}</button>
+          </div>
+
+          <ul v-if="equipmentRows.length || statGroups.length" class="mods">
+            <ModRow
+              v-for="e in equipmentRows"
+              :key="e.id"
+              v-model:enabled="e.enabled"
+              :text="`${e.label} ${e.value.toLocaleString('en-US')}`"
+              :value="e.value"
+              :min="e.min"
+              :max="e.max"
+              :tag="e.own === undefined ? undefined : 'at 20% quality'"
+              :hint="equipmentHint(e)"
+              strong
+              @update:min="(n) => { e.min = n; e.enabled = true }"
+              @update:max="(n) => { e.max = n; e.enabled = true }"
+            />
+            <template v-for="g in statGroups" :key="g.title">
+              <li v-if="statGroups.length > 1 || equipmentRows.length" class="group">{{ g.title }}</li>
+              <template v-for="s in g.stats" :key="s.key">
+              <li v-if="!s.statId" class="unsearchable" :title="hintFor(s)">{{ s.text }}</li>
+              <ModRow
+                v-else
+                v-model:enabled="s.enabled"
+                :text="s.text"
+                :value="s.value"
+                :min="s.min"
+                :max="s.max"
+                :bounds="s.bounds"
+                :no-max="!!s.repeats"
+                :tier="s.tier"
+                :tag="kindLabel[s.kind]"
+                :only="s.origin?.only"
+                :class="{ fixed: s.fixed }"
+                :hint="hintFor(s)"
+                @update:min="(n) => { s.min = n; s.enabled = true }"
+                @update:max="(n) => { s.max = n; s.enabled = true }"
+                @update:only="(on) => { s.origin!.only = on; if (on) s.enabled = true }"
+              />
+              </template>
+            </template>
+          </ul>
+
+          <button v-if="minorLines.length" type="button" class="more" :aria-expanded="moreShown" @click="moreShown = !moreShown">
+            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
+              <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" />
+            </svg>
+            {{ moreShown ? 'Hide' : 'Search by' }} its {{ minorLines.length === 1 ? 'mod' : `${minorLines.length} mods` }}<template v-if="!moreShown && minorTicked">, {{ minorTicked }} ticked</template>
+          </button>
+          <ul v-if="moreShown" class="mods">
+            <template v-for="s in minorLines" :key="s.key">
+              <ModRow
+                v-if="s.statId"
+                v-model:enabled="s.enabled"
+                :text="s.text"
+                :value="s.value"
+                :min="s.min"
+                :max="s.max"
+                :bounds="s.bounds"
+                :tier="s.tier"
+                :tag="kindLabel[s.kind] ?? (s.kind === 'explicit' ? undefined : s.kind)"
+                @update:min="(n) => { s.min = n; s.enabled = true }"
+                @update:max="(n) => { s.max = n; s.enabled = true }"
+              />
+              <li v-else class="unsearchable" title="The trade site has no search for this line">{{ s.text }}</li>
+            </template>
+          </ul>
+
           <div class="chips-row">
             <FilterChip
               v-if="item.itemLevel"
@@ -505,17 +568,10 @@ const kindLabel: Record<string, string> = {
               @update:min="(n) => { sockets!.min = n; sockets!.enabled = n !== null }"
             />
             <FilterChip
-              v-if="hasBaseChoice"
-              :label="filters.useBaseType ? view.baseType : anyOfClass"
-              :on="filters.useBaseType"
-              :hint="filters.useBaseType ? `Only ${view.baseType}. Press for any base of its class.` : `Any base of its class. Press for ${view.baseType} only.`"
-              @toggle="filters.useBaseType = !filters.useBaseType"
-            />
-            <FilterChip
-              :label="filters.corrupted ? 'Corrupted' : 'Not corrupted'"
+              label="Corrupted"
               :on="filters.corrupted === true"
               danger
-              :hint="filters.corrupted ? 'Searching corrupted items only. Press for items that are not corrupted.' : 'Searching items that are not corrupted. Press for corrupted items only.'"
+              :hint="filters.corrupted ? 'Searching corrupted items only. Untick for items that are not corrupted.' : 'Searching items that are not corrupted. Tick for corrupted items only.'"
               @toggle="filters.corrupted = filters.corrupted !== true"
             />
             <FilterChip
@@ -555,79 +611,33 @@ const kindLabel: Record<string, string> = {
               :hint="filters.sanctified ? 'Searching sanctified items only. Press for both.' : 'Searching items whether sanctified or not. Press for sanctified ones only.'"
               @toggle="filters.sanctified = !filters.sanctified"
             />
+            <button v-if="!moreOpen" type="button" class="more-options" :class="{ set: moreSet }" @click="moreOpen = true">More{{ moreSet ? ` (${moreSet})` : '' }}</button>
+          </div>
+          <div v-if="moreOpen" class="which" role="group" aria-label="Which listings to show">
+            <label :class="{ on: filters.listedWithin }">
+              <span>Listed</span>
+              <select :value="filters.listedWithin ?? ''" @change="filters.listedWithin = ($event.target as HTMLSelectElement).value || null">
+                <option value="">any time</option>
+                <option v-for="[id, name] in LISTED_WITHIN" :key="id" :value="id">within {{ name }}</option>
+              </select>
+            </label>
+            <label :class="{ on: filters.pricedIn }">
+              <span>Priced in</span>
+              <select :value="filters.pricedIn ?? ''" @change="filters.pricedIn = ($event.target as HTMLSelectElement).value || null">
+                <option value="">any currency</option>
+                <option v-for="[id, name] in PRICED_IN" :key="id" :value="id">{{ name }}</option>
+              </select>
+            </label>
             <FilterChip
-              v-if="tickable.length"
-              :label="`${ticked} of ${tickable.length} stats`"
-              :on="ticked > 0"
-              :hint="ticked ? 'Press to untick every line below.' : 'Press to tick every line below.'"
-              @toggle="toggleAll"
+              label="One per seller"
+              :on="!!filters.onePerSeller"
+              hint="Only the cheapest listing of each seller. Stays as you leave it."
+              @toggle="toggleOnePerSeller"
             />
           </div>
-
-          <ul v-if="equipmentRows.length || statGroups.length" class="mods">
-            <ModRow
-              v-for="e in equipmentRows"
-              :key="e.id"
-              v-model:enabled="e.enabled"
-              :text="`${e.label} ${e.value.toLocaleString('en-US')}`"
-              :value="e.value"
-              :min="e.min"
-              :max="e.max"
-              :tag="e.own === undefined ? undefined : 'at 20% quality'"
-              :hint="equipmentHint(e)"
-              strong
-              @update:min="(n) => { e.min = n; e.enabled = true }"
-              @update:max="(n) => { e.max = n; e.enabled = true }"
-            />
-            <template v-for="g in statGroups" :key="g.title">
-              <li v-if="statGroups.length > 1 || equipmentRows.length" class="group">{{ g.title }}</li>
-              <ModRow
-                v-for="s in g.stats"
-                :key="s.key"
-                v-model:enabled="s.enabled"
-                :text="s.text"
-                :value="s.value"
-                :min="s.min"
-                :max="s.max"
-                :bounds="s.bounds"
-                :no-max="!!s.repeats"
-                :tier="s.tier"
-                :tag="kindLabel[s.kind]"
-                :strong="s.kind === 'pseudo'"
-                :hint="hintFor(s)"
-                @update:min="(n) => { s.min = n; s.enabled = true }"
-                @update:max="(n) => { s.max = n; s.enabled = true }"
-              />
-            </template>
-          </ul>
-
-          <button v-if="minorLines.length" type="button" class="more" :aria-expanded="moreShown" @click="moreShown = !moreShown">
-            <svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true">
-              <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" />
-            </svg>
-            {{ moreShown ? 'Hide' : 'Show' }} {{ minorLines.length }}
-            {{ isWaystone ? (minorLines.length === 1 ? 'mod' : 'mods') : minorLines.length === 1 ? 'line that rarely matters' : 'lines that rarely matter'
-            }}<template v-if="!moreShown && minorTicked">, {{ minorTicked }} ticked</template>
-          </button>
-          <ul v-if="moreShown" class="mods">
-            <template v-for="s in minorLines" :key="s.key">
-              <ModRow
-                v-if="s.statId"
-                v-model:enabled="s.enabled"
-                :text="s.text"
-                :value="s.value"
-                :min="s.min"
-                :max="s.max"
-                :bounds="s.bounds"
-                :tier="s.tier"
-                :tag="kindLabel[s.kind] ?? (s.kind === 'explicit' ? undefined : s.kind)"
-                @update:min="(n) => { s.min = n; s.enabled = true }"
-                @update:max="(n) => { s.max = n; s.enabled = true }"
-              />
-              <li v-else class="unsearchable" title="The trade site has no search for this line">{{ s.text }}</li>
-            </template>
-          </ul>
         </section>
+
+        <TryOn v-if="view.tryOn" :view="view.tryOn" :item-id="view.id" :icons="icons" :small-currency="small" @change="tryOn" />
 
         <div class="actions">
           <button class="btn btn-primary" :title="autoNote" :disabled="searching || !!retry" @click="search">
@@ -654,29 +664,6 @@ const kindLabel: Record<string, string> = {
             </button>
           </div>
           <button class="btn trade" title="Opens pathofexile.com/trade in your browser with these filters" @click="openOnTrade">Trade site</button>
-        </div>
-
-        <div class="which" role="group" aria-label="Which listings to show">
-          <label :class="{ on: filters.listedWithin }">
-            <span>Listed</span>
-            <select :value="filters.listedWithin ?? ''" @change="filters.listedWithin = ($event.target as HTMLSelectElement).value || null">
-              <option value="">any time</option>
-              <option v-for="[id, name] in LISTED_WITHIN" :key="id" :value="id">within {{ name }}</option>
-            </select>
-          </label>
-          <label :class="{ on: filters.pricedIn }">
-            <span>Priced in</span>
-            <select :value="filters.pricedIn ?? ''" @change="filters.pricedIn = ($event.target as HTMLSelectElement).value || null">
-              <option value="">any currency</option>
-              <option v-for="[id, name] in PRICED_IN" :key="id" :value="id">{{ name }}</option>
-            </select>
-          </label>
-          <FilterChip
-            label="One per seller"
-            :on="!!filters.onePerSeller"
-            hint="Only the cheapest listing of each seller. Stays as you leave it."
-            @toggle="toggleOnePerSeller"
-          />
         </div>
 
         <section v-if="view.result?.listings.length" class="listings" aria-label="Cheapest listings">
@@ -734,6 +721,7 @@ const kindLabel: Record<string, string> = {
         </section>
         </template>
       </div>
+      <p v-if="compare?.status === 'no-build'" class="note no-build">Choose your build on the Build page to also see what an item changes for you.</p>
       <LookUp :item="item" :base-type="view.baseType" />
     </template>
   </div>
@@ -913,27 +901,47 @@ body {
   }
 }
 .impact {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--stone-line);
 }
-.impact p {
-  margin: 0;
-}
-.impact-head {
+.impact summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-2);
+  overflow: hidden;
+  height: 30px;
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.impact summary::before {
+  flex: none;
+  width: 0;
+  border: 4px solid transparent;
+  border-left: 5px solid var(--bone-dim);
+  border-right: 0;
+  content: '';
+}
+.impact[open] summary::before {
+  transform: rotate(90deg);
+}
+.impact summary:hover {
+  background: rgb(255 255 255 / 0.03);
+}
+.impact summary .label {
+  overflow: hidden;
+  min-width: 60px;
+  text-overflow: ellipsis;
+}
+.impact > :not(summary) {
+  margin: 0 var(--space-3) var(--space-2);
 }
 .skeleton.thin {
-  width: 100%;
-  height: 22px;
+  width: 160px;
+  height: 14px;
 }
 .chips {
   display: flex;
-  flex-wrap: wrap;
+  flex: none;
   gap: var(--space-1);
   margin: 0;
   padding: 0;
@@ -960,18 +968,65 @@ body {
 .chip-label {
   color: var(--bone-dim);
 }
-.all-changes summary {
-  color: var(--bone-dim);
-  cursor: pointer;
-}
-.all-changes > :deep(.changes) {
-  margin-top: var(--space-1);
-}
 .chips-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: var(--space-3) var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid rgb(51 68 75 / 0.4);
+}
+.pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+/* Without bases to choose from it is only the small button. */
+.pick:not(:has(.seg)) {
+  height: 26px;
+  padding-block: 0;
+}
+.pick .seg {
+  min-width: 0;
+}
+.pick .seg button {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.all,
+.more-options {
+  flex: none;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--r-control);
+  background: none;
+  color: var(--bone-dim);
+  cursor: pointer;
+}
+.all {
+  margin-left: auto;
+}
+.all:hover,
+.more-options:hover {
+  background: var(--stone-2);
+  color: var(--bone);
+}
+.more-options.set {
+  color: var(--brass);
+}
+.lead {
+  color: var(--bone);
+  font-size: var(--t-sm);
+}
+.stale .big {
+  opacity: 0.45;
+}
+.no-build {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
 }
 .mods {
   margin: 0;
@@ -1037,7 +1092,7 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: var(--space-2) var(--space-3) 0;
+  padding: 0 var(--space-3) var(--space-2);
 }
 .which label {
   display: inline-flex;

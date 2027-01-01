@@ -66,6 +66,7 @@ export interface ParsedExchange {
   exaltedPerDivine: number | null
 }
 
+const isUnit = (v: unknown): v is 'divine' | 'exalted' | 'chaos' => v === 'divine' || v === 'exalted' || v === 'chaos'
 const num = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null
 
@@ -87,11 +88,11 @@ export function parseExchange(json: unknown, category: string): ParsedExchange {
   const exRate = rate('exalted')
   const chaosRate = rate('chaos')
 
-  const meta = new Map<string, { name: string; image: string | null }>()
+  const meta = new Map<string, { name: string; image: string | null; page?: string }>()
   for (const item of Array.isArray(root.items) ? root.items : []) {
     const it = item as Record<string, unknown>
     if (typeof it.id === 'string' && typeof it.name === 'string') {
-      meta.set(it.id, { name: it.name, image: typeof it.image === 'string' ? it.image : null })
+      meta.set(it.id, { name: it.name, image: typeof it.image === 'string' ? it.image : null, ...(typeof it.detailsId === 'string' ? { page: it.detailsId } : {}) })
     }
   }
 
@@ -112,7 +113,10 @@ export function parseExchange(json: unknown, category: string): ParsedExchange {
       exalted: pv !== null && exRate !== null ? pv * exRate : null,
       chaos: pv !== null && chaosRate !== null ? pv * chaosRate : null,
       volume: ((v) => (v !== null && divRate !== null ? v * divRate : null))(num(l.volumePrimaryValue)),
-      change7d: num(spark.totalChange)
+      change7d: num(spark.totalChange),
+      ...(Array.isArray(spark.data) ? { spark: spark.data.map(num) } : {}),
+      ...(m.page ? { page: m.page } : {}),
+      ...(isUnit(l.maxVolumeCurrency) ? { tradedIn: l.maxVolumeCurrency } : {})
     })
   }
 

@@ -46,7 +46,8 @@ export interface QueryInput {
  * An item can have one stat twice, e.g. a plain and a desecrated life mod. The trade site compares a
  * filter with their sum, so such lines are searched as one with their numbers added up.
  */
-function sameStatOnce(stats: StatFilter[]): StatFilter[] {
+function sameStatOnce(lines: StatFilter[]): StatFilter[] {
+  const stats = lines.map((s) => (s.origin?.only ? { ...s, statId: s.origin.id, others: undefined } : s))
   const lower = (a: number | null, b: number | null): number | null => (a === null || b === null ? (a ?? b) : a + b)
   const upper = (a: number | null, b: number | null): number | null => (a === null || b === null ? null : a + b)
   const byId = new Map<string, StatFilter>()

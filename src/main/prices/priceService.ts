@@ -75,8 +75,8 @@ export class PriceService extends EventEmitter {
       this.patch({ status: 'ready' })
     }
     // A saved list without Currency has no exchange rates (an older version saved partial lists),
-    // and one from before unique prices has none of those.
-    const complete = !!cached?.uniques && cached.entries.some((e) => e.category === 'Currency')
+    // and one from before unique prices, or before the graphs, has none of those.
+    const complete = !!cached?.uniques && cached.entries.some((e) => e.category === 'Currency' && e.page)
     const age = cached && complete ? Date.now() - cached.fetchedAt : Infinity
     if (age >= REFRESH_MS) void this.refresh()
     else this.schedule(REFRESH_MS - age)
@@ -195,6 +195,8 @@ export class PriceService extends EventEmitter {
     else this.failures = 0
     const fetchedAt = Date.now()
     this.apply(entries, uniques, fetchedAt, rate)
+    // Only what is new: a price kept from before is no price of this hour.
+    this.emit('fetched', league, fetchedAt, results)
     this.patch({
       status: 'ready',
       error: failed ? `${failed} of ${asked} categories failed to load; trying again shortly.` : null

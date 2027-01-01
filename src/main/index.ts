@@ -30,6 +30,7 @@ import { PriceCheckService } from './pricecheck/service'
 import { TradeData } from './pricecheck/tradeData'
 import type { Augment } from './pricecheck/tryOn'
 import { PriceService } from './prices/priceService'
+import { PriceTrends } from './prices/trends'
 import { GridArt } from './scan/gridArt'
 import { type Catalog, buildCatalog } from './scan/matcher'
 import { OcrClient } from './scan/ocrClient'
@@ -654,6 +655,8 @@ function start(): void {
     updateOverlay()
     broadcast()
   })
+  const trends = new PriceTrends(join(dataDir, 'price-cache'))
+  prices.on('fetched', (league: string, at: number, entries: PriceEntry[]) => void trends.note(league, at, entries, prices.state.exaltedPerDivine, prices.state.chaosPerDivine))
   prices.on('change', () => broadcast())
   build.on('change', () => broadcast())
   updater.on('change', () => {
@@ -674,6 +677,10 @@ function start(): void {
     return state()
   })
   ipcMain.handle('poeasy:list-leagues', () => leagues.list())
+  ipcMain.handle('poeasy:price-trend', (_e, category: unknown, id: unknown) => {
+    const entry = prices.all().find((e) => e.category === category && e.id === id)
+    return entry ? trends.of(prices.state.league, entry) : null
+  })
   ipcMain.handle('poeasy:refresh-prices', () => prices.refresh())
   ipcMain.handle('poeasy:search-prices', (_e, query: string, limit?: number) =>
     prices.search(String(query ?? ''), Math.min(Number(limit) || 50, 200))

@@ -16,6 +16,7 @@ const api: PoeasyApi = {
   listLeagues: () => ipcRenderer.invoke('poeasy:list-leagues'),
   refreshPrices: () => ipcRenderer.invoke('poeasy:refresh-prices'),
   searchPrices: (query, limit) => ipcRenderer.invoke('poeasy:search-prices', query, limit),
+  priceTrend: (category, id) => ipcRenderer.invoke('poeasy:price-trend', category, id),
   pricesByName: (names) => ipcRenderer.invoke('poeasy:prices-by-name', names),
   craftData: () => ipcRenderer.invoke('poeasy:craft-data'),
   craftWeights: (page) => ipcRenderer.invoke('poeasy:craft-weights', page),
